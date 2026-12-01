@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Component, useEffect, useState } from "react";
 import App from "../App.jsx";
 import {
   getAdminSession,
@@ -111,6 +111,16 @@ function AdminLogin({ onLoggedIn, serverError }) {
       </section>
     </main>
   );
+}
+
+class AdminDashboardBoundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error) { console.error("Admin dashboard render failed:", error); }
+  render() {
+    if (this.state.failed) return <main className="admin-auth-page"><section className="admin-auth-card"><h1>Admin could not finish loading</h1><p>Reload the admin dashboard to try again.</p><button type="button" onClick={() => window.location.reload()}>Reload admin</button><a href="/">Return to public site</a></section></main>;
+    return this.props.children;
+  }
 }
 
 export default function AdminPortal() {
@@ -238,7 +248,7 @@ export default function AdminPortal() {
           <button type="button" onClick={handleLogout}>Sign Out</button>
         </div>
       </div>
-      <App hostedBootstrap={bootstrap} />
+      <AdminDashboardBoundary><App hostedBootstrap={bootstrap} /></AdminDashboardBoundary>
     </div>
   );
 }

@@ -804,6 +804,7 @@ function resolveSource(tournament, source) {
 }
 
 export function resolveTournamentParticipants(inputTournament) {
+  if (!inputTournament) return null;
   const tournament = structuredClone(inputTournament);
   let changed = true;
   let safety = 0;
