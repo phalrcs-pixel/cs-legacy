@@ -766,6 +766,22 @@ export function createBackendServer({
         return;
       }
 
+      const restoreLogRoute=pathname.match(/^\/api\/v1\/matches\/([^/]+)\/restore-log$/);
+      if(request.method==='POST' && restoreLogRoute){
+        if(!requireAdminOrSync(request,response,{mutation:true}))return;
+        const body=await readJsonBody(request);
+        if(typeof body?.logText!=='string' || !body.logText.length || typeof body?.fileName!=='string'){
+          sendJson(response,400,{error:'Choose the original CS:GO log file.'});return;
+        }
+        const safety=backupManager?.createBackup?.('before-verified-log-restoration');
+        if(!safety?.ok){sendJson(response,500,{error:'Could not create a safety backup before restoration.'});return;}
+        try {
+          const result=database.restoreQuarantinedMatchFromLog(decodeURIComponent(restoreLogRoute[1]),body.logText,body.fileName);
+          backupManager?.requestBackup?.('verified-log-restoration');sendJson(response,200,{ok:true,...result});
+        }catch(error){sendJson(response,400,{error:error.message});}
+        return;
+      }
+
       if (request.method === "PUT" && pathname === `${API_PREFIX}/state-delta`) {
         if (!requireAdminOrSync(request, response, { mutation: true })) return;
         const payload = await readJsonBody(request);

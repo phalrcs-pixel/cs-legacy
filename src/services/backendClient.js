@@ -221,3 +221,7 @@ export function putBackendLiveMatch(payload) {
 export function clearBackendLiveMatch() {
   return requestJson("/live-match", { method: "DELETE" });
 }
+
+export function restoreQuarantinedLog(matchId,logText,fileName){
+  return requestJson(`/matches/${encodeURIComponent(matchId)}/restore-log`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({logText,fileName})});
+}

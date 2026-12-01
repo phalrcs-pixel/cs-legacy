@@ -1,3 +1,5 @@
+import { reconstructTournamentMapFromLog } from "../src/utils/tournamentLogRecovery.js";
+import { createHash } from "node:crypto";
 import { rankingTimestamp } from "../src/utils/rankingTime.js";
 import { prepareRankingPolicy, RANKING_POLICY_VERSION } from "../src/utils/rankingPolicy.js";
 import { auditSavedMatch, isQuarantinedMatch, mappedRoundScore, verifiedRecoveryCandidate } from "../src/utils/matchDataQuality.js";
@@ -1155,6 +1157,45 @@ export class TrackerDatabase {
       this.bumpStateRevision(now);this.db.exec('COMMIT');
     } catch(error){this.db.exec('ROLLBACK');throw error;}
     return {matches:changedMatches.length,tournaments:changedTournaments.length,snapshots:rebuilt};
+  }
+
+  restoreQuarantinedMatchFromLog(matchId, logText, fileName) {
+    const history=this.getCollection('matches');
+    const original=history.find(m=>m.id===matchId);
+    if(!original || !isQuarantinedMatch(original))throw new Error('This match is not awaiting log restoration. Reload Admin.');
+    const tournament=this.getTournaments().find(t=>t.id===original.tournamentId);
+    if(!tournament)throw new Error('The linked tournament could not be found.');
+    if(lockedSeasonTournaments(this.getMeta('extraBackupData',{})?.seasonStore).has(tournament.id))throw new Error('This tournament belongs to a frozen season.');
+    const nextTournament=structuredClone(tournament);
+    const ref=getTournamentSeriesRefs(nextTournament).find(r=>(r.series.games||[]).some(g=>g.completedMatchId===matchId));
+    const game=ref?.series.games.find(g=>g.completedMatchId===matchId);
+    if(!game)throw new Error('The original bracket map link could not be verified.');
+    const expectedFile=original.match?.logTracking?.fileName;
+    if(expectedFile && String(fileName).toLowerCase()!==String(expectedFile).toLowerCase())throw new Error('Choose the original log file recorded for this match.');
+    const result=reconstructTournamentMapFromLog({logText,fileName,selectedSeries:ref.series,game,tournament:nextTournament,matchHistory:history,playerDatabase:this.getCollection('players'),tournamentRef:ref,allowReplace:true});
+    const recovered=result.completedMatch;
+    const audit=auditSavedMatch(recovered);
+    if(!audit.valid || audit.unmappedRounds || !audit.completedRounds)throw new Error('The log does not contain complete mapped round results.');
+    if(normalizeText(recovered.winnerName)!==normalizeText(game.winner))throw new Error('The recovered winner disagrees with the confirmed bracket result.');
+    const completion=rankingTimestamp(recovered.completedAt),saved=rankingTimestamp(original.completedAt);
+    if(!Number.isFinite(completion)||!Number.isFinite(saved)||completion<saved-5*60*1000||completion>saved+2*60*60*1000)throw new Error('The log is outside this fixture’s time window; a later rematch cannot replace it.');
+    const now=new Date().toISOString(),digest=createHash('sha256').update(logText).digest('hex');
+    const restored={...original,...recovered,id:original.id,matchName:original.matchName,tournamentMatch:original.tournamentMatch,rankingPolicy:original.rankingPolicy,completedAt:new Date(completion).toISOString(),
+      dataQuality:{status:'recovered',source:'original log verified against roster, map, winner and time',fileName,sha256:digest,recoveredAt:now}};
+    restored.match.matchName=original.matchName;
+    restored.match.liveSessionToken=original.match?.liveSessionToken || original.id;
+    game.team1Score=restored.team1Score;game.team2Score=restored.team2Score;game.winner=restored.winnerName;delete game.scoreUnavailable;
+    const originals=this.getMeta('quarantinedMatchOriginals',{})||{};originals[original.id] ||= original;
+    const sources=this.getMeta('matchRecoveryLogSources',{})||{};sources[original.id]={fileName,sha256:digest,logText,recoveredAt:now};
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('UPDATE matches SET payload = ?, updated_at = ? WHERE id = ?').run(json(restored),now,original.id);
+      this.db.prepare('UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?').run(json(nextTournament),now,nextTournament.id);
+      this.setMeta('quarantinedMatchOriginals',originals,now);this.setMeta('matchRecoveryLogSources',sources,now);
+      this.bumpStateRevision(now);this.db.exec('COMMIT');
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
+    this.repairTournamentAwards({force:true});this.repairRankingPolicy();
+    return {id:restored.id,team1Score:restored.team1Score,team2Score:restored.team2Score,winnerName:restored.winnerName,rounds:audit.completedRounds,matchedPlayers:result.snapshot.diagnostics.matchedPlayers,revision:this.getStateRevision()};
   }
 
   getDataQualityIssues() {

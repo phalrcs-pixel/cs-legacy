@@ -1,3 +1,4 @@
+import { rankingTimestamp } from "./rankingTime.js";
 import { parseCsgoLog } from "../../shared/statEngine/csgoLogParser.js";
 import { projectCsgoSnapshotToMatch } from "../../shared/statEngine/matchProjection.js";
 import { calculatePlayerStats, finalizePlayerStats } from "./playerStats.js";
@@ -32,21 +33,15 @@ export function normalizeMapIdentity(value) {
 }
 
 function getCompletionDate(logText) {
-  const gameOver = String(logText || "").match(
-    /L\s+(\d{2})\/(\d{2})\/(\d{4})\s+-\s+(\d{2}):(\d{2}):(\d{2}):\s+Game Over:/i
-  );
+  const gameOver = [...String(logText || "").matchAll(
+    /L\s+(\d{2})\/(\d{2})\/(\d{4})\s+-\s+(\d{2}):(\d{2}):(\d{2}):\s+Game Over:/gi
+  )].at(-1);
 
   if (!gameOver) return new Date();
 
   const [, month, day, year, hour, minute, second] = gameOver;
-  const parsed = new Date(
-    Number(year),
-    Number(month) - 1,
-    Number(day),
-    Number(hour),
-    Number(minute),
-    Number(second)
-  );
+  const h=Number(hour),period=h>=12?'PM':'AM';
+  const parsed = new Date(rankingTimestamp(`${month}/${day}/${year}, ${h%12||12}:${minute}:${second} ${period}`));
 
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
@@ -182,7 +177,7 @@ function getMvpName(match) {
 function getPreMatchElo(matchHistory, completionDate, team1Name, team2Name) {
   const cutoff = completionDate.getTime();
   const earlierMatches = (matchHistory || []).filter((savedMatch) => {
-    const timestamp = Date.parse(savedMatch?.completedAt || "");
+    const timestamp = rankingTimestamp(savedMatch?.completedAt || "");
     return Number.isFinite(timestamp) && timestamp < cutoff;
   });
   const rankings = calculateTeamElo(earlierMatches);
@@ -321,7 +316,7 @@ export function reconstructTournamentMapFromLog({
     team2Score,
     winnerName,
     mvpName: getMvpName(projectedMatch),
-    completedAt: completionDate.toLocaleString(),
+    completedAt: completionDate.toISOString(),
     team1EloBefore,
     team2EloBefore,
     isUpset,
