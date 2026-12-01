@@ -1,3 +1,4 @@
+import { auditSavedMatch } from "./utils/matchDataQuality.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 import HomePage from "./pages/HomePage";
@@ -2275,6 +2276,11 @@ function updateTournamentFromMatch(
 }
 
 function finishMatch() {
+  const quality=auditSavedMatch({match});
+  if(!quality.valid && !match.testMode){
+    window.alert(`Cannot save this match: ${quality.issues.join(" ")} Re-import the correct match log before ending the match.`);
+    return;
+  }
   const finishSessionKey =
     String(match.liveSessionToken || "").trim() ||
     [
@@ -3179,6 +3185,9 @@ function viewTournamentStats(savedTournament) {
       </aside>
 
       <div className="admin-workspace-v24">
+{hostedData?.dataQualityIssues?.length > 0 && <aside className="season-note" role="status" style={{padding:16,border:'1px solid #997333',borderRadius:8,marginBottom:16}}>
+  <strong>Match data under review</strong>{hostedData.dataQualityIssues.map(issue=><p key={issue.id}>{issue.matchName}: {issue.message}{issue.confirmedWinner ? ` Bracket-confirmed winner: ${issue.confirmedWinner}.` : ''}</p>)}
+</aside>}
 {page === "home" && (
   <HomePage
     setPage={setPage}

@@ -55,6 +55,10 @@ const startupFutureTournamentRecovery = database.recoverActiveTournamentFromFutu
 const startupDuplicateResumeRepair = database.repairDuplicateResumedTournamentMaps();
 const startupDuplicateArchiveRepair = database.repairDuplicateArchivedMatchFingerprints();
 
+const qualityBackup = backupManager.createBackup("before-data-quality-repair");
+if (!qualityBackup.ok) throw new Error(`Cannot back up before data repair: ${qualityBackup.error}`);
+const qualityRepair=database.repairMatchDataQuality(startupRecoverySnapshots);
+console.log("Match data quality audit:",qualityRepair);
 const startupReferenceRepair = database.repairLegacyStateReferences();
 if (startupReferenceRepair.repairedMatches || startupReferenceRepair.clearedCurrentMatch) {
   console.log("Reconciled legacy references and completed current-match state:", startupReferenceRepair);

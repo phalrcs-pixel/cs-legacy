@@ -457,6 +457,7 @@ export function createBackendServer({
           writeProtection: normalizedSyncToken ? "token" : openLocal ? "open-local" : "missing-token",
           adminAuth: adminAuth.configured ? "configured" : "not-configured",
           database: publicDatabaseStats(database.getStats()),
+          dataQuality: {quarantinedMatches: database.getDataQualityIssues().length, lastBlockedArchive: database.getMeta("lastArchiveValidation", null)},
           backups: (() => {
             const backup = backupManager?.getStatus?.();
             return backup ? {
@@ -788,6 +789,7 @@ export function createBackendServer({
         }
 
         const result = database.applyStateDelta(payload.data);
+        database.repairMatchDataQuality();
         const matchChanges = payload.data.collections?.matches;
         const changedMatchHistory = Boolean(matchChanges?.upsert?.length || matchChanges?.delete?.length || payload.data.replaceCollections?.includes("matches"));
         database.repairTournamentAwards({ force: changedMatchHistory });
@@ -856,6 +858,7 @@ export function createBackendServer({
               activeTournamentRecovery.totalRepaired,
           };
           if (recovery.totalRepaired > 0) {
+            database.repairMatchDataQuality();
             backupManager?.requestBackup?.("match-recovery");
             database.bumpStateRevision();
           }
@@ -968,6 +971,7 @@ export function createBackendServer({
         try {
           const result = await database.replaceBackupStream(assembledPath);
           database.repairLegacyStateReferences();
+          database.repairMatchDataQuality();
           database.repairTournamentAwards();
           result.revision = database.getStateRevision();
           backupManager?.createBackup?.("stream-restore");
@@ -987,6 +991,7 @@ export function createBackendServer({
         }
         database.replaceBackup(payload);
         database.repairLegacyStateReferences();
+          database.repairMatchDataQuality();
           database.repairTournamentAwards();
         const recoverySnapshots = backupManager?.readBackupPayloads?.() || [];
         const backupRecovery = database.recoverMissingTournamentMatchesFromBackups(recoverySnapshots);
@@ -1007,7 +1012,7 @@ export function createBackendServer({
           activeTournament: effectiveActiveTournamentRecovery,
           totalRepaired: duplicateResumeRepair.totalRepaired + duplicateArchiveRepair.totalRepaired + backupRecovery.totalRepaired + liveRecovery.totalRepaired + futureEventTournamentRecovery.totalRepaired + activeTournamentRecovery.totalRepaired,
         };
-        if (recovery.totalRepaired > 0) { database.repairTournamentAwards({ force: true }); database.bumpStateRevision(); }
+        if (recovery.totalRepaired > 0) { database.repairMatchDataQuality(); database.repairTournamentAwards({ force: true }); database.bumpStateRevision(); }
         backupManager?.requestBackup?.(recovery.totalRepaired > 0 ? "replace-backup-recovery" : "replace-backup");
         sendJson(response, 200, { ok: true, stats: database.getStats(), recovery, revision: database.getStateRevision() });
         return;
@@ -1022,6 +1027,7 @@ export function createBackendServer({
         }
         database.mergeBackup(payload);
         database.repairLegacyStateReferences();
+          database.repairMatchDataQuality();
           database.repairTournamentAwards();
         const recoverySnapshots = backupManager?.readBackupPayloads?.() || [];
         const backupRecovery = database.recoverMissingTournamentMatchesFromBackups(recoverySnapshots);
@@ -1042,7 +1048,7 @@ export function createBackendServer({
           activeTournament: effectiveActiveTournamentRecovery,
           totalRepaired: duplicateResumeRepair.totalRepaired + duplicateArchiveRepair.totalRepaired + backupRecovery.totalRepaired + liveRecovery.totalRepaired + futureEventTournamentRecovery.totalRepaired + activeTournamentRecovery.totalRepaired,
         };
-        if (recovery.totalRepaired > 0) { database.repairTournamentAwards({ force: true }); database.bumpStateRevision(); }
+        if (recovery.totalRepaired > 0) { database.repairMatchDataQuality(); database.repairTournamentAwards({ force: true }); database.bumpStateRevision(); }
         backupManager?.requestBackup?.(recovery.totalRepaired > 0 ? "sync-recovery" : "sync");
         sendJson(response, 200, { ok: true, stats: database.getStats(), recovery, revision: database.getStateRevision() });
         return;

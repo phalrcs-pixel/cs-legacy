@@ -17,7 +17,8 @@ export function normalizePublicTrackerData(payload) {
     : applyEraRosterCatalog(savedTeams, savedPlayers);
 
   return {
-    matchHistory: migrateMatchHistoryTeamNames(data.matchHistory),
+    matchHistory: migrateMatchHistoryTeamNames((data.matchHistory || []).filter(m=>m.dataQuality?.status!=="quarantined")),
+    dataQualityIssues: Array.isArray(data.dataQualityIssues) ? data.dataQualityIssues : [],
     teamDatabase: roster.teams,
     playerDatabase: roster.players,
     tournament: migrateTournamentTeamNames(data.tournament || null),

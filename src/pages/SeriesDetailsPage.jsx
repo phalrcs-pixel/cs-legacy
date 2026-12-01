@@ -1642,9 +1642,9 @@ return (
                     <span>{team1Name}</span>
 
                     <strong>
-                      {game.team1Score}
+                      {game.scoreUnavailable ? "—" : game.team1Score}
                       {" - "}
-                      {game.team2Score}
+                      {game.scoreUnavailable ? "—" : game.team2Score}
                     </strong>
 
                     <span>{team2Name}</span>

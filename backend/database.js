@@ -1,3 +1,5 @@
+import { auditSavedMatch, isQuarantinedMatch, mappedRoundScore, verifiedRecoveryCandidate } from "../src/utils/matchDataQuality.js";
+import { createPowerRankingSnapshot } from "../src/utils/competitiveBalance.js";
 import { findOriginalSeasonOne, ORIGINAL_SEASON_ONE_ID } from "./migrations/originalSeasonOne.js";
 import { lockedSeasonTournaments, lockTournamentAwards } from "../src/utils/seasonAwardLocks.js";
 import { calculateTournamentSummary } from "../src/utils/seasonEngine.js";
@@ -983,7 +985,8 @@ export class TrackerDatabase {
       version: 1,
       updatedAt: this.getMeta("lastSyncedAt", null),
       data: {
-        matchHistory: (backup.data.matchHistory || []).map(sanitizeMatch),
+        matchHistory: (backup.data.matchHistory || []).filter(m=>!isQuarantinedMatch(m)).map(sanitizeMatch),
+        dataQualityIssues: this.getDataQualityIssues(),
         teamDatabase: backup.data.teamDatabase || [],
         playerDatabase: backup.data.playerDatabase || [],
         tournament: backup.data.tournament || null,
@@ -1040,6 +1043,85 @@ export class TrackerDatabase {
       ).all(String(payload.match.matchName || ""));
     }
     return reconcileCompletedLiveMatch(payload, rows.map(row => parseJson(row.payload, null)).filter(Boolean));
+  }
+
+  repairMatchDataQuality(backupSnapshots = []) {
+    const history=this.getCollection('matches');
+    const bad=history.filter(m=>isQuarantinedMatch(m) || !auditSavedMatch(m).valid);
+    if(!bad.length)return {recovered:0,quarantined:0,changed:0};
+    const tournaments=this.getTournaments();
+    const originals=this.getMeta('quarantinedMatchOriginals',{}) || {};
+    const candidates=backupSnapshots.flatMap(s=>(s?.payload || s)?.data?.matchHistory || []);
+    candidates.push(...history);
+    const sessions=this.getRecoverableLiveSessions();
+    const updates=[];let recovered=0;
+    for(const saved of bad){
+      const liveCandidates=sessions.map(s=>({id:s.sessionId,status:s.status,match:s.liveMatch.match,completedAt:s.updatedAt,
+        matchName:s.liveMatch.match?.matchName,map:s.liveMatch.match?.map}));
+      const valid=[...candidates,...liveCandidates].find(c=>verifiedRecoveryCandidate(saved,c));
+      if(valid){
+        const score=mappedRoundScore(valid.match);
+        const next={...saved,match:structuredClone(valid.match),team1Score:score.team1Score,team2Score:score.team2Score,
+          winnerName:valid.match.teams[score.team1Score>score.team2Score?0:1].name,
+          dataQuality:{status:'recovered',recoveredAt:new Date().toISOString(),source:'verified fixture and mapped rounds'}};
+        originals[saved.id] ||= saved;
+        updates.push(next);recovered++;continue;
+      }
+      if(isQuarantinedMatch(saved))continue;
+      const audit=auditSavedMatch(saved);
+      const event=tournaments.find(t=>t.id===saved.tournamentId);
+      const series=[...(event?.groupStage?.groups || []).flatMap(g=>g.matches || []),...(event?.rounds || []).flatMap(r=>r.matches || [])]
+        .find(s=>(s.games || []).some(g=>g.completedMatchId===saved.id));
+      const confirmedWinner=series?.bestOf===1 || saved.seriesBestOf===1 ? series?.winner?.name || null : null;
+      originals[saved.id] ||= saved;
+      updates.push({...saved,dataQuality:{status:'quarantined',issues:audit.issues,confirmedWinner,
+        message:'Score and player statistics unavailable; excluded from competitive calculations pending a verified matching log.',
+        detectedAt:new Date().toISOString(),searchedBackups:backupSnapshots.length,searchedSessions:sessions.length}});
+    }
+    if(!updates.length)return {recovered:0,quarantined:bad.filter(isQuarantinedMatch).length,changed:0};
+    const merged=history.map(m=>updates.find(n=>n.id===m.id)||m);
+    const quarantined=merged.filter(isQuarantinedMatch);
+    const blockedIds=new Set(quarantined.map(m=>m.id));
+    const locked=lockedSeasonTournaments(this.getMeta('extraBackupData',{})?.seasonStore);
+    const now=new Date().toISOString();
+    this.db.exec('BEGIN IMMEDIATE');
+    try{
+      const update=this.db.prepare('UPDATE matches SET payload = ?, updated_at = ? WHERE id = ?');
+      updates.forEach(m=>update.run(json(m),now,m.id));
+      this.setMeta('quarantinedMatchOriginals',originals,now);
+      const updateTournament=this.db.prepare('UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?');
+      for(const tournament of tournaments){
+        if(locked.has(tournament.id))continue;
+        const next=structuredClone(tournament);
+        for(const series of [...(next.groupStage?.groups || []).flatMap(g=>g.matches || []),...(next.rounds || []).flatMap(r=>r.matches || [])]){
+          for(const game of series.games || []){
+            if(blockedIds.has(game.completedMatchId))game.scoreUnavailable=true;
+            else if(updates.some(m=>m.id===game.completedMatchId&&m.dataQuality?.status==='recovered')){
+              const saved=updates.find(m=>m.id===game.completedMatchId);game.team1Score=saved.team1Score;game.team2Score=saved.team2Score;delete game.scoreUnavailable;
+            }
+          }
+        }
+        if(JSON.stringify(next)!==JSON.stringify(tournament))updateTournament.run(json(next),now,next.id);
+      }
+      this.bumpStateRevision(now);this.db.exec('COMMIT');
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
+    this.repairTournamentAwards({force:true});
+    // Rebuild only unlocked event snapshots, using the unchanged ranking formula.
+    const extras=this.getMeta('extraBackupData',{}) || {};
+    const snapshots=[...(extras.powerRankingSnapshots || [])];
+    const validHistory=merged.filter(m=>!isQuarantinedMatch(m));
+    for(const t of this.getTournaments().filter(t=>t.status==='Completed'&&!locked.has(t.id)).sort((a,b)=>Date.parse(a.completedAt)-Date.parse(b.completedAt))){
+      const previous=snapshots.filter(s=>Date.parse(s.completedAt)<Date.parse(t.completedAt)).sort((a,b)=>Date.parse(b.completedAt)-Date.parse(a.completedAt))[0] || null;
+      const snapshot=createPowerRankingSnapshot({tournament:t,matchHistory:validHistory,teamDatabase:this.getCollection('teams'),previousSnapshot:previous});
+      const index=snapshots.findIndex(s=>s.tournamentId===t.id);if(index>=0)snapshots[index]=snapshot;else snapshots.push(snapshot);
+    }
+    this.setMeta('extraBackupData',{...extras,powerRankingSnapshots:snapshots},now);
+    return {recovered,quarantined:quarantined.length,changed:updates.length};
+  }
+
+  getDataQualityIssues() {
+    return this.getCollection('matches').filter(isQuarantinedMatch).map(m=>({id:m.id,matchName:m.matchName,
+      tournamentId:m.tournamentId,tournamentName:m.tournamentName,map:m.map,...m.dataQuality}));
   }
 
   restoreOriginalSeasonOne(backupSnapshots = [], expectedDigest) {
@@ -1202,6 +1284,12 @@ export class TrackerDatabase {
     );
     if (alreadyStored) return { archived: false, reason: "already-stored", id: sessionId };
 
+    const audit=auditSavedMatch({match});
+    if(!audit.valid){
+      this.setMeta('lastArchiveValidation',{sessionId,issues:audit.issues,at:new Date().toISOString()});
+      console.warn('Blocked inconsistent completed match archive:',sessionId,audit.issues);
+      return {archived:false,reason:'inconsistent-match-data',issues:audit.issues};
+    }
     const { team1Score, team2Score } = getMatchScores(match);
     const winnerName = team1Score > team2Score
       ? match?.teams?.[0]?.name || "Team 1"
@@ -2429,7 +2517,7 @@ export class TrackerDatabase {
     const matchHistory = this.db
       .prepare("SELECT payload FROM matches ORDER BY rowid DESC")
       .all()
-      .map((row) => compactArchivedSavedMatch(parseJson(row.payload, {})));
+      .map((row) => parseJson(row.payload, {})).filter(m=>!isQuarantinedMatch(m)).map(compactArchivedSavedMatch);
 
     return {
       kind: "cs-match-tracker-admin-bootstrap",
@@ -2439,6 +2527,7 @@ export class TrackerDatabase {
         ...(this.getMeta("extraBackupData", {}) || {}),
         currentMatch: this.getSingleton("currentMatch"),
         matchHistory,
+        dataQualityIssues: this.getDataQualityIssues(),
         teamDatabase: this.getCollection("teams"),
         playerDatabase: this.getCollection("players"),
         tournament: active,
@@ -2716,7 +2805,7 @@ export class TrackerDatabase {
     const matches = this.getCollection("matches");
     const safeTokens = new Set();
     matches.forEach((savedMatch) => {
-      if (!hasDetailedMatchStats(savedMatch)) return;
+      if (isQuarantinedMatch(savedMatch) || !hasDetailedMatchStats(savedMatch)) return;
       const id = String(savedMatch?.id || "").trim();
       const token = String(savedMatch?.match?.liveSessionToken || "").trim();
       if (id) safeTokens.add(id);

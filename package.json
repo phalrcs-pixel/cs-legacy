@@ -1,7 +1,7 @@
 {
   "name": "cs-match-tracker",
   "private": true,
-  "version": "26.12.5",
+  "version": "26.12.6",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -76,10 +76,11 @@
     "test:v26.10.5": "node scripts/regression-v26-10-5.js",
     "test:v26.10.6": "node scripts/regression-v26-10-6.js",
     "test:v26.12.1": "node scripts/regression-v26-12-1.js",
-    "test:ci": "node scripts/regression-v26-10-6.js && node scripts/regression-v26-10-4.js && node scripts/regression-v26-10-3.js && node scripts/regression-v26-12-3.js && node scripts/regression-v26-12-4.js && node scripts/regression-v26-12-5.js",
+    "test:ci": "node scripts/regression-v26-10-6.js && node scripts/regression-v26-10-4.js && node scripts/regression-v26-10-3.js && node scripts/regression-v26-12-3.js && node scripts/regression-v26-12-4.js && node scripts/regression-v26-12-5.js && node scripts/regression-v26-12-6.js",
     "test:v26.12.3": "node scripts/regression-v26-12-3.js",
     "test:v26.12.4": "node scripts/regression-v26-12-4.js",
-    "test:v26.12.5": "node scripts/regression-v26-12-5.js"
+    "test:v26.12.5": "node scripts/regression-v26-12-5.js",
+    "test:v26.12.6": "node scripts/regression-v26-12-6.js"
   },
   "dependencies": {
     "react": "^19.2.7",

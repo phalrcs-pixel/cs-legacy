@@ -263,7 +263,11 @@ export default function PublicPortal() {
           </div>}
         </div>
       </nav>
-      <div className="public-portal-content-v17">{content}</div>
+      <div className="public-portal-content-v17">
+        {data.dataQualityIssues?.length > 0 && <aside className="season-note" role="status" style={{padding:16,border:'1px solid #997333',borderRadius:8,marginBottom:16}}>
+          <strong>Match data under review</strong>
+          {data.dataQualityIssues.map(issue=><p key={issue.id}>{issue.matchName}: score and player statistics unavailable; excluded from competitive stats.{issue.confirmedWinner ? ` Bracket-confirmed winner: ${issue.confirmedWinner}.` : ''}</p>)}
+        </aside>}{content}</div>
       <footer className="public-site-footer-v17">
         <div><strong>CS LEGACY</strong><span>Live broadcasts · rankings · historical statistics</span></div>
         <a className="public-footer-admin-v26" href="/admin">Admin access</a>

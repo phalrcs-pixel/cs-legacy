@@ -1,3 +1,4 @@
+import { isQuarantinedMatch } from "./matchDataQuality.js";
 import { calculatePlayerStats, finalizePlayerStats } from "./playerStats.js";
 import { calculateTeamElo, getExpectedWinProbability } from "./teamElo.js";
 import { sortMatchesChronologically } from "./matchOrdering.js";
@@ -96,7 +97,7 @@ function buildCurrentFormulaRatingContexts(matchHistory) {
 
 export function calculateScheduleStrength(matchHistory = [], teamDatabase = []) {
   const competitiveHistory = sortMatchesChronologically(matchHistory)
-    .filter((savedMatch) => !savedMatch?.testMode && !savedMatch?.ratingProtected);
+    .filter((savedMatch) => !isQuarantinedMatch(savedMatch) && !savedMatch?.testMode && !savedMatch?.ratingProtected);
   const ratingContexts = buildCurrentFormulaRatingContexts(competitiveHistory);
   const rows = new Map(
     (teamDatabase || []).map((team) => [norm(team.name), {
@@ -196,7 +197,7 @@ export function calculatePlayerScheduleStats(matchHistory = [], playerDatabase =
   const rows = new Map();
   const databaseByName = new Map((playerDatabase || []).map((player) => [norm(player.name), player]));
   const competitiveHistory = sortMatchesChronologically(matchHistory)
-    .filter((savedMatch) => !savedMatch?.testMode && !savedMatch?.ratingProtected);
+    .filter((savedMatch) => !isQuarantinedMatch(savedMatch) && !savedMatch?.testMode && !savedMatch?.ratingProtected);
   const ratingContexts = buildCurrentFormulaRatingContexts(competitiveHistory);
 
   competitiveHistory.forEach((savedMatch) => {

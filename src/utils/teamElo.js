@@ -1,3 +1,4 @@
+import { isQuarantinedMatch } from "./matchDataQuality.js";
 import { sortMatchesChronologically } from "./matchOrdering.js";
 
 export const TEAM_RATING_VERSION = 24;
@@ -407,7 +408,7 @@ export function calculateTeamElo(matchHistory = []) {
     );
   };
 
-  sortMatchesChronologically(matchHistory).forEach((savedMatch) => {
+  sortMatchesChronologically(matchHistory).filter(m=>!isQuarantinedMatch(m)).forEach((savedMatch) => {
     const completedMatch = savedMatch?.match || savedMatch;
 
     if (!completedMatch?.teams || completedMatch.teams.length < 2) {

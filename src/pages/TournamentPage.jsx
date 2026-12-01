@@ -143,7 +143,7 @@ function SeriesCard({
                 <span>{game.map || "Map"}</span>
               </div>
               <div>
-                <strong>{game.team1Score}-{game.team2Score}</strong>
+                <strong>{game.scoreUnavailable ? "Score unavailable" : `${game.team1Score}-${game.team2Score}`}</strong>
                 <span>{game.winner}</span>
               </div>
             </div>

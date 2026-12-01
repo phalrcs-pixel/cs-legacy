@@ -1,3 +1,4 @@
+import { auditSavedMatch, isQuarantinedMatch } from "./matchDataQuality.js";
 import {
   calculatePlayerStats,
   finalizePlayerStats,
@@ -398,6 +399,7 @@ export function analyzeDataIntegrity({
   const invalidMatches = matchHistory.filter((savedMatch) => {
     const match = savedMatch?.match;
     return (
+      isQuarantinedMatch(savedMatch) || !auditSavedMatch(savedMatch).valid ||
       !savedMatch?.id ||
       !match ||
       !Array.isArray(match.teams) ||

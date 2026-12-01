@@ -1,3 +1,4 @@
+import { isQuarantinedMatch } from "./matchDataQuality.js";
 import { getTournamentStageMetadata } from './statScopes.js';
 
 export const TOURNAMENT_AWARD_VERSION = 3;
@@ -21,6 +22,7 @@ export function getTournamentAwardMatches(tournament, history = []) {
   }
   const seen = new Set();
   return history.filter(saved => {
+    if (isQuarantinedMatch(saved)) return false;
     if (!saved?.match?.players?.length || seen.has(String(saved.id))) return false;
     if (saved.tournamentId && String(saved.tournamentId) !== String(tournament.id)) return false;
     const belongs = (tournament.id && String(saved.tournamentId) === String(tournament.id)) || links.has(String(saved.id)) ||

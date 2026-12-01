@@ -1,3 +1,4 @@
+import { isQuarantinedMatch } from "./matchDataQuality.js";
 import { getTournamentStageMetadata } from "./statScopes.js";
 import { TOURNAMENT_AWARD_VERSION, getTournamentAwardMatches, selectTournamentAwards } from "./tournamentAwardRules.js";
 import { calculatePlayerStats, finalizePlayerStats } from "./playerStats.js";
@@ -258,7 +259,7 @@ function addWeaponKills(target, player) {
 export function aggregatePlayers(matches = [], allMatchHistory = matches) {
   const totals = {};
   const eloByTeam = Object.fromEntries(calculateTeamElo(allMatchHistory || []).map((team) => [norm(team.name), num(team.elo)]));
-  matches.forEach((savedMatch) => {
+  matches.filter(m=>!isQuarantinedMatch(m)).forEach((savedMatch) => {
     const match = savedMatch?.match;
     if (!match?.players || !match?.teams) return;
     const matchRoundSwing = cachedRoundSwing(match, allMatchHistory);
@@ -419,7 +420,7 @@ export function aggregateTeams(season, tournaments = [], matches = []) {
     });
   });
 
-  matches.forEach((savedMatch) => {
+  matches.filter(m=>!isQuarantinedMatch(m)).forEach((savedMatch) => {
     const match = savedMatch?.match;
     if (!match?.teams?.[0] || !match?.teams?.[1]) return;
     const a = ensure(match.teams[0].name, match.teams[0].databaseTeamId || match.teams[0].id);
