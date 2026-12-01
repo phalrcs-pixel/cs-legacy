@@ -46,6 +46,9 @@ if(process.env.REVIEW_PUBLIC_FILE){
   const t=db.getTournaments().find(t=>t.id===global.id);assert.equal(t.mvp.name,'Ethan_2019');assert.equal(t.previousAwards.mvp.name,global.mvp.name);
   const season=db.getMeta('extraBackupData').seasonStore.seasons.find(s=>s.id===originalSeason.id);
   assert.equal(season.status,'Completed');assert.equal(season.completedAt,originalSeason.completedAt);assert.equal(season.finalAwards.tournamentAwardVersion,2);
+  assert(!season.finalSnapshot.matches, 'do not duplicate raw match history inside a season snapshot');
+  assert.equal(season.finalSnapshot.frozenAt, originalSeason.finalSnapshot?.frozenAt);
+  assert(season.finalSnapshot.playerLeaderboard.length > 0);
   const revision=db.getStateRevision();assert.deepEqual(db.repairTournamentAwards(),{tournaments:0,seasons:0});assert.equal(db.getStateRevision(),revision);
  }finally{db.close();}
 }

@@ -1,3 +1,4 @@
+import { buildPlayerCareerLeaderboard } from "../src/utils/playerCareerStats.js";
 import { calculateTournamentSummary, buildSeasonSnapshot, createFinalSeasonAwards } from "../src/utils/seasonEngine.js";
 import { TOURNAMENT_AWARD_VERSION } from "../src/utils/tournamentAwardRules.js";
 import { repairSavedMatchReferences, findSavedLiveResult, reconcileCompletedLiveMatch } from "../src/utils/stateRepairs.js";
@@ -1068,7 +1069,16 @@ export class TrackerDatabase {
       const snapshot = buildSeasonSnapshot(season, resolved, history, seasonStore);
       seasonStore.seasons[i] = { ...season,
         previousFinalAwards: season.previousFinalAwards || season.finalAwards || null,
-        finalSnapshot: snapshot, finalAwards: createFinalSeasonAwards(snapshot.awards) };
+        finalSnapshot: {
+          ...season.finalSnapshot,
+          rulesVersion: 23, tournamentAwardVersion: TOURNAMENT_AWARD_VERSION,
+          tournamentCount: snapshot.tournaments.length, matchCount: snapshot.matches.length,
+          playerCount: snapshot.players.length, players: snapshot.players,
+          playerLeaderboard: buildPlayerCareerLeaderboard(snapshot.matches),
+          teams: snapshot.teams.map(team => ({ ...team,
+            endRating: season.finalSnapshot?.teams?.find(old => old.id === team.id || old.name === team.name)?.endRating ?? null })),
+          tournaments: snapshot.tournaments,
+        }, finalAwards: createFinalSeasonAwards(snapshot.awards) };
       seasons++;
     }
     if (!updates.length && !seasons) return { tournaments: 0, seasons: 0 };
