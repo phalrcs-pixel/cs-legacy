@@ -1,11 +1,14 @@
+import { rankingTimestamp } from "../src/utils/rankingTime.js";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {prepareRankingPolicy} from '../src/utils/rankingPolicy.js';
 import {calculateTeamElo} from '../src/utils/teamElo.js';
 import {calculatePowerRankings,ensurePowerRankingSnapshots} from '../src/utils/competitiveBalance.js';
 import {TrackerDatabase} from '../backend/database.js';
+assert.equal(rankingTimestamp('10/24/2026, 9:00:00 PM'),Date.parse('2026-10-25T04:00:00Z'));
+assert.equal(rankingTimestamp('1/24/2026, 9:00:00 PM'),Date.parse('2026-01-25T05:00:00Z'));
 const fixture=(id,winner='a',opponent='B',policy=null)=>({id,tournamentId:'event',tournamentMatch:{matchId:id},seriesBestOf:1,completedAt:new Date(Date.UTC(2026,0,1,0,Number(id))).toISOString(),team1Score:winner==='a'?1:0,team2Score:winner==='a'?0:1,rankingPolicy:policy,match:{teams:[{id:'a',name:'A'},{id:'b',name:opponent}],rounds:[{finalized:true,winnerTeamId:winner}]}});
-const teams=[{name:'A'},{name:'B'}],policy={version:2701,weight:.36};
+const teams=[{name:'A'},{name:'B'}],policy={version:2702,weight:.36};
 const h=[fixture('1')];const weighted=[fixture('1','a','B',policy)];
 assert(calculateTeamElo(weighted).find(t=>t.name==='A').elo<calculateTeamElo(h).find(t=>t.name==='A').elo);
 const row=calculatePowerRankings(weighted,teams).find(t=>t.name==='A');assert(row.recentForm>50 && row.recentForm<55,'small samples shrink toward neutral');

@@ -1,10 +1,11 @@
+import { rankingTimestamp } from "./rankingTime.js";
 function parsedCompletedAt(savedMatch) {
   const value =
     savedMatch?.completedAt ??
     savedMatch?.match?.completedAt ??
     "";
 
-  const timestamp = Date.parse(value);
+  const timestamp = rankingTimestamp(value);
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 

@@ -1,3 +1,4 @@
+import { rankingTimestamp } from "./rankingTime.js";
 import { isQuarantinedMatch } from "./matchDataQuality.js";
 import { calculatePlayerStats, finalizePlayerStats } from "./playerStats.js";
 import { calculateTeamElo, getExpectedWinProbability } from "./teamElo.js";
@@ -12,11 +13,11 @@ function round(value, digits = 1) {
   return Math.round((Number(value) || 0) * factor) / factor;
 }
 
-export const POWER_SNAPSHOT_VERSION = 2701;
+export const POWER_SNAPSHOT_VERSION = 2702;
 
 function matchTimestamp(savedMatch) {
   const value = savedMatch?.completedAt || savedMatch?.match?.completedAt || "";
-  const timestamp = Date.parse(value);
+  const timestamp = rankingTimestamp(value);
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
@@ -164,8 +165,8 @@ export function calculateScheduleStrength(matchHistory = [], teamDatabase = []) 
     });
 
   const eloByName = new Map(calculateTeamElo(competitiveHistory).map((team) => [norm(team.name), team]));
-  const useSeriesForm = competitiveHistory.some(m=>m.rankingPolicy?.version===2701);
-  const eventWeights = Object.fromEntries(competitiveHistory.filter(m=>m.rankingPolicy?.version===2701 && m.tournamentId).map(m=>[m.tournamentId,m.rankingPolicy.weight]));
+  const useSeriesForm = competitiveHistory.some(m=>m.rankingPolicy?.version===2702);
+  const eventWeights = Object.fromEntries(competitiveHistory.filter(m=>m.rankingPolicy?.version===2702 && m.tournamentId).map(m=>[m.tournamentId,m.rankingPolicy.weight]));
   const finished = [...rows.values()].map((row) => {
     const recent = row.recentResults.slice(-10);
     let recentForm = recent.length
@@ -285,7 +286,7 @@ export function createPowerRankingSnapshot({
   teamDatabase = [],
   previousSnapshot = null,
 }) {
-  const cutoff = Date.parse(tournament?.completedAt || "");
+  const cutoff = rankingTimestamp(tournament?.completedAt || "");
   const tournamentIdsThroughSnapshot = new Set([tournament?.id].filter(Boolean));
   const eligibleMatches = (matchHistory || []).filter((savedMatch) => {
     const timestamp = matchTimestamp(savedMatch);
@@ -315,7 +316,7 @@ export function ensurePowerRankingSnapshots(
   );
   const orderedTournaments = [...(tournamentHistory || [])]
     .filter((tournament) => tournament?.status === "Completed" && tournament?.id)
-    .sort((a, b) => (Date.parse(a.completedAt || "") || 0) - (Date.parse(b.completedAt || "") || 0));
+    .sort((a, b) => (rankingTimestamp(a.completedAt || "") || 0) - (rankingTimestamp(b.completedAt || "") || 0));
   const snapshots = [];
   let canReuseExisting = true;
 

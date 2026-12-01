@@ -1,13 +1,14 @@
+import { rankingTimestamp } from "./rankingTime.js";
 import { calculateTeamElo } from './teamElo.js';
 import { inferTournamentTier } from './tournamentTier.js';
 import { getTournamentAwardMatches } from './tournamentAwardRules.js';
 import { lockedSeasonTournaments } from './seasonAwardLocks.js';
 import { isQuarantinedMatch } from './matchDataQuality.js';
 
-export const RANKING_POLICY_VERSION = 2701;
+export const RANKING_POLICY_VERSION = 2702;
 export const EVENT_IMPORTANCE = Object.freeze({S:1,A:.85,B:.60,C:.40});
 const norm=s=>String(s||'').trim().toLowerCase();
-const time=m=>Date.parse(m.completedAt || m.match?.completedAt || '');
+const time=m=>rankingTimestamp(m.completedAt || m.match?.completedAt || '');
 const mean=a=>a.reduce((s,v)=>s+v,0)/Math.max(1,a.length);
 
 // Freeze each event's weight from the field before its first valid map.

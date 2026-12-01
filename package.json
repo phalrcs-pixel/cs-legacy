@@ -1,7 +1,7 @@
 {
   "name": "cs-match-tracker",
   "private": true,
-  "version": "26.12.7",
+  "version": "26.12.8",
   "type": "module",
   "scripts": {
     "dev": "vite",

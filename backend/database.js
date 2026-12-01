@@ -1,3 +1,4 @@
+import { rankingTimestamp } from "../src/utils/rankingTime.js";
 import { prepareRankingPolicy, RANKING_POLICY_VERSION } from "../src/utils/rankingPolicy.js";
 import { auditSavedMatch, isQuarantinedMatch, mappedRoundScore, verifiedRecoveryCandidate } from "../src/utils/matchDataQuality.js";
 import { createPowerRankingSnapshot } from "../src/utils/competitiveBalance.js";
@@ -1134,9 +1135,9 @@ export class TrackerDatabase {
     if(!changedMatches.length&&!changedTournaments.length&&!needsSnapshots&&previousSignature===signature)return {matches:0,tournaments:0,snapshots:0};
     const snapshots=[...(extras.powerRankingSnapshots || [])];
     let rebuilt=0;
-    for(const tournament of completed.sort((a,b)=>Date.parse(a.completedAt)-Date.parse(b.completedAt))){
+    for(const tournament of completed.sort((a,b)=>rankingTimestamp(a.completedAt)-rankingTimestamp(b.completedAt))){
       if(locked.has(tournament.id))continue;
-      const previous=snapshots.filter(s=>Date.parse(s.completedAt)<Date.parse(tournament.completedAt)).sort((a,b)=>Date.parse(b.completedAt)-Date.parse(a.completedAt))[0] || null;
+      const previous=snapshots.filter(s=>rankingTimestamp(s.completedAt)<rankingTimestamp(tournament.completedAt)).sort((a,b)=>rankingTimestamp(b.completedAt)-rankingTimestamp(a.completedAt))[0] || null;
       const next=createPowerRankingSnapshot({tournament,matchHistory:prepared.matchHistory,teamDatabase:this.getCollection('teams'),previousSnapshot:previous});
       const index=snapshots.findIndex(s=>s.tournamentId===tournament.id);
       if(index<0)snapshots.push(next);else snapshots[index]=next;

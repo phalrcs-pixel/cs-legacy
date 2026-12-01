@@ -275,7 +275,7 @@ export function getUpsetLevelFromRatings(winnerRating, loserRating) {
 }
 
 export function calculateTeamElo(matchHistory = []) {
-  const eventWeights = Object.fromEntries(matchHistory.filter(m=>m?.rankingPolicy?.version===2701 && m.tournamentId).map(m=>[m.tournamentId,m.rankingPolicy.weight]));
+  const eventWeights = Object.fromEntries(matchHistory.filter(m=>m?.rankingPolicy?.version===2702 && m.tournamentId).map(m=>[m.tournamentId,m.rankingPolicy.weight]));
   const teamRatings = {};
   const tournamentSeries = new Map();
 
