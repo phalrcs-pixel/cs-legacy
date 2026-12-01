@@ -14,6 +14,7 @@ ENV NODE_ENV=production
 COPY --from=build /app/backend ./backend
 COPY --from=build /app/shared ./shared
 COPY --from=build /app/src/utils ./src/utils
+COPY --from=build /app/src/data ./src/data
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/package.json ./package.json
 

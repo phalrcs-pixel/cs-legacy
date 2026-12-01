@@ -1,16 +1,19 @@
+import { calculateTournamentSummary } from "../utils/seasonEngine.js";
 import { tournamentTierLabel } from "../utils/tournamentTier.js";
 import { getGroupStandings, tournamentFormatLabel } from "../utils/tournamentEngine.js";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
 import { useState } from "react";
 
 function TournamentReplayPage({
-  tournament,
+  tournament: storedTournament,
+  matchHistory = [],
   setPage,
   setSelectedSeries,
   setSeriesDetailsBackPage,
   backPage,
 }) {
   const [showGroups, setShowGroups] = useState(false);
+  const tournament = storedTournament ? { ...storedTournament, ...calculateTournamentSummary(storedTournament, matchHistory) } : null;
   if (!tournament) {
     return (
       <section className="tournament-replay-page">

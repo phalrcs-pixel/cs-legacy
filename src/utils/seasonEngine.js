@@ -1,3 +1,5 @@
+import { getTournamentStageMetadata } from "./statScopes.js";
+import { TOURNAMENT_AWARD_VERSION, getTournamentAwardMatches, selectTournamentAwards } from "./tournamentAwardRules.js";
 import { calculatePlayerStats, finalizePlayerStats } from "./playerStats.js";
 import { getCanonicalPlayerKey } from "./playerCareerStats.js";
 import { getPlayerIdentityFields } from "./playerIdentity.js";
@@ -234,14 +236,9 @@ export function seasonTournaments(season, tournamentHistory = [], activeTourname
 
 export function seasonMatches(season, tournamentHistory = [], matchHistory = [], activeTournament = null) {
   const tournaments = seasonTournaments(season, tournamentHistory, activeTournament);
-  // Tournament IDs are stable from creation. Do not require a tournament to
-  // be completed and archived before its maps can count toward an active season.
   const ids = new Set(season?.tournamentIds || []);
-  const names = new Set(tournaments.map((item) => norm(item.name)).filter(Boolean));
-  return (matchHistory || []).filter((savedMatch) =>
-    ids.has(savedMatch?.tournamentId) ||
-    (!savedMatch?.tournamentId && names.has(norm(savedMatch?.tournamentName)))
-  );
+  const linked = new Map(tournaments.flatMap(t => getTournamentAwardMatches(t, matchHistory).map(m => [m.id, m])));
+  return (matchHistory || []).filter(saved => ids.has(saved?.tournamentId) || linked.has(saved?.id)).map(saved => linked.get(saved.id) || saved);
 }
 
 function addWeaponKills(target, player) {
@@ -295,8 +292,7 @@ export function aggregatePlayers(matches = [], allMatchHistory = matches) {
         total.opponentRatingTotal += eloByTeam[norm(opponent.name)] || 50;
         total.opponentMaps += 1;
       }
-      const stage = String(savedMatch?.tournamentRound || savedMatch?.tournamentMatch?.stageName || "").toLowerCase();
-      if (/quarter|semi|final|winners|losers|playoff/.test(stage)) {
+      if (getTournamentStageMetadata(savedMatch).isPlayoff) {
         total.playoffRatingTotal += rating;
         total.playoffMaps += 1;
       }
@@ -482,9 +478,9 @@ function buildTournamentResume(players, tournaments = [], matchHistory = []) {
   };
   tournaments.forEach((tournament) => {
     const derived = calculateTournamentSummary(tournament, matchHistory);
-    const mvp = tournament?.mvp || derived.mvp;
-    const allStars = tournament?.allStarTeam?.length ? tournament.allStarTeam : derived.allStarTeam;
-    const evps = tournament?.evps?.length ? tournament.evps : derived.evps;
+    const mvp = derived.mvp;
+    const allStars = derived.allStarTeam;
+    const evps = derived.evps;
     const championName = norm(tournament?.champion?.name);
 
     const eventWeight = tournamentResumeWeight(tournament);
@@ -817,6 +813,7 @@ export function createFinalSeasonAwards(awards) {
   if (!awards) return null;
   const race = (key) => (awards.races?.[key] || []).slice(0, 10).map(compactAwardPlayer);
   return {
+    tournamentAwardVersion: TOURNAMENT_AWARD_VERSION,
     finalizedAt: new Date().toISOString(),
     minimumMaps: awards.minimumMaps,
     eligibleCount: awards.eligibleCount,
@@ -840,7 +837,7 @@ export function createFinalSeasonAwards(awards) {
 
 export function getSeasonAwardsArchive(season, tournamentHistory = [], matchHistory = []) {
   if (!season || season.status !== "Completed") return null;
-  if (season.finalAwards) return season.finalAwards;
+  if (season.finalAwards?.tournamentAwardVersion === TOURNAMENT_AWARD_VERSION) return season.finalAwards;
   return createFinalSeasonAwards(buildSeasonSnapshot(season, tournamentHistory, matchHistory).awards);
 }
 
@@ -916,7 +913,7 @@ export function buildSeasonSnapshot(season, tournamentHistory = [], matchHistory
   const players = aggregatePlayers(matches, matchHistory);
   const teams = aggregateTeams(season, tournaments, matches);
   const previousSeason = getPreviousCompletedSeason(season, seasonStore);
-  const previousPlayers = previousSeason?.finalSnapshot?.players || (previousSeason
+  const previousPlayers = (previousSeason?.finalAwards?.tournamentAwardVersion === TOURNAMENT_AWARD_VERSION ? previousSeason?.finalSnapshot?.players : null) || (previousSeason
     ? aggregatePlayers(seasonMatches(previousSeason, tournamentHistory, matchHistory), matchHistory)
     : []);
   const awards = calculateSeasonAwards(players, tournaments, matchHistory, {
@@ -928,23 +925,16 @@ export function buildSeasonSnapshot(season, tournamentHistory = [], matchHistory
 
 export function calculateTournamentSummary(tournament, matchHistory = []) {
   if (!tournament) return { players: [], mvp: null, allStarTeam: [], evps: [], recap: {} };
-  const tournamentName = norm(tournament?.name);
-  const matches = (matchHistory || []).filter((savedMatch) =>
-    savedMatch?.tournamentId === tournament.id ||
-    (!savedMatch?.tournamentId && tournamentName && norm(savedMatch?.tournamentName) === tournamentName)
-  );
+  const matches = getTournamentAwardMatches(tournament, matchHistory);
+  if (!matches.length) return { players: [], mvp: tournament.mvp || null,
+    allStarTeam: tournament.allStarTeam || [], evps: tournament.evps || [],
+    recap: tournament.recap || {}, awardPolicy: null, awardCandidates: [] };
   const players = aggregatePlayers(matches, matchHistory);
-  const championName = norm(tournament?.champion?.name);
-  const championPlayers = players.filter((player) => norm(player.teamName) === championName);
-  // Prefer the best player on the champion, but fall back to overall leader so a
-  // completed imported tournament never renders without an MVP.
-  const mvp = championPlayers[0] || players[0] || null;
-  const allStarTeam = players.slice(0, 5);
-  const evps = players.filter((player) => player.id !== mvp?.id).slice(0, 4);
+  const awards = selectTournamentAwards(tournament, players, matches);
   const biggestBlowout = [...matches].sort((a, b) => Math.abs(num(b.team1Score) - num(b.team2Score)) - Math.abs(num(a.team1Score) - num(a.team2Score)))[0] || null;
   const closestMatch = [...matches].sort((a, b) => Math.abs(num(a.team1Score) - num(a.team2Score)) - Math.abs(num(b.team1Score) - num(b.team2Score)))[0] || null;
   return {
-    players, mvp, allStarTeam, evps,
+    players, ...awards,
     recap: {
       mapsPlayed: matches.length,
       highestRated: players[0] || null,

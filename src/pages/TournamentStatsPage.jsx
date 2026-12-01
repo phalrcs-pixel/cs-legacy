@@ -1,3 +1,4 @@
+import { getTournamentAwardMatches } from "../utils/tournamentAwardRules.js";
 import { useState } from "react";
 import {
   calculatePlayerStats,
@@ -106,9 +107,7 @@ function TournamentStatsPage({
   const [mapFilter, setMapFilter] = useState("all");
   const [minimumMaps, setMinimumMaps] = useState(1);
 
-  const tournamentMatches = (matchHistory || []).filter(
-    (savedMatch) => savedMatch.tournamentId === tournament.id
-  );
+  const tournamentMatches = getTournamentAwardMatches(tournament, matchHistory);
   const mapOptions = [...new Set(
     tournamentMatches
       .map((savedMatch) => savedMatch?.map || savedMatch?.match?.map || "")
@@ -123,15 +122,12 @@ function TournamentStatsPage({
   const players = buildTournamentPlayers(filteredTournamentMatches)
     .filter((player) => player.maps >= minimumMaps);
 
-  // Resolve the official tournament MVP exactly the same way Tournament
-  // History does: use the archived award when present, otherwise derive the
-  // champion-side MVP from the tournament result. Only the identity comes
-  // from the award; current calculated stats fill the displayed stat card.
+  // Use the shared award policy independently of leaderboard filters.
   const derivedTournamentSummary = calculateTournamentSummary(
     tournament,
     matchHistory
   );
-  const officialMvp = tournament?.mvp || derivedTournamentSummary.mvp || null;
+  const officialMvp = derivedTournamentSummary.mvp || null;
   const officialMvpPlayer = officialMvp
     ? overallPlayers.find((player) =>
         (officialMvp.id && (player.id === officialMvp.id || player.masterPlayerId === officialMvp.id)) ||
@@ -145,7 +141,7 @@ function TournamentStatsPage({
     : null;
 
   const allStarTeam =
-    overallPlayers.slice(0, 5);
+    derivedTournamentSummary.allStarTeam;
 
   const advancedLeaders = {
     openings: [...players].sort((a, b) => b.openingKills - a.openingKills)[0] || null,
@@ -300,6 +296,7 @@ return (
           <div className="tournament-stats-section-heading">
             <span>ALL-STAR SELECTION</span>
             <h2>⭐ Tournament All-Star Team</h2>
+            <p className="season-note">{derivedTournamentSummary.awardPolicy?.description}</p>
           </div>
 
           <div className="tournament-all-star-list">

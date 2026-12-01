@@ -33,7 +33,7 @@ export function getTournamentStageMetadata(savedMatch) {
     isQuarterfinal ||
     isSemifinal ||
     isChampionshipFinal ||
-    /playoff|winners|losers|elimination|final|bracket/.test(lower)
+    /playoff|round of \d+|winners|losers|elimination|final|bracket/.test(lower)
   );
 
   let detail = "other";

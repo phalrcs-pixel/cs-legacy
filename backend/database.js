@@ -1,3 +1,5 @@
+import { calculateTournamentSummary, buildSeasonSnapshot, createFinalSeasonAwards } from "../src/utils/seasonEngine.js";
+import { TOURNAMENT_AWARD_VERSION } from "../src/utils/tournamentAwardRules.js";
 import { repairSavedMatchReferences, findSavedLiveResult, reconcileCompletedLiveMatch } from "../src/utils/stateRepairs.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -1036,6 +1038,49 @@ export class TrackerDatabase {
       ).all(String(payload.match.matchName || ""));
     }
     return reconcileCompletedLiveMatch(payload, rows.map(row => parseJson(row.payload, null)).filter(Boolean));
+  }
+
+  repairTournamentAwards({ force = false } = {}) {
+    const tournaments = this.getTournaments();
+    const extras = this.getMeta('extraBackupData', {}) || {};
+    const needsTournaments = tournaments.some(t => t.status === 'Completed' && t.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION);
+    const needsSeasons = (extras.seasonStore?.seasons || []).some(s => s.status === 'Completed' && s.finalAwards?.tournamentAwardVersion !== TOURNAMENT_AWARD_VERSION);
+    if (!force && !needsTournaments && !needsSeasons) return { tournaments: 0, seasons: 0 };
+    const history = this.getCollection('matches');
+    const now = new Date().toISOString();
+    const updates = [];
+    const resolved = tournaments.map(t => {
+      if (t.status !== 'Completed' || (!force && t.awardPolicy?.version === TOURNAMENT_AWARD_VERSION)) return t;
+      const summary = calculateTournamentSummary(t, history);
+      if (!summary.awardPolicy) return t; // No evidence: retain the archived awards.
+      const next = { ...t, mvp: summary.mvp, allStarTeam: summary.allStarTeam, evps: summary.evps,
+        recap: summary.recap, awardPolicy: summary.awardPolicy,
+        previousAwards: t.previousAwards || { mvp: t.mvp || null, allStarTeam: t.allStarTeam || [], evps: t.evps || [], recalculatedAt: now } };
+      updates.push(next);
+      return next;
+    });
+    let seasons = 0;
+    let seasonStore = extras.seasonStore ? structuredClone(extras.seasonStore) : null;
+    // Oldest first: Most Improved may use the previous completed season.
+    for (let i = (seasonStore?.seasons?.length || 0) - 1; i >= 0; i--) {
+      const season = seasonStore.seasons[i];
+      if (season.status !== 'Completed' || (!updates.length && season.finalAwards?.tournamentAwardVersion === TOURNAMENT_AWARD_VERSION)) continue;
+      const snapshot = buildSeasonSnapshot(season, resolved, history, seasonStore);
+      seasonStore.seasons[i] = { ...season,
+        previousFinalAwards: season.previousFinalAwards || season.finalAwards || null,
+        finalSnapshot: snapshot, finalAwards: createFinalSeasonAwards(snapshot.awards) };
+      seasons++;
+    }
+    if (!updates.length && !seasons) return { tournaments: 0, seasons: 0 };
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const update = this.db.prepare('UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?');
+      updates.forEach(t => update.run(json(t), now, t.id));
+      if (seasons) this.setMeta('extraBackupData', { ...extras, seasonStore }, now);
+      this.bumpStateRevision(now);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+    return { tournaments: updates.length, seasons };
   }
 
   repairLegacyStateReferences() {

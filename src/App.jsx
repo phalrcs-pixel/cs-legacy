@@ -492,177 +492,6 @@ function getPowerRankingSnapshots() {
   }
 }
 
-function calculateTournamentAwards(
-  tournamentId,
-  matchHistory,
-  championName
-) {
-  const tournamentMatches =
-    matchHistory.filter(
-      (savedMatch) =>
-        savedMatch.tournamentId ===
-        tournamentId
-    );
-
-  const playerTotals = {};
-
-  tournamentMatches.forEach(
-    (savedMatch) => {
-      const savedMatchData =
-        savedMatch.match;
-
-      if (!savedMatchData) {
-        return;
-      }
-
-      savedMatchData.players.forEach(
-        (player) => {
-          const playerKey =
-            getCanonicalPlayerKey(player);
-
-          const teamName =
-            savedMatchData.teams.find(
-              (team) =>
-                team.id === player.teamId
-            )?.name || "";
-
-          if (!playerTotals[playerKey]) {
-            playerTotals[playerKey] = {
-              id: playerKey,
-              name: player.name,
-              ...getPlayerIdentityFields(player),
-              teamName,
-              maps: 0,
-              kills: 0,
-              assists: 0,
-              deaths: 0,
-              totalAdr: 0,
-              totalRating: 0,
-            };
-          }
-
-          const rawStats =
-            calculatePlayerStats(
-              savedMatchData,
-              player
-            );
-
-          const finalStats =
-            finalizePlayerStats(
-              rawStats,
-              Number(player.adr) || 0,
-              1
-            );
-
-          const rating =
-            finalStats.playerRating === "N/A"
-              ? 0
-              : Number(
-                  finalStats.playerRating
-                );
-
-          playerTotals[playerKey].maps += 1;
-
-          playerTotals[playerKey].kills +=
-            rawStats.totalKills;
-
-          playerTotals[playerKey].assists +=
-            rawStats.totalAssists;
-
-          playerTotals[playerKey].deaths +=
-            rawStats.totalDeaths;
-
-          playerTotals[playerKey].totalAdr +=
-            Number(player.adr) || 0;
-
-          playerTotals[playerKey].totalRating +=
-            rating;
-        }
-      );
-    }
-  );
-
-  const players =
-    Object.values(playerTotals)
-      .map((player) => {
-        const rating =
-          player.maps === 0
-            ? 0
-            : player.totalRating /
-              player.maps;
-
-        const adr =
-          player.maps === 0
-            ? 0
-            : player.totalAdr /
-              player.maps;
-
-        const kd =
-          player.deaths === 0
-            ? player.kills
-            : player.kills /
-              player.deaths;
-
-        return {
-          ...player,
-          rating: Number(
-            rating.toFixed(2)
-          ),
-          adr: Number(
-            adr.toFixed(1)
-          ),
-          kd: Number(
-            kd.toFixed(2)
-          ),
-        };
-      })
-      .sort((playerA, playerB) => {
-        if (
-          playerB.rating !==
-          playerA.rating
-        ) {
-          return (
-            playerB.rating -
-            playerA.rating
-          );
-        }
-
-        if (
-          playerB.kills !==
-          playerA.kills
-        ) {
-          return (
-            playerB.kills -
-            playerA.kills
-          );
-        }
-
-        return (
-          playerA.deaths -
-          playerB.deaths
-        );
-      });
-
-const normalizedChampionName =
-  championName
-    ?.trim()
-    .toLowerCase();
-
-const championPlayers =
-  players.filter(
-    (player) =>
-      player.teamName
-        .trim()
-        .toLowerCase() ===
-      normalizedChampionName
-  );
-
-return {
-  mvp: championPlayers[0] || null,
-  allStarTeam: players.slice(0, 5),
-};
-}
-
 function App({ hostedBootstrap = null }) {
   hostedDatabaseAuthoritative = Boolean(hostedBootstrap);
   const hostedData = hostedBootstrap?.data || null;
@@ -1004,6 +833,7 @@ const completedTournament = {
   allStarTeam: tournamentAwards.allStarTeam,
   evps: tournamentAwards.evps,
   recap: tournamentAwards.recap,
+  awardPolicy: tournamentAwards.awardPolicy,
 
   completedAt:
     new Date().toLocaleString(),
@@ -3606,6 +3436,7 @@ setSummaryBackPage={
 
 {page === "tournament-replay" && (
   <TournamentReplayPage
+    matchHistory={matchHistory}
     tournament={selectedTournament}
     setPage={setPage}
     setSelectedSeries={

@@ -88,10 +88,10 @@ return (
         }).map(
           (savedTournament) => {
             const derived = calculateTournamentSummary(savedTournament, matchHistory);
-            const mvp = savedTournament.mvp || derived.mvp;
-            const allStarTeam = savedTournament.allStarTeam?.length ? savedTournament.allStarTeam : derived.allStarTeam;
-            const evps = savedTournament.evps?.length ? savedTournament.evps : derived.evps;
-            const recap = savedTournament.recap?.mapsPlayed ? savedTournament.recap : derived.recap;
+            const mvp = derived.mvp;
+            const allStarTeam = derived.allStarTeam;
+            const evps = derived.evps;
+            const recap = derived.recap;
             const extras = tournamentExtras(savedTournament, matchHistory);
             return (
             <article
@@ -189,6 +189,7 @@ return (
                 </div>
               )}
 
+              {derived.awardPolicy && <p className="season-note">{derived.awardPolicy.description} Minimum for this event: {derived.awardPolicy.minimumMaps} maps.</p>}
               {evps?.length > 0 && (
                 <div className="tournament-history-evps">
                   <span className="tournament-history-small-label">EVPs</span>

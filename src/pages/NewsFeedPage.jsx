@@ -1,3 +1,4 @@
+import { calculateTournamentSummary } from "../utils/seasonEngine.js";
 import {
   calculatePlayerStats,
   finalizePlayerStats,
@@ -590,7 +591,8 @@ teamName: team.name,
 );
 
   tournamentHistory.forEach(
-    (tournament) => {
+    (storedTournament) => {
+      const tournament = { ...storedTournament, ...calculateTournamentSummary(storedTournament, matchHistory) };
       if (tournament.champion?.name) {
         newsItems.push({
           id: `champion-${tournament.id}`,

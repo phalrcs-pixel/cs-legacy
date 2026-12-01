@@ -895,9 +895,9 @@ const resolvedTournamentHistory = (tournamentHistory || []).map((tournament) => 
     ...tournament,
     resolvedTier: tournamentTierLabel(tournament, true),
     resolvedPlacement: tournamentTeam?.name ? getTournamentPlacement(tournament, tournamentTeam.name) : "Participant",
-    resolvedMvp: tournament.mvp || derived.mvp || null,
-    resolvedAllStarTeam: tournament.allStarTeam?.length ? tournament.allStarTeam : (derived.allStarTeam || []),
-    resolvedEvps: tournament.evps?.length ? tournament.evps : (derived.evps || []),
+    resolvedMvp: derived.mvp || null,
+    resolvedAllStarTeam: derived.allStarTeam || [],
+    resolvedEvps: derived.evps || [],
   };
 });
 

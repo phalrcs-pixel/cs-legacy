@@ -450,7 +450,7 @@ export default function PublicPortal() {
   );
 
   if (page === "tournament-replay" && selectedTournament) return commonShell(
-    <TournamentReplayPage tournament={selectedTournament} setPage={setPage} setSelectedSeries={setSelectedSeries} setSeriesDetailsBackPage={setSeriesDetailsBackPage} backPage={tournamentReplayBackPage} />
+    <TournamentReplayPage matchHistory={matchHistory} tournament={selectedTournament} setPage={setPage} setSelectedSeries={setSelectedSeries} setSeriesDetailsBackPage={setSeriesDetailsBackPage} backPage={tournamentReplayBackPage} />
   );
 
   if (page === "series-details") return commonShell(

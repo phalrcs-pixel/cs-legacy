@@ -58,6 +58,13 @@ const startupReferenceRepair = database.repairLegacyStateReferences();
 if (startupReferenceRepair.repairedMatches || startupReferenceRepair.clearedCurrentMatch) {
   console.log("Reconciled legacy references and completed current-match state:", startupReferenceRepair);
 }
+// Preserve the original awards before the one-time policy migration.
+if (database.getTournaments().some(t => t.status === "Completed" && t.awardPolicy?.version !== 2)) {
+  const snapshot = backupManager.createBackup("before-award-policy-v2");
+  if (!snapshot.ok) throw new Error(`Cannot back up before award migration: ${snapshot.error}`);
+}
+const awardRepair = database.repairTournamentAwards();
+if (awardRepair.tournaments || awardRepair.seasons) console.log("Updated tournament and season awards:", awardRepair);
 backupManager.start();
 const startupStorageMaintenance = database.runStorageMaintenance({ keepRecentSessions: 12 });
 const startupRecovered =
