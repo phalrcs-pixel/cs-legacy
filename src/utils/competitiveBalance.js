@@ -12,7 +12,7 @@ function round(value, digits = 1) {
   return Math.round((Number(value) || 0) * factor) / factor;
 }
 
-export const POWER_SNAPSHOT_VERSION = 2402;
+export const POWER_SNAPSHOT_VERSION = 2701;
 
 function matchTimestamp(savedMatch) {
   const value = savedMatch?.completedAt || savedMatch?.match?.completedAt || "";
@@ -164,11 +164,23 @@ export function calculateScheduleStrength(matchHistory = [], teamDatabase = []) 
     });
 
   const eloByName = new Map(calculateTeamElo(competitiveHistory).map((team) => [norm(team.name), team]));
+  const useSeriesForm = competitiveHistory.some(m=>m.rankingPolicy?.version===2701);
+  const eventWeights = Object.fromEntries(competitiveHistory.filter(m=>m.rankingPolicy?.version===2701 && m.tournamentId).map(m=>[m.tournamentId,m.rankingPolicy.weight]));
   const finished = [...rows.values()].map((row) => {
     const recent = row.recentResults.slice(-10);
-    const recentForm = recent.length
+    let recentForm = recent.length
       ? recent.reduce((sum, result) => sum + result, 0) / recent.length * 100
       : 50;
+    if (useSeriesForm) {
+      const events=(eloByName.get(norm(row.name))?.ratingHistory || []).slice(-20);
+      const denominator=Array.from({length:20},(_,i)=>.95**i).reduce((a,b)=>a+b,0);
+      const effect=events.reduce((sum,event,index)=>{
+        const counterpart=eloByName.get(norm(event.opponent))?.ratingHistory.find(other=>norm(other.opponent)===norm(row.name) && (event.seriesKey ? other.seriesKey===event.seriesKey : other.date===event.date && other.description===event.description));
+        const opponent=counterpart?.before ?? 50;
+        return sum+(event.result-getExpectedWinProbability(50,opponent))*(eventWeights[event.tournamentId]??1)*.95**(events.length-1-index);
+      },0);
+      recentForm=Math.max(0,Math.min(100,50+100*effect/denominator));
+    }
     const opponentAverage = row.matches ? row.opponentRatingTotal / row.matches : 50;
     const rating = eloByName.get(norm(row.name))?.elo ?? 50;
     return {
@@ -178,7 +190,7 @@ export function calculateScheduleStrength(matchHistory = [], teamDatabase = []) 
       expectedWins: round(row.expectedWins, 1),
       performanceVsExpected: round(row.wins + row.ties * 0.5 - row.expectedWins, 1),
       recentForm: round(recentForm, 1),
-      powerScore: round(rating * 0.60 + recentForm * 0.25 + opponentAverage * 0.15, 1),
+      powerScore: round(rating * 0.60 + recentForm * 0.25 + (useSeriesForm ? round(opponentAverage,1) : opponentAverage) * 0.15, 1),
     };
   });
 
@@ -309,6 +321,7 @@ export function ensurePowerRankingSnapshots(
 
   orderedTournaments.forEach((tournament) => {
     const existing = existingByTournament.get(tournament.id);
+    if (existing && tournament.awardsLocked) { snapshots.push(existing); return; }
     const existingIsCurrent = Number(existing?.version) === POWER_SNAPSHOT_VERSION &&
       (existing?.rankings || []).every((row) =>
         Number(row?.teamRating) <= 100 &&

@@ -1,7 +1,7 @@
 import { isQuarantinedMatch } from "./matchDataQuality.js";
 import { sortMatchesChronologically } from "./matchOrdering.js";
 
-export const TEAM_RATING_VERSION = 24;
+export const TEAM_RATING_VERSION = 27;
 export const STARTING_RATING = 50;
 export const MINIMUM_RATING = 0;
 export const MAXIMUM_RATING = 100;
@@ -275,6 +275,7 @@ export function getUpsetLevelFromRatings(winnerRating, loserRating) {
 }
 
 export function calculateTeamElo(matchHistory = []) {
+  const eventWeights = Object.fromEntries(matchHistory.filter(m=>m?.rankingPolicy?.version===2701 && m.tournamentId).map(m=>[m.tournamentId,m.rankingPolicy.weight]));
   const teamRatings = {};
   const tournamentSeries = new Map();
 
@@ -339,7 +340,7 @@ export function calculateTeamElo(matchHistory = []) {
     // Use a shared K so each result remains zero-sum. New teams still move
     // quickly because the effective K is the average experience of both teams.
     const kFactor = (ratingK(team1) + ratingK(team2)) / 2;
-    const eventMultiplier = Math.max(0.5, qualityMultiplier) * stage.multiplier * seriesMultiplier;
+    const eventMultiplier = Math.max(0.5, qualityMultiplier) * stage.multiplier * seriesMultiplier * (eventWeights[tournamentId] ?? 1);
     const rawTeam1Change =
       kFactor * eventMultiplier * (team1Result - team1Expected);
 

@@ -1,3 +1,4 @@
+import { prepareRankingPolicy, RANKING_POLICY_VERSION } from "../src/utils/rankingPolicy.js";
 import { auditSavedMatch, isQuarantinedMatch, mappedRoundScore, verifiedRecoveryCandidate } from "../src/utils/matchDataQuality.js";
 import { createPowerRankingSnapshot } from "../src/utils/competitiveBalance.js";
 import { findOriginalSeasonOne, ORIGINAL_SEASON_ONE_ID } from "./migrations/originalSeasonOne.js";
@@ -1119,6 +1120,42 @@ export class TrackerDatabase {
     return {recovered,quarantined:quarantined.length,changed:updates.length};
   }
 
+  repairRankingPolicy() {
+    const history=this.getCollection('matches'),tournaments=this.getTournaments();
+    const extras=this.getMeta('extraBackupData',{}) || {};
+    const locked=lockedSeasonTournaments(extras.seasonStore);
+    const prepared=prepareRankingPolicy(history,tournaments,this.getCollection('teams'),extras.seasonStore);
+    const changedMatches=prepared.matchHistory.filter((m,i)=>m!==history[i]);
+    const changedTournaments=prepared.tournaments.filter((t,i)=>t!==tournaments[i]);
+    const signature=JSON.stringify(prepared.matchHistory.map(m=>[m.id,m.team1Score,m.team2Score,m.completedAt,m.tournamentId,m.tournamentMatch,m.rankingPolicy,m.dataQuality?.status]));
+    const previousSignature=this.getMeta('rankingPolicyInput',null);
+    const completed=prepared.tournaments.filter(t=>t.status==='Completed');
+    const needsSnapshots=completed.some(t=>!locked.has(t.id) && !(extras.powerRankingSnapshots || []).some(s=>s.tournamentId===t.id && s.version===RANKING_POLICY_VERSION));
+    if(!changedMatches.length&&!changedTournaments.length&&!needsSnapshots&&previousSignature===signature)return {matches:0,tournaments:0,snapshots:0};
+    const snapshots=[...(extras.powerRankingSnapshots || [])];
+    let rebuilt=0;
+    for(const tournament of completed.sort((a,b)=>Date.parse(a.completedAt)-Date.parse(b.completedAt))){
+      if(locked.has(tournament.id))continue;
+      const previous=snapshots.filter(s=>Date.parse(s.completedAt)<Date.parse(tournament.completedAt)).sort((a,b)=>Date.parse(b.completedAt)-Date.parse(a.completedAt))[0] || null;
+      const next=createPowerRankingSnapshot({tournament,matchHistory:prepared.matchHistory,teamDatabase:this.getCollection('teams'),previousSnapshot:previous});
+      const index=snapshots.findIndex(s=>s.tournamentId===tournament.id);
+      if(index<0)snapshots.push(next);else snapshots[index]=next;
+      rebuilt++;
+    }
+    const now=new Date().toISOString();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const updateMatch=this.db.prepare('UPDATE matches SET payload = ?, updated_at = ? WHERE id = ?');
+      changedMatches.forEach(m=>updateMatch.run(json(m),now,m.id));
+      const updateTournament=this.db.prepare('UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?');
+      changedTournaments.forEach(t=>updateTournament.run(json(t),now,t.id));
+      this.setMeta('extraBackupData',{...extras,powerRankingSnapshots:snapshots},now);
+      this.setMeta('rankingPolicyInput',signature,now);
+      this.bumpStateRevision(now);this.db.exec('COMMIT');
+    } catch(error){this.db.exec('ROLLBACK');throw error;}
+    return {matches:changedMatches.length,tournaments:changedTournaments.length,snapshots:rebuilt};
+  }
+
   getDataQualityIssues() {
     return this.getCollection('matches').filter(isQuarantinedMatch).map(m=>({id:m.id,matchName:m.matchName,
       tournamentId:m.tournamentId,tournamentName:m.tournamentName,map:m.map,...m.dataQuality}));
@@ -1338,6 +1375,7 @@ export class TrackerDatabase {
       ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
     `).run(sessionId, json(savedMatch), now);
     this.setMeta("lastSyncedAt", now, now);
+    this.repairRankingPolicy();
     return { archived: true, id: sessionId };
   }
 

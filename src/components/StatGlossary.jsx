@@ -3,7 +3,7 @@ const DEFINITIONS = [
   ["Lineup Edge", "A temporary prediction adjustment from the selected lineup’s calibrated strength. It fades out as that lineup records maps."],
   ["Adjusted Rating", "Normal player Rating with a small schedule-strength adjustment. The original Rating is never replaced."],
   ["Strength of Schedule", "The average continuous rating of the opponents a team faced. It does not use tournament-tier buckets."],
-  ["Power Score", "A tournament snapshot combining team rating, recent form, and opponent strength."],
+  ["Power Score", "60% team rating, 25% opponent-adjusted form over 20 series, and 15% average opponent rating. Event importance and pre-event field strength weight new results; frozen historical snapshots retain their original model."],
   ["BO1 protection", "Single-map results receive less team-rating weight because one map carries more upset variance."],
 ];
 

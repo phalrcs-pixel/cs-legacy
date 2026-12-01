@@ -68,7 +68,7 @@ function PowerRankingsPage({
       <header className="v24-hero">
         <span>V24 · COMPETITIVE BALANCE</span>
         <h1>Power Rankings</h1>
-        <p>Official ranking movement is recorded when each tournament finishes. Schedule strength uses continuous team ratings, never S/A/B/C opponent buckets.</p>
+        <p>Official ranking movement is recorded when each tournament finishes. Current rankings combine team rating, opponent-adjusted form over the last 20 series, and schedule strength. Event importance and pre-event field strength determine rating and form contributions. Frozen season snapshots retain their original model.</p>
       </header>
       <StatGlossary terms={["Adjusted Rating", "Strength of Schedule", "Power Score"]} />
 
@@ -96,7 +96,7 @@ function PowerRankingsPage({
               {selectedSnapshot.rankings.slice(0, 20).map((team) => (
                 <button type="button" key={team.name} className={`v24-power-card rank-${team.rank}`} onClick={() => openTeam(team.name)}>
                   <span className="v24-power-rank">{team.rank}</span>
-                  <div><strong>{team.name}</strong><small>Rating {team.teamRating} · Form {team.recentForm.toFixed(1)}%</small></div>
+                  <div><strong>{team.name}</strong><small>Rating {team.teamRating} · Form {team.recentForm.toFixed(1)}</small></div>
                   <strong className="v24-power-score">{team.powerScore}</strong>
                   <span className={Number(team.movement) > 0 ? "v24-positive" : Number(team.movement) < 0 ? "v24-negative" : ""}>{movementLabel(team.movement)}</span>
                 </button>

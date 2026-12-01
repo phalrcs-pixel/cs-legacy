@@ -1,3 +1,4 @@
+import { prepareRankingPolicy } from "./utils/rankingPolicy.js";
 import { auditSavedMatch } from "./utils/matchDataQuality.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
@@ -773,6 +774,14 @@ useEffect(() => {
 }, [powerRankingSnapshots]);
 
 useEffect(() => {
+  const events=[...tournamentHistory.filter(t=>t.id!==tournament?.id),...(tournament?.id?[tournament]:[])];
+  const prepared=prepareRankingPolicy(matchHistory,events,teamDatabase,seasonStore);
+  if(prepared.matchHistory.some((m,i)=>m!==matchHistory[i]) || prepared.tournaments.some((t,i)=>t!==events[i])) {
+    setMatchHistory(prepared.matchHistory);
+    setTournamentHistory(previous=>previous.map(t=>prepared.tournaments.find(e=>e.id===t.id)||t));
+    if(tournament?.id)setTournament(prepared.tournaments.find(t=>t.id===tournament.id)||tournament);
+    return;
+  }
   setPowerRankingSnapshots((previous) => {
     const next = ensurePowerRankingSnapshots(
       previous,
@@ -788,7 +797,7 @@ useEffect(() => {
       .join("|");
     return previousSignature === nextSignature ? previous : next;
   });
-}, [tournamentHistory, matchHistory, teamDatabase]);
+}, [tournamentHistory, tournament, matchHistory, teamDatabase, seasonStore]);
 
 useEffect(() => {
   if (!tournament?.id || tournament.status === "Completed") return;

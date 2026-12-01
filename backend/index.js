@@ -71,6 +71,8 @@ if (!database.getMeta("restoredOriginalSeasonOne26125", false) || database.getTo
 if (database.restoreOriginalSeasonOne(startupRecoverySnapshots)) console.log("Restored original frozen Season 1 snapshot.");
 const awardRepair = database.repairTournamentAwards();
 if (awardRepair.tournaments || awardRepair.seasons) console.log("Updated tournament and season awards:", awardRepair);
+const rankingRepair=database.repairRankingPolicy();
+console.log("Ranking policy migration:", rankingRepair);
 backupManager.start();
 const startupStorageMaintenance = database.runStorageMaintenance({ keepRecentSessions: 12 });
 const startupRecovered =
