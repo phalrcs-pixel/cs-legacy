@@ -809,6 +809,8 @@ export function createBackendServer({
           activeTournamentMatch: payload.data.activeTournamentMatch || null,
           seasonStore: payload.data.seasonStore,
         });
+        database.repairTournamentAwards();
+        result.revision = database.getStateRevision();
         backupManager?.requestBackup?.("tournament-state");
         sendJson(response, 200, { ok: true, ...result, stats: database.getStats() });
         return;

@@ -1,5 +1,6 @@
-import { buildPlayerCareerLeaderboard } from "../src/utils/playerCareerStats.js";
-import { calculateTournamentSummary, buildSeasonSnapshot, createFinalSeasonAwards } from "../src/utils/seasonEngine.js";
+import { findOriginalSeasonOne, ORIGINAL_SEASON_ONE_ID } from "./migrations/originalSeasonOne.js";
+import { lockedSeasonTournaments, lockTournamentAwards } from "../src/utils/seasonAwardLocks.js";
+import { calculateTournamentSummary } from "../src/utils/seasonEngine.js";
 import { TOURNAMENT_AWARD_VERSION } from "../src/utils/tournamentAwardRules.js";
 import { repairSavedMatchReferences, findSavedLiveResult, reconcileCompletedLiveMatch } from "../src/utils/stateRepairs.js";
 import fs from "node:fs";
@@ -1041,59 +1042,72 @@ export class TrackerDatabase {
     return reconcileCompletedLiveMatch(payload, rows.map(row => parseJson(row.payload, null)).filter(Boolean));
   }
 
+  restoreOriginalSeasonOne(backupSnapshots = [], expectedDigest) {
+    const marker = 'restoredOriginalSeasonOne26125';
+    if (this.getMeta(marker, false)) return false;
+    const extras = this.getMeta('extraBackupData', {}) || {};
+    const current = extras.seasonStore?.seasons?.find(s => s.id === ORIGINAL_SEASON_ONE_ID);
+    if (!current || current.status !== 'Completed') return false;
+    const restored = findOriginalSeasonOne(backupSnapshots, expectedDigest);
+    if (!restored) { console.warn("Verified original Season 1 snapshot not found in server backups; restoration was not applied."); return false; }
+    const seasonStore = { ...extras.seasonStore,
+      seasons: extras.seasonStore.seasons.map(s => s.id === restored.id ? restored : s) };
+    const now = new Date().toISOString();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.setMeta('extraBackupData', { ...extras, seasonStore }, now);
+      this.setMeta(marker, true, now);
+      this.bumpStateRevision(now);
+      this.db.exec('COMMIT');
+    } catch(error) { this.db.exec('ROLLBACK'); throw error; }
+    return true;
+  }
+
   repairTournamentAwards({ force = false } = {}) {
     const tournaments = this.getTournaments();
     const extras = this.getMeta('extraBackupData', {}) || {};
-    const needsTournaments = tournaments.some(t => t.status === 'Completed' && t.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION);
-    const needsSeasons = (extras.seasonStore?.seasons || []).some(s => s.status === 'Completed' && s.finalAwards?.tournamentAwardVersion !== TOURNAMENT_AWARD_VERSION);
-    if (!force && !needsTournaments && !needsSeasons) return { tournaments: 0, seasons: 0 };
-    const history = this.getCollection('matches');
-    const now = new Date().toISOString();
+    const locked = lockedSeasonTournaments(extras.seasonStore);
     const updates = [];
-    const resolved = tournaments.map(t => {
-      if (t.status !== 'Completed' || (!force && t.awardPolicy?.version === TOURNAMENT_AWARD_VERSION)) return t;
-      const summary = calculateTournamentSummary(t, history);
-      if (!summary.awardPolicy) return t; // No evidence: retain the archived awards.
-      const next = { ...t, mvp: summary.mvp, allStarTeam: summary.allStarTeam, evps: summary.evps,
-        recap: summary.recap, awardPolicy: summary.awardPolicy,
-        awardHistory: t.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION
-          ? [...(t.awardHistory || []), { version: t.awardPolicy?.version || 1, mvp: t.mvp || null, allStarTeam: t.allStarTeam || [], evps: t.evps || [], replacedAt: now }]
-          : t.awardHistory || [],
-        previousAwards: t.previousAwards || { mvp: t.mvp || null, allStarTeam: t.allStarTeam || [], evps: t.evps || [], recalculatedAt: now } };
-      updates.push(next);
-      return next;
-    });
-    let seasons = 0;
-    let seasonStore = extras.seasonStore ? structuredClone(extras.seasonStore) : null;
-    // Oldest first: Most Improved may use the previous completed season.
-    for (let i = (seasonStore?.seasons?.length || 0) - 1; i >= 0; i--) {
-      const season = seasonStore.seasons[i];
-      if (season.status !== 'Completed' || (!updates.length && season.finalAwards?.tournamentAwardVersion === TOURNAMENT_AWARD_VERSION)) continue;
-      const snapshot = buildSeasonSnapshot(season, resolved, history, seasonStore);
-      seasonStore.seasons[i] = { ...season,
-        previousFinalAwards: season.previousFinalAwards || season.finalAwards || null,
-        finalSnapshot: {
-          ...season.finalSnapshot,
-          rulesVersion: 23, tournamentAwardVersion: TOURNAMENT_AWARD_VERSION,
-          tournamentCount: snapshot.tournaments.length, matchCount: snapshot.matches.length,
-          playerCount: snapshot.players.length, players: snapshot.players,
-          playerLeaderboard: buildPlayerCareerLeaderboard(snapshot.matches),
-          teams: snapshot.teams.map(team => ({ ...team,
-            endRating: season.finalSnapshot?.teams?.find(old => old.id === team.id || old.name === team.name)?.endRating ?? null })),
-          tournaments: snapshot.tournaments,
-        }, finalAwards: createFinalSeasonAwards(snapshot.awards) };
-      seasons++;
+    let history;
+    for (const tournament of tournaments) {
+      let next = tournament;
+      const frozen = locked.get(tournament.id);
+      if (frozen) {
+        // Snapshot awards are authoritative, even if an award list is absent or empty.
+        next = lockTournamentAwards(tournament, frozen.tournament || tournament, frozen.seasonId);
+      } else {
+        const wasLocked = Boolean(tournament.awardsLocked);
+        if (wasLocked) {
+          next = { ...tournament };
+          delete next.awardsLocked;
+          delete next.lockedSeasonId;
+        }
+        if (next.status === 'Completed' && (force || wasLocked || next.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION)) {
+          history ||= this.getCollection('matches');
+          const summary = calculateTournamentSummary(next, history);
+          if (summary.awardPolicy) {
+            const now = new Date().toISOString();
+            next = { ...next, mvp: summary.mvp, allStarTeam: summary.allStarTeam,
+              evps: summary.evps, recap: summary.recap, awardPolicy: summary.awardPolicy,
+              awardHistory: next.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION
+                ? [...(next.awardHistory || []), { version: next.awardPolicy?.version || 1, mvp: next.mvp || null, allStarTeam: next.allStarTeam || [], evps: next.evps || [], replacedAt: now }]
+                : next.awardHistory || [],
+              previousAwards: next.previousAwards || { mvp: next.mvp || null, allStarTeam: next.allStarTeam || [], evps: next.evps || [], recalculatedAt: now } };
+          }
+        }
+      }
+      if (JSON.stringify(next) !== JSON.stringify(tournament)) updates.push(next);
     }
-    if (!updates.length && !seasons) return { tournaments: 0, seasons: 0 };
+    if (!updates.length) return { tournaments: 0, seasons: 0 };
+    const now = new Date().toISOString();
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const update = this.db.prepare('UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?');
       updates.forEach(t => update.run(json(t), now, t.id));
-      if (seasons) this.setMeta('extraBackupData', { ...extras, seasonStore }, now);
       this.bumpStateRevision(now);
       this.db.exec('COMMIT');
-    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
-    return { tournaments: updates.length, seasons };
+    } catch(error) { this.db.exec('ROLLBACK'); throw error; }
+    return { tournaments: updates.length, seasons: 0 };
   }
 
   repairLegacyStateReferences() {

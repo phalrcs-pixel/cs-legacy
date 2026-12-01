@@ -137,7 +137,7 @@ function TournamentStatsPage({
     : null;
 
   const tournamentMvp = officialMvp
-    ? { ...officialMvp, ...(officialMvpPlayer || {}) }
+    ? (tournament?.awardsLocked ? officialMvp : { ...officialMvp, ...(officialMvpPlayer || {}) })
     : null;
 
   const allStarTeam =

@@ -60,10 +60,11 @@ if (startupReferenceRepair.repairedMatches || startupReferenceRepair.clearedCurr
   console.log("Reconciled legacy references and completed current-match state:", startupReferenceRepair);
 }
 // Preserve the original awards before the one-time policy migration.
-if (database.getTournaments().some(t => t.status === "Completed" && t.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION)) {
+if (!database.getMeta("restoredOriginalSeasonOne26125", false) || database.getTournaments().some(t => t.status === "Completed" && t.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION)) {
   const snapshot = backupManager.createBackup(`before-award-policy-v${TOURNAMENT_AWARD_VERSION}`);
   if (!snapshot.ok) throw new Error(`Cannot back up before award migration: ${snapshot.error}`);
 }
+if (database.restoreOriginalSeasonOne(startupRecoverySnapshots)) console.log("Restored original frozen Season 1 snapshot.");
 const awardRepair = database.repairTournamentAwards();
 if (awardRepair.tournaments || awardRepair.seasons) console.log("Updated tournament and season awards:", awardRepair);
 backupManager.start();

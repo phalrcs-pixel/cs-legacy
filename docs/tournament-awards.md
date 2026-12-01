@@ -1,4 +1,4 @@
-# Tournament awards — v26.12.4 / policy v3
+# Tournament awards — v26.12.5 / policy v3
 
 Participation: at least max(min(4, largest sample), ceil(40% of largest sample)) maps.
 Playoff participation is required when the event has playoff maps. There is no
@@ -24,8 +24,15 @@ Round of 16 counts as playoffs; group Winners Matches do not.
 
 Startup creates a backup before migration. Original awards remain in
 previousAwards; subsequent policy snapshots are preserved in awardHistory.
-Completed-season awards and compact frozen snapshots are refreshed, keeping
-seasons closed and retaining their completion dates and frozen metadata.
+Completed seasons and their frozen snapshots are immutable. Their tournament
+awards are taken from the frozen snapshot, including intentionally empty or absent
+award lists. Forced recalculations cannot bypass this lock. Reopening a season
+explicitly allows its tournament awards to be recalculated again.
+
+Version 26.12.5 restores Season 1 exactly from the pre-migration export (snapshot,
+standings, stats, honors, completion metadata) and its four tournaments' original
+archived awards. Season 2 keeps policy v3. Restoration reads a checksum-verified snapshot from server backups; no backup
+contents are committed to source. Raw matches and current rosters are not restored or rewritten.
 
 ## Changes from policy v2
 

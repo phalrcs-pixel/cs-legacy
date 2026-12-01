@@ -189,6 +189,7 @@ return (
                 </div>
               )}
 
+              {savedTournament.awardsLocked && <p className="season-note">Awards frozen with the completed season.</p>}
               {derived.awardPolicy && <p className="season-note">{derived.awardPolicy.description} Minimum for this event: {derived.awardPolicy.minimumMaps} maps.</p>}
               {evps?.length > 0 && (
                 <div className="tournament-history-evps">

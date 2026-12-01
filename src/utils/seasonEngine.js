@@ -837,7 +837,7 @@ export function createFinalSeasonAwards(awards) {
 
 export function getSeasonAwardsArchive(season, tournamentHistory = [], matchHistory = []) {
   if (!season || season.status !== "Completed") return null;
-  if (season.finalAwards?.tournamentAwardVersion === TOURNAMENT_AWARD_VERSION) return season.finalAwards;
+  if (season.finalAwards) return season.finalAwards;
   return createFinalSeasonAwards(buildSeasonSnapshot(season, tournamentHistory, matchHistory).awards);
 }
 
@@ -913,7 +913,7 @@ export function buildSeasonSnapshot(season, tournamentHistory = [], matchHistory
   const players = aggregatePlayers(matches, matchHistory);
   const teams = aggregateTeams(season, tournaments, matches);
   const previousSeason = getPreviousCompletedSeason(season, seasonStore);
-  const previousPlayers = (previousSeason?.finalAwards?.tournamentAwardVersion === TOURNAMENT_AWARD_VERSION ? previousSeason?.finalSnapshot?.players : null) || (previousSeason
+  const previousPlayers = previousSeason?.finalSnapshot?.players || (previousSeason
     ? aggregatePlayers(seasonMatches(previousSeason, tournamentHistory, matchHistory), matchHistory)
     : []);
   const awards = calculateSeasonAwards(players, tournaments, matchHistory, {
@@ -925,6 +925,9 @@ export function buildSeasonSnapshot(season, tournamentHistory = [], matchHistory
 
 export function calculateTournamentSummary(tournament, matchHistory = []) {
   if (!tournament) return { players: [], mvp: null, allStarTeam: [], evps: [], recap: {} };
+  if (tournament.awardsLocked) return { players: [], mvp: tournament.mvp || null,
+    allStarTeam: tournament.allStarTeam || [], evps: tournament.evps || [],
+    recap: tournament.recap || {}, awardPolicy: null, awardCandidates: [] };
   const matches = getTournamentAwardMatches(tournament, matchHistory);
   if (!matches.length) return { players: [], mvp: tournament.mvp || null,
     allStarTeam: tournament.allStarTeam || [], evps: tournament.evps || [],
