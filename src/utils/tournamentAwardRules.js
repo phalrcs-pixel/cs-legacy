@@ -1,7 +1,7 @@
 import { getTournamentStageMetadata } from './statScopes.js';
 
-export const TOURNAMENT_AWARD_VERSION = 2;
-export const TOURNAMENT_AWARD_DESCRIPTION = 'EVP / All-Star: playoffs, at least 4 maps (scaled for short events) and 40% of the largest sample, rating ≥ 1.15. Ranked by 75% overall + 25% playoff rating, plus 0.03 champion / 0.02 finalist / 0.01 semifinal bonus. MVP: eligible finalists, without the 1.15 floor.';
+export const TOURNAMENT_AWARD_VERSION = 3;
+export const TOURNAMENT_AWARD_DESCRIPTION = 'EVP / All-Star: playoffs, at least 4 maps (scaled for short events) and 40% of the largest sample; no rating cutoff. Ranked by 75% overall + 25% playoff rating, plus placement bonuses. EVP caps: 4 teams → 1, 8 → 2, 16 → 4, 32+ → 6. MVP: champion preference unless a qualified losing finalist leads by more than 0.05 in weighted performance; no MVP placement bonuses.';
 const norm = value => String(value || '').trim().toLowerCase();
 
 // Bracket game links are authoritative for legacy maps missing event tags.
@@ -50,13 +50,23 @@ export function selectTournamentAwards(tournament, players = [], matches = []) {
     const sampleEligible = p.maps >= minimumMaps && (!hasPlayoffs || p.playoffMaps > 0);
     const placementBonus = team === champion ? 0.03 : finalistNames.has(team) ? 0.02 : semifinalNames.has(team) ? 0.01 : 0;
     const playoffRating = p.playoffMaps ? p.playoffRating : p.rating;
-    return { ...p, awardScore: p.rating * 0.75 + playoffRating * 0.25 + placementBonus,
-      awardEligible: sampleEligible && p.rating >= 1.15, sampleEligible, placementBonus };
+    const performanceScore = p.rating * 0.75 + playoffRating * 0.25;
+    return { ...p, performanceScore, awardScore: performanceScore + placementBonus,
+      awardEligible: sampleEligible, sampleEligible, placementBonus };
   }).sort((a,b) => b.awardScore - a.awardScore || b.rating - a.rating || b.maps - a.maps || b.kills - a.kills || String(a.id).localeCompare(String(b.id)));
   const candidates = ranked.filter(p => p.sampleEligible && (finalistNames.size ? finalistNames.has(norm(p.teamName)) : norm(p.teamName) === champion));
-  const mvp = candidates[0] || null;
+  const performanceOrder = [...candidates].sort((a,b) => b.performanceScore - a.performanceScore || b.rating - a.rating || b.maps - a.maps || b.kills - a.kills || String(a.id).localeCompare(String(b.id)));
+  const bestChampion = performanceOrder.find(p => norm(p.teamName) === champion);
+  const bestFinalist = performanceOrder.find(p => norm(p.teamName) !== champion);
+  const challengerLead = bestChampion && bestFinalist ? bestFinalist.performanceScore - bestChampion.performanceScore : null;
+  const mvp = bestChampion && (!bestFinalist || challengerLead <= 0.05 + 1e-9)
+    ? bestChampion : bestFinalist || bestChampion || null;
+  const teamCount = Number(tournament.teamCount) > 0 ? Number(tournament.teamCount)
+    : tournament.teams?.length || new Set(players.map(p => norm(p.teamName)).filter(Boolean)).size;
+  const maximumEvps = teamCount <= 4 ? 1 : teamCount <= 8 ? 2 : teamCount <= 16 ? 4 : 6;
   const eligible = ranked.filter(p => p.awardEligible);
-  return { mvp, allStarTeam: eligible.slice(0,5), evps: eligible.filter(p => p.id !== mvp?.id).slice(0,4),
-    awardPolicy: { version: TOURNAMENT_AWARD_VERSION, minimumMaps, maximumMaps: maxMaps, minimumRating: 1.15,
+  return { mvp, allStarTeam: eligible.slice(0,5), evps: eligible.filter(p => p.id !== mvp?.id).slice(0,maximumEvps),
+    awardPolicy: { version: TOURNAMENT_AWARD_VERSION, minimumMaps, maximumMaps: maxMaps, minimumRating: null, teamCount, maximumEvps,
+      mvpChampionMargin: 0.05, mvpChallengerLead: challengerLead,
       playoffRequired: hasPlayoffs, description: TOURNAMENT_AWARD_DESCRIPTION }, awardCandidates: ranked };
 }

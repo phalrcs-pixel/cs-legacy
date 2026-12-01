@@ -1056,6 +1056,9 @@ export class TrackerDatabase {
       if (!summary.awardPolicy) return t; // No evidence: retain the archived awards.
       const next = { ...t, mvp: summary.mvp, allStarTeam: summary.allStarTeam, evps: summary.evps,
         recap: summary.recap, awardPolicy: summary.awardPolicy,
+        awardHistory: t.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION
+          ? [...(t.awardHistory || []), { version: t.awardPolicy?.version || 1, mvp: t.mvp || null, allStarTeam: t.allStarTeam || [], evps: t.evps || [], replacedAt: now }]
+          : t.awardHistory || [],
         previousAwards: t.previousAwards || { mvp: t.mvp || null, allStarTeam: t.allStarTeam || [], evps: t.evps || [], recalculatedAt: now } };
       updates.push(next);
       return next;

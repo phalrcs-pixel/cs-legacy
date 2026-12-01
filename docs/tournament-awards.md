@@ -1,37 +1,42 @@
-# Tournament award policy (v26.12.3)
+# Tournament awards — v26.12.4 / policy v3
 
-EVPs and All-Stars require playoff participation when the event has playoffs,
-a 1.15 overall rating, and at least max(min(4, largest sample), ceil(40% of largest sample)) maps.
-There are up to four EVPs and five All-Stars; no unqualified filler selections.
-The MVP is excluded from EVPs but may also be an All-Star.
+Participation: at least max(min(4, largest sample), ceil(40% of largest sample)) maps.
+Playoff participation is required when the event has playoff maps. There is no
+minimum rating for MVPs, EVPs, or All-Stars.
 
-Rank candidates by 75% overall + 25% playoff rating, plus a placement bonus:
-0.03 champion, 0.02 finalist, 0.01 semifinalist. MVP candidates are qualified
-finalists, without the 1.15 floor. This is a custom tracker policy, not an official real-world award formula.
-If final-team evidence is unavailable, the champion is the fallback candidate team.
-An event with no available match evidence retains its existing archived awards.
+MVP: compare qualified finalists using 75% overall + 25% playoff rating.
+The best champion wins a close race. A losing finalist must lead by more than
+0.05 on that weighted performance to win MVP. Exactly 0.05 favors the champion.
+Placement bonuses are not added to the MVP comparison.
 
-Stage classification uses explicit group/bracket metadata. Legacy bracket game IDs
-include maps lacking tournament tags, without rewriting those maps or accepting
-maps explicitly tagged for another event. Round of 16 is a playoff stage; a group
-Winners Match is not. Rating leaderboards remain independent of award eligibility.
+EVPs and All-Stars: rank eligible players by 75% overall + 25% playoff rating,
+plus 0.03 champion / 0.02 finalist / 0.01 semifinal bonus. All-Stars select up to
+five. EVPs exclude the MVP and select up to 1 / 2 / 4 / 6 for events with
+4 / 8 / 16 / 32+ teams. Intermediate sizes use the next bracket. Slots stay empty
+when too few players meet participation requirements. There is no extra rating
+or performance-gap cutoff, so enough eligible players will fill the cap.
 
-Startup backs up the original database, preserves each event's previousAwards,
-recalculates completed events once, and refreshes completed-season awards and
-snapshots. Closed seasons stay closed. Future event finalization saves the same
-policy. Editing archived match history through incremental sync recalculates awards.
-An empty eligible award list never falls back to old recipients.
+These are custom tracker rules, not an official HLTV formula.
 
-## Initial nine-event migration preview
+Bracket game links include legacy maps missing event tags without changing raw
+match records. Explicit foreign tournament IDs never qualify by name or link.
+Round of 16 counts as playoffs; group Winners Matches do not.
 
-| Event | Previous MVP | Recalculated MVP | New EVPs |
-| --- | --- | --- | --- |
-| CS Legacy Global Challenge | sergej (15 maps, 1.19) | Ethan_2019 (14 maps, 1.36) | nilo_2026 (8 maps, 1.32), Brehze_2019 (14 maps, 1.30), jks (7 maps, 1.30), f0rest (10 maps, 1.25) |
-| CS Legacy Masters | device (15 maps, 1.24) | device (15 maps, 1.24) | m0NESY (8 maps, 1.41), electronic (12 maps, 1.35), sh1ro (10 maps, 1.29), donk (10 maps, 1.30) |
-| CS Legacy Open | rain_2022 (14 maps, 1.27) | rain_2022 (14 maps, 1.27) | dupreeh (9 maps, 1.30), xertioN (6 maps, 1.31), s1mple (11 maps, 1.23), Jimpphat (6 maps, 1.23) |
-| Challengers Summit Season 1 | molodoy (12 maps, 1.18) | molodoy (12 maps, 1.18) | Xizt (6 maps, 1.23), GeT_RiGhT (6 maps, 1.25), Calyx (6 maps, 1.21), Maka (8 maps, 1.19) |
-| MLT | device (14 maps, 1.34) | device (14 maps, 1.30) | s1mple (14 maps, 1.25), sh1ro (12 maps, 1.25), pashaBiceps (8 maps, 1.25), TaZ (8 maps, 1.20) |
-| PLG | TaZ (8 maps, 1.23) | Twistzz (6 maps, 1.21) | biguzera (5 maps, 1.23), TaZ (8 maps, 1.19), saffee (5 maps, 1.20), Snax (8 maps, 1.17) |
-| SCC | stavn (4 maps, 1.28) | Hobbit (4 maps, 1.23) | Dosia (4 maps, 1.23), AdreN (4 maps, 1.21), stavn (4 maps, 1.19), sjuush (4 maps, 1.16) |
-| CS Legacy Breakthrough | sh1ro (10 maps, 1.34) | m0NESY (11 maps, 1.50) | sh1ro (10 maps, 1.34), donk (10 maps, 1.27), biguzera (7 maps, 1.32), Senzu_2026 (8 maps, 1.25) |
-| Legacy Heritage Cup | coldzera (12 maps, 1.42) | coldzera (12 maps, 1.42) | pashaBiceps (8 maps, 1.28), byali (8 maps, 1.28), Snax (8 maps, 1.26), kennyS (6 maps, 1.28) |
+Startup creates a backup before migration. Original awards remain in
+previousAwards; subsequent policy snapshots are preserved in awardHistory.
+Completed-season awards and compact frozen snapshots are refreshed, keeping
+seasons closed and retaining their completion dates and frozen metadata.
+
+## Changes from policy v2
+
+| Tournament | MVP | EVPs after update |
+| --- | --- | --- |
+| CS Legacy Global Challenge | Ethan_2019 | nilo_2026, Brehze_2019, jks, f0rest, insani, frozen_2026 |
+| CS Legacy Masters | device | m0NESY, electronic, sh1ro, donk, rain_2022, boltz_2017 |
+| CS Legacy Open | rain_2022 | dupreeh, xertioN, s1mple, Jimpphat, EliGE_2026, b1t |
+| Challengers Summit Season 1 | molodoy | Xizt, GeT_RiGhT, Calyx, Maka |
+| MLT | device | s1mple, sh1ro, pashaBiceps, TaZ |
+| PLG | TaZ | biguzera, Twistzz |
+| SCC | stavn | Hobbit |
+| CS Legacy Breakthrough | m0NESY | sh1ro, donk, biguzera, Senzu_2026 |
+| Legacy Heritage Cup | coldzera | pashaBiceps, byali, Snax, kennyS |
