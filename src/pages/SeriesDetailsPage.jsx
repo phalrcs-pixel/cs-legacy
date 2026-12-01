@@ -1,14 +1,47 @@
 import {
   Fragment,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 
 import {
-  calculatePlayerStats,
   finalizePlayerStats,
 } from "../utils/playerStats";
+import { buildPlayerStatsForSide } from "../utils/sideStats.js";
+import { getPlayerDisplayName } from "../utils/playerIdentity.js";
+import { getBotProfileCalibrationMatches } from "../utils/botProfileCenter.js";
+import { calculateMatchSwing, calculatePlayerRoundSwing, summarizePlayerRoundSwingBySide } from "../utils/matchSwing.js";
+import StatGlossary from "../components/StatGlossary.jsx";
 
-function TeamStatsTable({
+import { findSeriesGameForSavedMatch, resolveSeriesGameMatch } from "../utils/seriesMatchResolver.js";
+import { recoverSeriesVeto } from "../utils/seriesVetoRecovery.js";
+import {
+  V21_MAP_POOL,
+  buildAutomaticVeto,
+  buildManualVeto,
+  buildSeriesPrediction,
+  getPredictionHistoryForSeries,
+  getSeriesUpsetScore,
+} from "../utils/v21MatchIntelligence.js";
+import {
+  buildVetoSidePlan,
+  flipDeciderSide,
+  setOpponentSideChoice,
+} from "../utils/vetoSideSelection.js";
+
+const cachedSeriesRoundSwing = new WeakMap();
+function getCachedSeriesRoundSwing(match, matchHistory, initialProbability) {
+  const key = Number(initialProbability || 0.5).toFixed(4);
+  const cached = cachedSeriesRoundSwing.get(match);
+  if (cached?.key === key) return cached.value;
+  const mapSwing = calculateMatchSwing({ match, matchHistory, initialTeam1Probability: initialProbability });
+  const value = calculatePlayerRoundSwing(match, mapSwing);
+  cachedSeriesRoundSwing.set(match, { key, value });
+  return value;
+}
+
+function _TeamStatsTable({
   teamName,
   players,
   openPlayerName,
@@ -62,7 +95,7 @@ return (
               <div className="series-player-info">
                 <div className="series-player-name">
                   <strong>
-                    {player.name}
+                    {getPlayerDisplayName(player)}
                   </strong>
 
                   {isMvp && (
@@ -93,6 +126,11 @@ return (
                 <span>Rating</span>
               </div>
 
+              <div className={"series-player-wpa player-wpa-v245 " + (Number(totals.totalWpa) >= 0 ? "positive" : "negative")}>
+                <strong>{Number(totals.totalWpa) >= 0 ? "+" : ""}{Number(totals.totalWpa || 0).toFixed(1)}%</strong>
+                <span>Round Swing</span>
+              </div>
+
               <span className="series-player-arrow">
                 {isOpen ? "⌃" : "⌄"}
               </span>
@@ -103,7 +141,7 @@ return (
                 <div className="series-detail-grid">
                   <div>
                     <strong>
-                      {totals.averageAdr}
+                      {Number(totals.averageAdr || 0).toFixed(1)}
                     </strong>
                     <span>ADR</span>
                   </div>
@@ -119,14 +157,37 @@ return (
                     <strong>
                       {totals.kasPercentage}%
                     </strong>
-                    <span>KAS</span>
+                    <span>KAST</span>
                   </div>
 
                   <div>
-                    <strong>
-                      {totals.mapsPlayed}
-                    </strong>
+                    <strong>{totals.mapsPlayed}</strong>
                     <span>Maps</span>
+                  </div>
+
+                  <div>
+                    <strong className={"player-wpa-v245 " + (Number(totals.totalWpa) >= 0 ? "positive" : "negative")}>{Number(totals.totalWpa) >= 0 ? "+" : ""}{Number(totals.totalWpa || 0).toFixed(1)}%</strong>
+                    <span>Round Swing</span>
+                  </div>
+
+                  <div>
+                    <strong>{totals.openingKills}-{totals.openingDeaths}</strong>
+                    <span>Opening</span>
+                  </div>
+
+                  <div>
+                    <strong>{totals.tradeKills}</strong>
+                    <span>Trades</span>
+                  </div>
+
+                  <div>
+                    <strong>{totals.clutchesWon}/{totals.clutchAttempts}</strong>
+                    <span>Clutches</span>
+                  </div>
+
+                  <div>
+                    <strong>{totals.bombPlants}/{totals.bombDefuses}</strong>
+                    <span>Plants / Defuses</span>
                   </div>
                 </div>
 
@@ -210,6 +271,10 @@ return (
                         </strong>
                         <span>RTG</span>
                       </div>
+                      <div>
+                        <strong className={"player-wpa-v245 " + (Number(map.wpa) >= 0 ? "positive" : "negative")}>{Number(map.wpa) >= 0 ? "+" : ""}{Number(map.wpa || 0).toFixed(1)}%</strong>
+                        <span>Swing</span>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -223,6 +288,220 @@ return (
 );
 }
 
+
+function AlignedSeriesStatsTable({
+  teamName,
+  players,
+  openPlayerName,
+  togglePlayerDetails,
+  getPlayerTotals,
+  getPlayerMapStats,
+  getRatingClass,
+  mvpPlayerName,
+}) {
+  return (
+    <section className="series-team-section aligned-series-stats-v246">
+      <div className="series-section-heading"><span>PLAYER STATS</span><h2>{teamName}</h2></div>
+      <div className="table-container">
+        <table className="summary-table series-summary-table-v246">
+          <thead><tr><th>Player</th><th>K</th><th>A</th><th>D</th><th>ADR</th><th>KAST</th><th>Rating</th><th>Round Swing</th><th>Details</th></tr></thead>
+          <tbody>
+            {players.map((player) => {
+              const totals = getPlayerTotals(player.name);
+              const maps = getPlayerMapStats(player.name);
+              const isOpen = openPlayerName === player.name;
+              const wpaClass = Number(totals.totalWpa) >= 0 ? "positive" : "negative";
+              return (
+                <Fragment key={player.name}>
+                  <tr>
+                    <td><strong>{getPlayerDisplayName(player)}</strong>{player.name === mvpPlayerName && <span className="mvp-badge">MVP</span>}</td>
+                    <td>{totals.totalKills}</td><td>{totals.totalAssists}</td><td>{totals.totalDeaths}</td>
+                    <td>{Number(totals.averageAdr || 0).toFixed(1)}</td>
+                    <td>{totals.kasPercentage}%</td>
+                    <td className={getRatingClass(totals.playerRating)}><strong>{totals.playerRating}</strong></td>
+                    <td><strong className={"player-wpa-v245 " + wpaClass}>{Number(totals.totalWpa) >= 0 ? "+" : ""}{Number(totals.totalWpa || 0).toFixed(1)}%</strong></td>
+                    <td><button type="button" className="series-table-details-v246" onClick={() => togglePlayerDetails(player.name)}>View {isOpen ? "▲" : "▼"}</button></td>
+                  </tr>
+                  {isOpen && (
+                    <tr className="series-table-expanded-row-v246">
+                      <td colSpan="9">
+                        <div className="series-detail-grid">
+                          <div><strong>{totals.kdRatio}</strong><span>K/D</span></div>
+                          <div><strong>{totals.openingKills}-{totals.openingDeaths}</strong><span>Opening</span></div>
+                          <div><strong>{totals.tradeKills}</strong><span>Trades</span></div>
+                          <div><strong>{totals.clutchesWon}/{totals.clutchAttempts}</strong><span>Clutches</span></div>
+                          <div><strong>{totals.bombPlants}/{totals.bombDefuses}</strong><span>Plants / Defuses</span></div>
+                          <div><strong>{totals.mapsPlayed}</strong><span>Maps</span></div>
+                        </div>
+                        <div className="series-map-performance">
+                          <span className="series-detail-label">MAP PERFORMANCE</span>
+                          {maps.map((map) => (
+                            <div className="series-player-map" key={map.matchId}>
+                              <div className="series-player-map-name"><strong>Map {map.gameNumber}</strong><span>{map.mapName}</span></div>
+                              <div><strong>{map.totalKills}</strong><span>K</span></div>
+                              <div><strong>{map.adr}</strong><span>ADR</span></div>
+                              <div><strong className={getRatingClass(map.playerRating)}>{map.playerRating}</strong><span>RTG</span></div>
+                              <div><strong className={"player-wpa-v245 " + (Number(map.wpa) >= 0 ? "positive" : "negative")}>{Number(map.wpa) >= 0 ? "+" : ""}{Number(map.wpa || 0).toFixed(1)}%</strong><span>Swing</span></div>
+                            </div>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function MissingMapRecoveryButton({ game, selectedSeries, onRecoverMissingMap }) {
+  const inputRef = useRef(null);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  if (!onRecoverMissingMap) return null;
+
+  async function recover(file) {
+    if (!file) return;
+    setBusy(true);
+    setStatus("Reading and rebuilding match stats...");
+
+    try {
+      const result = await onRecoverMissingMap(selectedSeries, game, file);
+      if (result?.alreadyRecovered) {
+        setStatus("Match stats are already available.");
+      } else {
+        setStatus(
+          `Recovered ${result?.roundsCompleted || 0} rounds with ${result?.matchedPlayers || 10}/10 players.`
+        );
+      }
+    } catch (error) {
+      setStatus(error?.message || "Could not recover this map from the selected log.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="series-map-recovery">
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".log,.txt,text/plain"
+        className="live-hidden-file-input"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          void recover(file);
+          event.target.value = "";
+        }}
+      />
+      <button
+        type="button"
+        className="series-recover-log-button"
+        disabled={busy}
+        onClick={() => inputRef.current?.click()}
+      >
+        {busy ? "Recovering..." : "Recover Stats From Log"}
+      </button>
+      {status && <small>{status}</small>}
+    </div>
+  );
+}
+
+
+function CompletedMapRepairControls({
+  game,
+  selectedSeries,
+  onRepairCompletedMap,
+  onVoidGroupMap,
+}) {
+  const inputRef = useRef(null);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  if (!onRepairCompletedMap && !onVoidGroupMap) return null;
+
+  async function repair(file) {
+    if (!file || !onRepairCompletedMap) return;
+    setBusy(true);
+    setStatus("Reading the full log and replacing the saved result...");
+    try {
+      const result = await onRepairCompletedMap(selectedSeries, game, file);
+      setStatus(
+        `Repaired to ${result?.completedMatch?.team1Score ?? "?"}-${result?.completedMatch?.team2Score ?? "?"} with ${result?.roundsCompleted || 0} rounds.`
+      );
+    } catch (error) {
+      setStatus(error?.message || "Could not repair this map from the selected log.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function voidForReplay() {
+    if (!onVoidGroupMap) return;
+    const confirmed = window.confirm(
+      "Void this saved group-stage result and remove its player/team stats? The matchup will return to Pending so you can replay it."
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    setStatus("Removing the incorrect result...");
+    try {
+      await onVoidGroupMap(selectedSeries, game);
+      setStatus("Incorrect result removed. Return to the tournament page and replay the BO1.");
+    } catch (error) {
+      setStatus(error?.message || "Could not void this match.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="series-map-repair-tools">
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".log,.txt,text/plain"
+        className="live-hidden-file-input"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          void repair(file);
+          event.target.value = "";
+        }}
+      />
+      <div className="series-map-repair-actions">
+        {onRepairCompletedMap && (
+          <button
+            type="button"
+            className="series-repair-log-button"
+            disabled={busy}
+            onClick={() => inputRef.current?.click()}
+          >
+            {busy ? "Working..." : "Repair From Full Log"}
+          </button>
+        )}
+        {onVoidGroupMap && (
+          <button
+            type="button"
+            className="series-void-map-button"
+            disabled={busy}
+            onClick={() => void voidForReplay()}
+          >
+            Void & Replay
+          </button>
+        )}
+      </div>
+      <small>
+        Use Repair if the full log contains the correct finished match. Use Void & Replay if the game itself stopped early.
+      </small>
+      {status && <strong className="series-map-repair-status">{status}</strong>}
+    </div>
+  );
+}
+
 function SeriesDetailsPage({
   selectedSeries,
   matchHistory,
@@ -230,11 +509,55 @@ function SeriesDetailsPage({
   setSelectedHistoryMatch,
   setSummaryBackPage,
   backPage,
+  onRecoverMissingMap,
+  onReconnectSavedMatch,
+  onRepairCompletedMap,
+  onVoidGroupMap,
+  onUpdateVeto,
+  onStartSeries,
+  teamDatabase = [],
+  playerDatabase = [],
+  botProfileStore = null,
+  seasonStore = null,
+  tournamentHistory = [],
 }) {
   const [
     openPlayerName,
     setOpenPlayerName,
   ] = useState(null);
+  const [manualMaps, setManualMaps] = useState(
+    () => [...(selectedSeries?.veto?.selectedMaps || [])]
+  );
+  const [seriesSideFilter, setSeriesSideFilter] = useState("all");
+  const [vetoMessage, setVetoMessage] = useState("");
+  const [reconnectMessage, setReconnectMessage] = useState("");
+  const [reconnectBusy, setReconnectBusy] = useState(false);
+
+  useEffect(() => {
+    if (!selectedSeries?.id || !onUpdateVeto || selectedSeries?.veto?.selectedMaps?.length) return;
+    const recovery = recoverSeriesVeto({ series: selectedSeries, matchHistory });
+    const recoveredVeto = recovery.veto;
+    if (!recoveredVeto?.selectedMaps?.length) return;
+
+    const preSeriesHistory = getPredictionHistoryForSeries(selectedSeries, matchHistory);
+    const repairedVeto = {
+      ...recoveredVeto,
+      sidePlan: buildVetoSidePlan({
+        veto: recoveredVeto,
+        team1: selectedSeries.team1,
+        team2: selectedSeries.team2,
+        matchHistory: preSeriesHistory,
+        previousSidePlan: recoveredVeto?.sidePlan || selectedSeries?.veto?.sidePlan || [],
+      }),
+    };
+    onUpdateVeto(selectedSeries.id, repairedVeto);
+    setManualMaps(repairedVeto.selectedMaps || []);
+    if (recovery.source === "automatic-recovery") {
+      setVetoMessage("Recovered the original automatic veto from the exact pre-series history. Confirm the next map starting side before continuing.");
+    } else if (recovery.source === "history-snapshot") {
+      setVetoMessage("Recovered the saved series veto from Match History.");
+    }
+  }, [selectedSeries, matchHistory, onUpdateVeto]);
 
   function togglePlayerDetails(playerName) {
     setOpenPlayerName((previousName) =>
@@ -245,10 +568,10 @@ function SeriesDetailsPage({
   }
 
 function viewMapSummary(game) {
-  const savedMatch = matchHistory.find(
-    (historyMatch) =>
-      historyMatch.id ===
-      game.completedMatchId
+  const savedMatch = resolveSeriesGameMatch(
+    matchHistory,
+    selectedSeries,
+    game
   );
 
   if (!savedMatch) {
@@ -280,7 +603,7 @@ function viewMapSummary(game) {
           Back to Tournament
         </button>
 
-        <h1>Series Details</h1>
+        <h1>Match Center</h1>
         <p>No series was selected.</p>
       </section>
     );
@@ -289,48 +612,276 @@ function viewMapSummary(game) {
   const seriesGames =
     selectedSeries.games || [];
 
-  const seriesMatches = seriesGames
+  const resolvedSeriesMatches = seriesGames
     .map((game) =>
-      matchHistory.find(
-        (savedMatch) =>
-          savedMatch.id ===
-          game.completedMatchId
+      resolveSeriesGameMatch(
+        matchHistory,
+        selectedSeries,
+        game
       )
     )
     .filter(Boolean);
 
-  if (seriesMatches.length === 0) {
-    return (
-      <section>
-        <button
-          type="button"
-          onClick={() =>
-  setPage(backPage || "tournament")
-}
-        >
-          Back to Tournament
-        </button>
-
-        <h1>Series Details</h1>
-
-        <p>
-          Match statistics are not available
-          for this series.
-        </p>
-      </section>
-    );
-  }
+  const expectedTeam1 = String(selectedSeries.team1?.name || "").trim().toLowerCase();
+  const expectedTeam2 = String(selectedSeries.team2?.name || "").trim().toLowerCase();
+  const savedTeamsMatchSeries = (savedMatch) => {
+    const candidate = savedMatch?.match || savedMatch;
+    const candidateTeam1 = String(savedMatch?.team1Name || candidate?.teams?.[0]?.name || "").trim().toLowerCase();
+    const candidateTeam2 = String(savedMatch?.team2Name || candidate?.teams?.[1]?.name || "").trim().toLowerCase();
+    return (candidateTeam1 === expectedTeam1 && candidateTeam2 === expectedTeam2)
+      || (candidateTeam1 === expectedTeam2 && candidateTeam2 === expectedTeam1);
+  };
+  const stableSeriesMatches = seriesGames.length > 0
+    ? (matchHistory || []).filter((savedMatch) => {
+        if (String(savedMatch?.tournamentMatch?.matchId || "") !== String(selectedSeries.id || "")) return false;
+        if (!savedTeamsMatchSeries(savedMatch)) return false;
+        if (selectedSeries.tournamentId && String(savedMatch?.tournamentId || "") !== String(selectedSeries.tournamentId)) return false;
+        return true;
+      })
+    : [];
+  const bo1FallbackMatches = Number(selectedSeries.bestOf || 3) === 1 && seriesGames.length === 1 && resolvedSeriesMatches.length === 0 && stableSeriesMatches.length === 0
+    ? (matchHistory || []).filter((savedMatch) => {
+        if (!savedTeamsMatchSeries(savedMatch)) return false;
+        if (selectedSeries.tournamentId && String(savedMatch?.tournamentId || "") !== String(selectedSeries.tournamentId)) return false;
+        const candidateMap = String(savedMatch?.map || savedMatch?.match?.map || "").trim().toLowerCase();
+        const expectedMap = String(seriesGames[0]?.map || "").trim().toLowerCase();
+        const expectedCompletedId = String(seriesGames[0]?.completedMatchId || "");
+        return Boolean(expectedCompletedId) && String(savedMatch?.id || "") === expectedCompletedId
+          && (!candidateMap || !expectedMap || candidateMap === expectedMap);
+      }).slice(0, 1)
+    : [];
+  const seriesMatches = [...new Map(
+    [...resolvedSeriesMatches, ...stableSeriesMatches, ...bo1FallbackMatches]
+      .map((savedMatch) => [String(savedMatch.id || `${savedMatch.completedAt}-${savedMatch.match?.matchName}`), savedMatch])
+  ).values()];
 
   const firstMatch =
-    seriesMatches[0].match;
+    seriesMatches[0]?.match || null;
 
 const team1Name =
   selectedSeries.team1?.name ||
-  firstMatch.teams[0].name;
+  firstMatch?.teams?.[0]?.name ||
+  "Team 1";
 
 const team2Name =
   selectedSeries.team2?.name ||
-  firstMatch.teams[1].name;
+  firstMatch?.teams?.[1]?.name ||
+  "Team 2";
+
+  const normalizeReconnectText = (value) => String(value || "").trim().toLowerCase();
+  const linkedMatchIds = new Set(seriesGames.map((game) => String(game.completedMatchId || "")).filter(Boolean));
+  const reconnectCandidates = onReconnectSavedMatch
+    ? (matchHistory || []).filter((savedMatch) => {
+        if (!savedMatch?.id || linkedMatchIds.has(String(savedMatch.id))) return false;
+        const savedTeam1 = savedMatch.team1Name || savedMatch.match?.teams?.[0]?.name || "";
+        const savedTeam2 = savedMatch.team2Name || savedMatch.match?.teams?.[1]?.name || "";
+        const direct = normalizeReconnectText(savedTeam1) === normalizeReconnectText(team1Name) && normalizeReconnectText(savedTeam2) === normalizeReconnectText(team2Name);
+        const reverse = normalizeReconnectText(savedTeam1) === normalizeReconnectText(team2Name) && normalizeReconnectText(savedTeam2) === normalizeReconnectText(team1Name);
+        if (!direct && !reverse) return false;
+        const tournamentIdMatches = savedMatch.tournamentId && selectedSeries ? true : false;
+        const roundMatches = !selectedSeries.roundName || !savedMatch.tournamentRound || normalizeReconnectText(selectedSeries.roundName) === normalizeReconnectText(savedMatch.tournamentRound);
+        return Boolean(savedMatch.tournamentName || savedMatch.tournamentId || savedMatch.tournamentMatch) && roundMatches && tournamentIdMatches;
+      })
+    : [];
+
+  const predictionHistory = getPredictionHistoryForSeries(selectedSeries, matchHistory);
+  const vetoRecovery = recoverSeriesVeto({ series: selectedSeries, matchHistory });
+  const effectiveVeto = vetoRecovery.veto || selectedSeries.veto || null;
+
+  const profileMatchHistory = getBotProfileCalibrationMatches(
+    botProfileStore,
+    seasonStore,
+    tournamentHistory,
+    matchHistory
+  );
+  const preSeriesProfileHistory = getPredictionHistoryForSeries(selectedSeries, profileMatchHistory);
+  const playedSeriesMaps = seriesGames.map((game) => game.map).filter(Boolean);
+  const predictionMaps = effectiveVeto?.selectedMaps?.length
+    ? effectiveVeto.selectedMaps
+    : Array.from({ length: Number(selectedSeries.bestOf || 3) }, (_, index) =>
+        playedSeriesMaps[index] || `Map ${index + 1}`
+      );
+  const seriesPrediction = buildSeriesPrediction({
+    matchHistory: predictionHistory,
+    team1Name,
+    team2Name,
+    bestOf: selectedSeries.bestOf || 3,
+    maps: predictionMaps,
+    teamDatabase,
+    playerDatabase,
+    lineupProfiles: botProfileStore?.profiles || [],
+    profileMatchHistory: preSeriesProfileHistory,
+  });
+  const currentTeam1Wins = Number(selectedSeries.team1SeriesWins) || 0;
+  const currentTeam2Wins = Number(selectedSeries.team2SeriesWins) || 0;
+  const completedSeriesMaps = currentTeam1Wins + currentTeam2Wins;
+  const liveSeriesPrediction = completedSeriesMaps > 0 && !selectedSeries.winner
+    ? buildSeriesPrediction({
+        matchHistory,
+        team1Name,
+        team2Name,
+        bestOf: selectedSeries.bestOf || 3,
+        maps: predictionMaps,
+        currentTeam1Wins,
+        currentTeam2Wins,
+        startMapIndex: completedSeriesMaps,
+        teamDatabase,
+        playerDatabase,
+        lineupProfiles: botProfileStore?.profiles || [],
+        profileMatchHistory,
+      })
+    : null;
+  const upsetAnalysis = getSeriesUpsetScore(selectedSeries, matchHistory);
+  const vetoLocked = seriesGames.length > 0;
+  const manualTarget = Number(selectedSeries.bestOf || 3);
+  const displayedSidePlan = effectiveVeto?.selectedMaps?.length
+    ? buildVetoSidePlan({
+        veto: effectiveVeto,
+        team1: selectedSeries.team1,
+        team2: selectedSeries.team2,
+        matchHistory: predictionHistory,
+        previousSidePlan: effectiveVeto?.sidePlan || [],
+      })
+    : [];
+
+  function withSidePlan(veto) {
+    return {
+      ...veto,
+      sidePlan: buildVetoSidePlan({
+        veto,
+        team1: selectedSeries.team1,
+        team2: selectedSeries.team2,
+        matchHistory: predictionHistory,
+        previousSidePlan: effectiveVeto?.sidePlan || veto?.sidePlan || [],
+      }),
+    };
+  }
+
+  function persistVeto(veto) {
+    if (!onUpdateVeto) {
+      setVetoMessage("Veto editing is read-only for this series.");
+      return;
+    }
+    const nextVeto = withSidePlan(veto);
+    onUpdateVeto(selectedSeries.id, nextVeto);
+    setManualMaps(nextVeto.selectedMaps || []);
+    setVetoMessage(`${nextVeto.mode === "automatic" ? "Automatic" : "Manual"} veto saved. Set the starting sides below.`);
+  }
+
+  function generateAutomaticVeto() {
+    if (vetoLocked) {
+      setVetoMessage("The veto is locked after Map 1 has been played.");
+      return;
+    }
+    persistVeto(buildAutomaticVeto({
+      matchHistory: predictionHistory,
+      team1: selectedSeries.team1,
+      team2: selectedSeries.team2,
+      bestOf: selectedSeries.bestOf || 3,
+      seedKey: selectedSeries.id || `${selectedSeries.team1?.name || "team1"}|${selectedSeries.team2?.name || "team2"}`,
+    }));
+  }
+
+  function generateAutomaticVetoAndSides() {
+    if (vetoLocked) {
+      setVetoMessage("The veto is locked after Map 1 has been played.");
+      return;
+    }
+    let nextVeto = buildAutomaticVeto({
+      matchHistory: predictionHistory,
+      team1: selectedSeries.team1,
+      team2: selectedSeries.team2,
+      bestOf: selectedSeries.bestOf || 3,
+      seedKey: selectedSeries.id || `${selectedSeries.team1?.name || "team1"}|${selectedSeries.team2?.name || "team2"}`,
+    });
+    nextVeto = {
+      ...nextVeto,
+      sidePlan: buildVetoSidePlan({
+        veto: nextVeto,
+        team1: selectedSeries.team1,
+        team2: selectedSeries.team2,
+        matchHistory: predictionHistory,
+        previousSidePlan: [],
+      }),
+    };
+    nextVeto.sidePlan.forEach((entry) => {
+      if (entry.method === "opponent-choice") {
+        nextVeto = setOpponentSideChoice(
+          nextVeto,
+          entry.gameNumber,
+          entry.history?.recommendedSide || "CT",
+          selectedSeries.team1,
+          selectedSeries.team2
+        );
+      } else if (entry.method === "coin-flip") {
+        nextVeto = flipDeciderSide(
+          nextVeto,
+          entry.gameNumber,
+          selectedSeries.team1,
+          selectedSeries.team2
+        );
+      }
+    });
+    if (!onUpdateVeto) {
+      setVetoMessage("Veto editing is read-only for this series.");
+      return;
+    }
+    onUpdateVeto(selectedSeries.id, nextVeto);
+    setManualMaps(nextVeto.selectedMaps || []);
+    setVetoMessage("Automatic veto saved. Picked-map sides used the historical CT/T recommendation and deciders were coin-flipped.");
+  }
+
+  function saveManualVeto() {
+    if (vetoLocked) {
+      setVetoMessage("The veto is locked after Map 1 has been played.");
+      return;
+    }
+    try {
+      persistVeto(buildManualVeto({
+        team1: selectedSeries.team1,
+        team2: selectedSeries.team2,
+        bestOf: selectedSeries.bestOf || 3,
+        selectedMaps: manualMaps,
+      }));
+    } catch (error) {
+      setVetoMessage(error?.message || "Could not save the manual veto.");
+    }
+  }
+
+  function chooseOpponentStartingSide(gameNumber, side) {
+    if (!onUpdateVeto || Number(gameNumber) !== seriesGames.length + 1) return;
+    const baseVeto = {
+      ...effectiveVeto,
+      sidePlan: displayedSidePlan,
+    };
+    const nextVeto = setOpponentSideChoice(
+      baseVeto,
+      gameNumber,
+      side,
+      selectedSeries.team1,
+      selectedSeries.team2
+    );
+    onUpdateVeto(selectedSeries.id, nextVeto);
+    const entry = nextVeto.sidePlan?.find((item) => Number(item.gameNumber) === Number(gameNumber));
+    setVetoMessage(`${entry?.chooserTeamName || "Opponent"} will start ${side === "CT" ? "CT" : "T"} on Map ${gameNumber}.`);
+  }
+
+  function flipDeciderStartingSide(gameNumber) {
+    if (!onUpdateVeto || Number(gameNumber) !== seriesGames.length + 1) return;
+    const baseVeto = {
+      ...effectiveVeto,
+      sidePlan: displayedSidePlan,
+    };
+    const nextVeto = flipDeciderSide(
+      baseVeto,
+      gameNumber,
+      selectedSeries.team1,
+      selectedSeries.team2
+    );
+    onUpdateVeto(selectedSeries.id, nextVeto);
+    const entry = nextVeto.sidePlan?.find((item) => Number(item.gameNumber) === Number(gameNumber));
+    setVetoMessage(`Coin flip locked: ${entry?.ctStartTeamName || "Team"} starts CT on Map ${gameNumber}.`);
+  }
 
   function getSeriesPlayers(teamName) {
     const playerNames = new Set();
@@ -374,7 +925,11 @@ const team2Name =
   const team2Players =
     getSeriesPlayers(team2Name);
 
-function getPlayerTotals(playerName) {
+const playerTotalsCache = new Map();
+const playerMapStatsCache = new Map();
+function getPlayerTotals(playerName, sideFilter = seriesSideFilter) {
+  const cacheKey = playerName + "::" + sideFilter;
+  if (playerTotalsCache.has(cacheKey)) return playerTotalsCache.get(cacheKey);
   const combinedStats = {
     totalKills: 0,
     totalAssists: 0,
@@ -385,152 +940,158 @@ function getPlayerTotals(playerName) {
     fourKillRounds: 0,
     fiveKillRounds: 0,
     roundsPlayed: 0,
+    openingKills: 0,
+    openingDeaths: 0,
+    openingRoundWins: 0,
+    tradeKills: 0,
+    tradedDeaths: 0,
+    clutchAttempts: 0,
+    clutchesWon: 0,
+    bombPlants: 0,
+    bombDefuses: 0,
+    weaponKills: {},
+    clutchDetails: [],
+    isLogTracked: false,
+    totalWpa: 0,
+    roundSwingTotal: 0,
+    roundSwingRounds: 0,
   };
 
   let totalAdr = 0;
+  let totalDamage = 0;
+  let trackedMaps = 0;
   let mapsPlayed = 0;
 
-  seriesMatches.forEach(
-    (savedMatch) => {
-      const currentMatch =
-        savedMatch.match;
+  seriesMatches.forEach((savedMatch, matchIndex) => {
+    const currentMatch = savedMatch.match;
+    const player = currentMatch.players.find(
+      (currentPlayer) => currentPlayer.name === playerName
+    );
 
-      const player =
-        currentMatch.players.find(
-          (currentPlayer) =>
-            currentPlayer.name ===
-            playerName
-        );
+    if (!player) return;
+    const roundSwing = getCachedSeriesRoundSwing(
+      currentMatch,
+      predictionHistory,
+      seriesPrediction.mapPredictions?.[matchIndex]?.team1Probability || 0.5
+    );
+    const sideSwing = summarizePlayerRoundSwingBySide(currentMatch, roundSwing, sideFilter).get(String(player.id));
+    combinedStats.roundSwingTotal += Number(sideSwing?.totalSwing) || 0;
+    combinedStats.roundSwingRounds += Number(sideSwing?.roundsPlayed ?? roundSwing.roundsPlayed) || 0;
 
-      if (!player) {
-        return;
-      }
+    const mapStats = buildPlayerStatsForSide(
+      currentMatch,
+      player,
+      sideFilter
+    );
 
-      const mapStats =
-        calculatePlayerStats(
-          currentMatch,
-          player
-        );
+    combinedStats.totalKills += Number(mapStats.totalKills) || 0;
+    combinedStats.totalAssists += Number(mapStats.totalAssists) || 0;
+    combinedStats.totalDeaths += Number(mapStats.totalDeaths) || 0;
+    combinedStats.kasRounds += Number(mapStats.kasRounds) || 0;
+    combinedStats.twoKillRounds += Number(mapStats.twoKillRounds) || 0;
+    combinedStats.threeKillRounds += Number(mapStats.threeKillRounds) || 0;
+    combinedStats.fourKillRounds += Number(mapStats.fourKillRounds) || 0;
+    combinedStats.fiveKillRounds += Number(mapStats.fiveKillRounds) || 0;
+    combinedStats.roundsPlayed += Number(mapStats.roundsPlayed) || 0;
+    combinedStats.openingKills += Number(mapStats.openingKills) || 0;
+    combinedStats.openingDeaths += Number(mapStats.openingDeaths) || 0;
+    combinedStats.openingRoundWins += Number(mapStats.openingRoundWins) || 0;
+    combinedStats.tradeKills += Number(mapStats.tradeKills) || 0;
+    combinedStats.tradedDeaths += Number(mapStats.tradedDeaths) || 0;
+    combinedStats.clutchAttempts += Number(mapStats.clutchAttempts) || 0;
+    combinedStats.clutchesWon += Number(mapStats.clutchesWon) || 0;
+    combinedStats.bombPlants += Number(mapStats.bombPlants) || 0;
+    combinedStats.bombDefuses += Number(mapStats.bombDefuses) || 0;
+    combinedStats.clutchDetails.push(...(mapStats.clutchDetails || []));
 
-      combinedStats.totalKills +=
-        mapStats.totalKills;
+    Object.entries(mapStats.weaponKills || {}).forEach(([weapon, kills]) => {
+      combinedStats.weaponKills[weapon] =
+        (combinedStats.weaponKills[weapon] || 0) + Number(kills || 0);
+    });
 
-      combinedStats.totalAssists +=
-        mapStats.totalAssists;
-
-      combinedStats.totalDeaths +=
-        mapStats.totalDeaths;
-
-      combinedStats.kasRounds +=
-        mapStats.kasRounds;
-
-      combinedStats.twoKillRounds +=
-        mapStats.twoKillRounds;
-
-      combinedStats.threeKillRounds +=
-        mapStats.threeKillRounds;
-
-      combinedStats.fourKillRounds +=
-        mapStats.fourKillRounds;
-
-      combinedStats.fiveKillRounds +=
-        mapStats.fiveKillRounds;
-
-      combinedStats.roundsPlayed +=
-        mapStats.roundsPlayed;
-
-      totalAdr +=
-        Number(player.adr) || 0;
-
-      mapsPlayed += 1;
+    if (mapStats.isLogTracked) {
+      trackedMaps += 1;
+      totalDamage += sideFilter === "all"
+        ? Number(player.advancedStats?.totalDamage) || 0
+        : Number(mapStats.selectedDamage) || 0;
     }
-  );
+
+    totalAdr += Number(mapStats.averageAdr) || 0;
+    mapsPlayed += 1;
+  });
 
   const averageAdr =
-    mapsPlayed === 0
-      ? "0.0"
-      : (
-          totalAdr / mapsPlayed
-        ).toFixed(1);
+    trackedMaps === mapsPlayed && combinedStats.roundsPlayed > 0
+      ? totalDamage / combinedStats.roundsPlayed
+      : mapsPlayed === 0
+        ? 0
+        : totalAdr / mapsPlayed;
 
-  return finalizePlayerStats(
-    combinedStats,
-    averageAdr,
-    mapsPlayed
-  );
+  combinedStats.isLogTracked = trackedMaps > 0;
+  combinedStats.totalWpa = combinedStats.roundSwingRounds
+    ? (combinedStats.roundSwingTotal / combinedStats.roundSwingRounds) * 100
+    : 0;
+  const openingDuels = combinedStats.openingKills + combinedStats.openingDeaths;
+  combinedStats.openingSuccessPercentage =
+    openingDuels === 0 ? 0 : (combinedStats.openingKills / openingDuels) * 100;
+  combinedStats.openingRoundWinPercentage =
+    combinedStats.openingKills === 0
+      ? 0
+      : (combinedStats.openingRoundWins / combinedStats.openingKills) * 100;
+
+  const result = {
+    ...finalizePlayerStats(combinedStats, averageAdr, mapsPlayed),
+    totalWpa: combinedStats.totalWpa,
+  };
+  playerTotalsCache.set(cacheKey, result);
+  return result;
 }
 
-function getPlayerMapStats(playerName) {
-  return seriesMatches
+function getPlayerMapStats(playerName, sideFilter = seriesSideFilter) {
+  const cacheKey = playerName + "::" + sideFilter;
+  if (playerMapStatsCache.has(cacheKey)) return playerMapStatsCache.get(cacheKey);
+  const result = seriesMatches
     .map((savedMatch, index) => {
-      const currentMatch =
-        savedMatch.match;
-
-      const player =
-        currentMatch.players.find(
-          (currentPlayer) =>
-            currentPlayer.name ===
-            playerName
-        );
-
-      if (!player) {
-        return null;
-      }
-
-      const game = seriesGames.find(
-        (seriesGame) =>
-          seriesGame.completedMatchId ===
-          savedMatch.id
+      const currentMatch = savedMatch.match;
+      const player = currentMatch.players.find(
+        (currentPlayer) => currentPlayer.name === playerName
       );
 
-      const adr =
-        Number(player.adr) || 0;
+      if (!player) return null;
 
-      const rawStats =
-        calculatePlayerStats(
-          currentMatch,
-          player
-        );
-
-      const finalizedStats =
-        finalizePlayerStats(
-          rawStats,
-          adr.toFixed(1),
-          1
-        );
+      const game = findSeriesGameForSavedMatch(
+        seriesGames,
+        selectedSeries,
+        savedMatch
+      );
+      const finalizedStats = buildPlayerStatsForSide(
+        currentMatch,
+        player,
+        sideFilter
+      );
+      const roundSwing = getCachedSeriesRoundSwing(
+        currentMatch,
+        predictionHistory,
+        seriesPrediction.mapPredictions?.[index]?.team1Probability || 0.5
+      );
+      const wpa = (summarizePlayerRoundSwingBySide(currentMatch, roundSwing, sideFilter).get(String(player.id))?.wpa || 0) * 100;
 
       return {
         matchId: savedMatch.id,
-
-        mapName:
-          game?.map ||
-          currentMatch.map ||
-          `Map ${index + 1}`,
-
-        gameNumber:
-          game?.gameNumber ||
-          index + 1,
-
-        totalKills:
-          finalizedStats.totalKills,
-
-        totalAssists:
-          finalizedStats.totalAssists,
-
-        totalDeaths:
-          finalizedStats.totalDeaths,
-
-        adr:
-          finalizedStats.averageAdr,
-
-        kasPercentage:
-          finalizedStats.kasPercentage,
-
-        playerRating:
-          finalizedStats.playerRating,
+        mapName: game?.map || currentMatch.map || `Map ${index + 1}`,
+        gameNumber: game?.gameNumber || index + 1,
+        totalKills: finalizedStats.totalKills,
+        totalAssists: finalizedStats.totalAssists,
+        totalDeaths: finalizedStats.totalDeaths,
+        adr: Number(finalizedStats.averageAdr || 0).toFixed(1),
+        kasPercentage: finalizedStats.kasPercentage,
+        playerRating: finalizedStats.playerRating,
+        wpa,
       };
     })
     .filter(Boolean);
+  playerMapStatsCache.set(cacheKey, result);
+  return result;
 }
 
   function sortPlayersByRating(players) {
@@ -597,7 +1158,7 @@ function getPlayerMapStats(playerName) {
 
   allPlayers.forEach((player) => {
     const totals =
-      getPlayerTotals(player.name);
+      getPlayerTotals(player.name, "all");
 
     if (
       totals.playerRating !== "N/A" &&
@@ -611,9 +1172,10 @@ function getPlayerMapStats(playerName) {
       mvpPlayerName = player.name;
     }
   });
+  const isHistoricalSeries = ["match-history", "news-feed"].includes(backPage) && Boolean(selectedSeries.winner);
 
 return (
-  <section className="series-details-page">
+  <section className={`series-details-page ${isHistoricalSeries ? "historical-series-summary-v246" : ""}`}>
     <div className="series-details-top-bar">
       <button
         type="button"
@@ -633,7 +1195,7 @@ return (
         CS LEGACY
       </span>
 
-      <h1>Series Details</h1>
+      <h1>{isHistoricalSeries ? "Series Summary" : "Match Center"}</h1>
 
       <p>
         {selectedSeries.roundName ||
@@ -644,10 +1206,356 @@ return (
           : ""}
       </p>
     </header>
+    <StatGlossary terms={["Lineup Edge", "Round Swing", "BO1 protection"]} />
+
+    {!isHistoricalSeries && onStartSeries && !selectedSeries.winner && selectedSeries.team1 && selectedSeries.team2 && (
+      <section className="match-center-start-v25">
+        <div>
+          <span>NEXT MAP</span>
+          <strong>{predictionMaps[seriesGames.length] || `Map ${seriesGames.length + 1}`}</strong>
+          <small>Choose the starting side below, then prepare the tournament map in New Match to copy the server commands.</small>
+        </div>
+        <button type="button" onClick={() => onStartSeries(selectedSeries.sourceRef || { matchId: selectedSeries.id })}>Start Map {seriesGames.length + 1}</button>
+      </section>
+    )}
+
+    <section className="match-center-prediction-v21">
+      <div className="series-section-heading">
+        <span>V24 MATCH INTELLIGENCE</span>
+        <h2>Pre-Match Prediction</h2>
+      </div>
+
+      <div className="match-center-odds-v21">
+        <div>
+          <strong>{team1Name}</strong>
+          <span>{(seriesPrediction.team1SeriesProbability * 100).toFixed(1)}%</span>
+          <small>Team rating {seriesPrediction.team1Rating}</small>
+        </div>
+        <div className="match-center-odds-middle-v21">
+          <span>BO{selectedSeries.bestOf || 3}</span>
+          <strong>{seriesPrediction.mostLikelyScore}</strong>
+          <small>Most likely score</small>
+        </div>
+        <div>
+          <strong>{team2Name}</strong>
+          <span>{(seriesPrediction.team2SeriesProbability * 100).toFixed(1)}%</span>
+          <small>Team rating {seriesPrediction.team2Rating}</small>
+        </div>
+      </div>
+
+      {seriesPrediction.mapPredictions.length > 0 && predictionMaps.length > 0 && (
+        <div className="match-center-map-predictions-v21">
+          {seriesPrediction.mapPredictions.map((map, index) => (
+            <div className="match-center-map-prediction-v21" key={`${map.map}-${index}`}>
+              <div><span>Map {index + 1}</span><strong>{map.map}</strong></div>
+              <div>
+                <span>{team1Name}</span>
+                <strong>{(map.team1Probability * 100).toFixed(0)}%</strong>
+                <small>{map.team1MapRating} · {map.team1Grade}</small>
+              </div>
+              <div>
+                <span>{team2Name}</span>
+                <strong>{(map.team2Probability * 100).toFixed(0)}%</strong>
+                <small>{map.team2MapRating} · {map.team2Grade}</small>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {seriesPrediction.lineupEdge && (
+        <div className="match-center-lineup-edge-v24">
+          <span>LINEUP EDGE</span>
+          <strong>{seriesPrediction.lineupEdge.edgeTeamName ? `${seriesPrediction.lineupEdge.edgeTeamName} +${seriesPrediction.lineupEdge.edgeAmount.toFixed(1)}` : "Even"}</strong>
+          <small>{seriesPrediction.lineupEdge.weightPercent.toFixed(1)}% prediction influence · {seriesPrediction.lineupEdge.sampleMaps} current-lineup maps</small>
+        </div>
+      )}
+
+      <div className="match-center-explanation-v21">
+        <strong>Why?</strong>
+        {seriesPrediction.explanations.map((reason, index) => (
+          <p key={`${reason}-${index}`}>• {reason}</p>
+        ))}
+      </div>
+    </section>
+
+    {liveSeriesPrediction && (
+      <section className="match-center-prediction-v21">
+        <div className="series-section-heading">
+          <span>V24 MATCH INTELLIGENCE</span>
+          <h2>Live Series Prediction</h2>
+        </div>
+
+        <div className="match-center-odds-v21">
+          <div>
+            <strong>{team1Name}</strong>
+            <span>{(liveSeriesPrediction.team1SeriesProbability * 100).toFixed(1)}%</span>
+            <small>Live team rating {liveSeriesPrediction.team1Rating}</small>
+          </div>
+          <div className="match-center-odds-middle-v21">
+            <span>BO{selectedSeries.bestOf || 3} · {currentTeam1Wins}-{currentTeam2Wins}</span>
+            <strong>{liveSeriesPrediction.mostLikelyScore}</strong>
+            <small>Most likely final score</small>
+          </div>
+          <div>
+            <strong>{team2Name}</strong>
+            <span>{(liveSeriesPrediction.team2SeriesProbability * 100).toFixed(1)}%</span>
+            <small>Live team rating {liveSeriesPrediction.team2Rating}</small>
+          </div>
+        </div>
+
+        {liveSeriesPrediction.mapPredictions.length > completedSeriesMaps && (
+          <div className="match-center-map-predictions-v21">
+            {liveSeriesPrediction.mapPredictions.slice(completedSeriesMaps).map((map, index) => (
+              <div
+                className="match-center-map-prediction-v21"
+                key={`live-${map.map}-${completedSeriesMaps + index}`}
+              >
+                <div>
+                  <span>Map {completedSeriesMaps + index + 1}</span>
+                  <strong>{map.map}</strong>
+                </div>
+                <div>
+                  <span>{team1Name}</span>
+                  <strong>{(map.team1Probability * 100).toFixed(0)}%</strong>
+                  <small>{map.team1MapRating} · {map.team1Grade}</small>
+                </div>
+                <div>
+                  <span>{team2Name}</span>
+                  <strong>{(map.team2Probability * 100).toFixed(0)}%</strong>
+                  <small>{map.team2MapRating} · {map.team2Grade}</small>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="match-center-explanation-v21">
+          <strong>Live outlook</strong>
+          <p>• Conditions on the current {currentTeam1Wins}-{currentTeam2Wins} series score and only the maps still left to play.</p>
+          {liveSeriesPrediction.explanations.slice(0, 3).map((reason, index) => (
+            <p key={`live-${reason}-${index}`}>• {reason}</p>
+          ))}
+        </div>
+      </section>
+    )}
+
+    {upsetAnalysis && (
+      <section className={`match-center-upset-v21 ${upsetAnalysis.score >= 8 ? "major" : ""}`}>
+        <div>
+          <span>UPSET SCORE</span>
+          <strong>{upsetAnalysis.score}/10</strong>
+          <small>{upsetAnalysis.label}</small>
+        </div>
+        <p>
+          {selectedSeries.winner?.name} entered with only {(upsetAnalysis.winnerChance * 100).toFixed(1)}% projected series win probability.
+        </p>
+      </section>
+    )}
+
+    <section className="match-center-veto-v21">
+      <div className="series-section-heading">
+        <span>MAP VETO</span>
+        <h2>{effectiveVeto?.completed ? `${String(effectiveVeto.mode || "manual").toUpperCase()} Veto` : "Build the Series Map Pool"}</h2>
+      </div>
+
+      {effectiveVeto?.steps?.length > 0 && (
+        <div className="match-center-veto-steps-v21">
+          {effectiveVeto.steps.map((step, index) => (
+            <div className={`match-center-veto-step-v21 ${step.type}`} key={`${step.type}-${step.map}-${index}`}>
+              <span>{step.type === "ban" ? "BAN" : step.type === "pick" ? "PICK" : "DECIDER"}</span>
+              <strong>{step.map}</strong>
+              <small>{step.teamName}</small>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {displayedSidePlan.length > 0 && (
+        <div className="match-center-side-plan-v215">
+          <div className="match-center-side-plan-heading-v215">
+            <div>
+              <span>STARTING SIDE PLAN</span>
+              <strong>Map picker gives side choice to the opponent. Deciders use one locked 50/50 coin flip.</strong>
+            </div>
+            <small>Historical CT-start rates are recommendations only. They do not change the bots.</small>
+          </div>
+
+          <div className="match-center-side-plan-grid-v215">
+            {displayedSidePlan.map((entry) => {
+              const history = entry.history || {};
+              const sideEntryLocked = Number(entry.gameNumber) <= seriesGames.length;
+              const sideEntryAvailable = Boolean(onUpdateVeto) && !selectedSeries.winner && Number(entry.gameNumber) === seriesGames.length + 1;
+              const useMapEvidence = history.evidenceScope === "map";
+              const ctRate = useMapEvidence ? history.mapCtWinRate : history.overallCtWinRate;
+              const ctPercent = Number.isFinite(Number(ctRate)) ? `${(Number(ctRate) * 100).toFixed(1)}%` : "50.0%";
+              const evidenceMatches = history.evidenceMatches || 0;
+              const recommendation = history.recommendedSide === "TERRORIST" ? "T" : "CT";
+
+              return (
+                <article className={`match-center-side-card-v215 ${entry.locked ? "locked" : ""}`} key={`${entry.gameNumber}-${entry.map}`}>
+                  <div className="match-center-side-card-top-v215">
+                    <div>
+                      <span>MAP {entry.gameNumber}</span>
+                      <strong>{entry.map}</strong>
+                    </div>
+                    <span className="match-center-side-method-v215">
+                      {entry.method === "coin-flip" ? "50/50 COIN FLIP" : "OPPONENT CHOOSES"}
+                    </span>
+                  </div>
+
+                  {entry.method === "opponent-choice" ? (
+                    <>
+                      <p>
+                        <strong>{entry.pickedByTeamName}</strong> picked the map, so <strong>{entry.chooserTeamName}</strong> chooses its starting side.
+                      </p>
+                      <div className="match-center-side-history-v215">
+                        <span>{useMapEvidence ? `${entry.map} history` : "Overall history"}</span>
+                        <strong>CT starters won {ctPercent}</strong>
+                        <small>{evidenceMatches} saved match{evidenceMatches === 1 ? "" : "es"} · recommendation: {recommendation}</small>
+                      </div>
+                      <div className="match-center-side-choice-v215">
+                        <button
+                          type="button"
+                          className={entry.chosenSide === "CT" ? "active" : ""}
+                          disabled={!sideEntryAvailable}
+                          onClick={() => chooseOpponentStartingSide(entry.gameNumber, "CT")}
+                        >
+                          {entry.chooserTeamName} starts CT
+                        </button>
+                        <button
+                          type="button"
+                          className={entry.chosenSide === "TERRORIST" ? "active" : ""}
+                          disabled={!sideEntryAvailable}
+                          onClick={() => chooseOpponentStartingSide(entry.gameNumber, "TERRORIST")}
+                        >
+                          {entry.chooserTeamName} starts T
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p>No team owns the decider map. One coin flip determines who starts CT.</p>
+                      <div className="match-center-side-history-v215">
+                        <span>{useMapEvidence ? `${entry.map} history` : "Overall history"}</span>
+                        <strong>CT starters won {ctPercent}</strong>
+                        <small>{evidenceMatches} saved match{evidenceMatches === 1 ? "" : "es"} · informational only</small>
+                      </div>
+                      {entry.locked && entry.ctStartTeamName ? (
+                        <div className="match-center-coin-result-v215">
+                          <span>COIN FLIP RESULT</span>
+                          <strong>{entry.ctStartTeamName} starts CT</strong>
+                          <small>{entry.tStartTeamName} starts T · result is locked</small>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="match-center-coin-flip-v215"
+                          disabled={!sideEntryAvailable}
+                          onClick={() => flipDeciderStartingSide(entry.gameNumber)}
+                        >
+                          Flip Coin for Map {entry.gameNumber}
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {!sideEntryLocked && !sideEntryAvailable && !selectedSeries.winner && (
+                    <small className="match-center-side-wait-v215">Side decision opens when Map {entry.gameNumber} is next to play.</small>
+                  )}
+
+                  {entry.ctStartTeamName && entry.tStartTeamName && entry.method === "opponent-choice" && (
+                    <div className="match-center-side-result-v215">
+                      <span>CT · <strong>{entry.ctStartTeamName}</strong></span>
+                      <span>T · <strong>{entry.tStartTeamName}</strong></span>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {!vetoLocked && onUpdateVeto && (
+        <div className="match-center-veto-controls-v21">
+          <button type="button" className="view-series-button" onClick={generateAutomaticVeto}>
+            Generate Automatic Veto
+          </button>
+          <button type="button" className="series-recover-log-button" onClick={generateAutomaticVetoAndSides}>
+            Auto Veto + Sides
+          </button>
+          <div className="match-center-manual-veto-v21">
+            <strong>Manual Veto</strong>
+            <div className="match-center-manual-maps-v21">
+              {Array.from({ length: manualTarget }, (_, index) => (
+                <label key={index}>
+                  <span>{index === manualTarget - 1 && manualTarget > 1 ? `Map ${index + 1} · Decider` : `Map ${index + 1}`}</span>
+                  <select
+                    value={manualMaps[index] || ""}
+                    onChange={(event) => {
+                      const next = [...manualMaps];
+                      next[index] = event.target.value;
+                      setManualMaps(next);
+                    }}
+                  >
+                    <option value="">Select map</option>
+                    {V21_MAP_POOL.map((mapName) => (
+                      <option key={mapName} value={mapName}>{mapName}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <button type="button" className="series-recover-log-button" onClick={saveManualVeto}>
+              Save Manual Veto
+            </button>
+          </div>
+        </div>
+      )}
+
+      {vetoLocked && <small className="match-center-veto-lock-v21">Veto locked after Map 1. Future maps will use the saved order.</small>}
+      {vetoMessage && <small className="match-center-veto-message-v21">{vetoMessage}</small>}
+    </section>
+
+    {!isHistoricalSeries && reconnectCandidates.length > 0 && (
+      <section className="series-map-repair-tools series-history-reconnect">
+        <strong>Saved tournament match found</strong>
+        <small>
+          A completed match between these teams exists in Match History but is not attached to this series.
+          Use this after an update/restore rolled the bracket back. No log file is required.
+        </small>
+        <div className="series-repair-candidates">
+          {reconnectCandidates.map((savedMatch) => (
+            <button
+              type="button"
+              className="series-repair-log-button"
+              disabled={reconnectBusy}
+              key={savedMatch.id}
+              onClick={async () => {
+                setReconnectBusy(true);
+                setReconnectMessage("Reattaching the saved result and syncing the tournament...");
+                try {
+                  const result = await onReconnectSavedMatch(selectedSeries, savedMatch);
+                  setReconnectMessage(`Restored ${result?.game?.map || "map"}: ${result?.game?.team1Score ?? "?"}-${result?.game?.team2Score ?? "?"}.`);
+                } catch (error) {
+                  setReconnectMessage(error?.message || "Could not reconnect the saved match.");
+                } finally {
+                  setReconnectBusy(false);
+                }
+              }}
+            >
+              {reconnectBusy ? "Restoring..." : `Restore ${savedMatch.map || savedMatch.match?.map || "match"} · ${savedMatch.team1Score ?? "?"}-${savedMatch.team2Score ?? "?"}`}
+            </button>
+          ))}
+        </div>
+        {reconnectMessage && <strong className="series-map-repair-status">{reconnectMessage}</strong>}
+      </section>
+    )}
 
     <section className="series-score-card">
       <span className="series-score-label">
-        FINAL SERIES SCORE
+        {selectedSeries.winner ? "FINAL SERIES SCORE" : "CURRENT SERIES SCORE"}
       </span>
 
       <div className="series-scoreboard">
@@ -661,7 +1569,7 @@ return (
         </div>
 
         <div className="series-score-divider">
-          <span>BO3</span>
+          <span>BO{selectedSeries.bestOf || 3}</span>
         </div>
 
         <div className="series-score-team">
@@ -698,58 +1606,75 @@ return (
       </div>
 
       <div className="series-map-list">
-        {seriesGames.map(
-          (game, index) => (
-            <button
-              type="button"
-              className="series-map-card"
-              key={
-                game.completedMatchId ||
-                index
-              }
-              onClick={() =>
-                viewMapSummary(game)
-              }
+        {seriesGames.map((game, index) => {
+          const savedMatch = resolveSeriesGameMatch(
+            matchHistory,
+            selectedSeries,
+            game
+          );
+
+          return (
+            <div
+              className={`series-map-entry ${savedMatch ? "" : "missing-stats"}`}
+              key={game.completedMatchId || index}
             >
-              <div className="series-map-number">
-                {game.gameNumber}
-              </div>
-
-              <div className="series-map-main">
-                <div className="series-map-heading">
-                  <strong>
-                    {game.map ||
-                      "Unknown Map"}
-                  </strong>
-
-                  <span>
-                    {game.winner}
-                  </span>
+              <button
+                type="button"
+                className="series-map-card"
+                onClick={() => viewMapSummary(game)}
+              >
+                <div className="series-map-number">
+                  {game.gameNumber}
                 </div>
 
-                <div className="series-map-score">
-                  <span>
-                    {team1Name}
-                  </span>
+                <div className="series-map-main">
+                  <div className="series-map-heading">
+                    <strong>
+                      {game.map || "Unknown Map"}
+                    </strong>
 
-                  <strong>
-                    {game.team1Score}
-                    {" - "}
-                    {game.team2Score}
-                  </strong>
+                    <span>
+                      {savedMatch ? game.winner : "Stats missing"}
+                    </span>
+                  </div>
 
-                  <span>
-                    {team2Name}
-                  </span>
+                  <div className="series-map-score">
+                    <span>{team1Name}</span>
+
+                    <strong>
+                      {game.team1Score}
+                      {" - "}
+                      {game.team2Score}
+                    </strong>
+
+                    <span>{team2Name}</span>
+                  </div>
                 </div>
-              </div>
 
-              <span className="series-map-arrow">
-                ›
-              </span>
-            </button>
-          )
-        )}
+                <span className="series-map-arrow">
+                  {savedMatch ? "›" : "!"}
+                </span>
+              </button>
+
+              {!isHistoricalSeries && !savedMatch && (
+                <MissingMapRecoveryButton
+                  game={game}
+                  selectedSeries={selectedSeries}
+                  onRecoverMissingMap={onRecoverMissingMap}
+                />
+              )}
+
+              {!isHistoricalSeries && savedMatch && (onRepairCompletedMap || onVoidGroupMap) && (
+                <CompletedMapRepairControls
+                  game={game}
+                  selectedSeries={selectedSeries}
+                  onRepairCompletedMap={onRepairCompletedMap}
+                  onVoidGroupMap={onVoidGroupMap}
+                />
+              )}
+            </div>
+          );
+        })}
       </div>
     </section>
 
@@ -787,47 +1712,56 @@ return (
       </section>
     )}
 
-    <TeamStatsTable
-      teamName={team1Name}
-      players={sortedTeam1Players}
-      openPlayerName={openPlayerName}
-      togglePlayerDetails={
-        togglePlayerDetails
-      }
-      getPlayerTotals={
-        getPlayerTotals
-      }
-      getPlayerMapStats={
-        getPlayerMapStats
-      }
-      getRatingClass={
-        getRatingClass
-      }
-      mvpPlayerName={
-        mvpPlayerName
-      }
-    />
+    {(sortedTeam1Players.length > 0 || sortedTeam2Players.length > 0) && (
+      <section className="series-team-section series-side-filter-section">
+        <div className="series-section-heading">
+          <span>PLAYER SPLITS</span>
+          <h2>View series stats by side</h2>
+        </div>
+        <div className="side-filter-toggle" role="group" aria-label="Series player side stats">
+          {[
+            ["all", "Both"],
+            ["ct", "CT"],
+            ["t", "T"],
+          ].map(([value, label]) => (
+            <button
+              type="button"
+              key={value}
+              className={seriesSideFilter === value ? "active" : ""}
+              onClick={() => setSeriesSideFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
+    )}
 
-    <TeamStatsTable
-      teamName={team2Name}
-      players={sortedTeam2Players}
-      openPlayerName={openPlayerName}
-      togglePlayerDetails={
-        togglePlayerDetails
-      }
-      getPlayerTotals={
-        getPlayerTotals
-      }
-      getPlayerMapStats={
-        getPlayerMapStats
-      }
-      getRatingClass={
-        getRatingClass
-      }
-      mvpPlayerName={
-        mvpPlayerName
-      }
-    />
+    {sortedTeam1Players.length > 0 && (
+      <AlignedSeriesStatsTable
+        teamName={team1Name}
+        players={sortedTeam1Players}
+        openPlayerName={openPlayerName}
+        togglePlayerDetails={togglePlayerDetails}
+        getPlayerTotals={getPlayerTotals}
+        getPlayerMapStats={getPlayerMapStats}
+        getRatingClass={getRatingClass}
+        mvpPlayerName={mvpPlayerName}
+      />
+    )}
+
+    {sortedTeam2Players.length > 0 && (
+      <AlignedSeriesStatsTable
+        teamName={team2Name}
+        players={sortedTeam2Players}
+        openPlayerName={openPlayerName}
+        togglePlayerDetails={togglePlayerDetails}
+        getPlayerTotals={getPlayerTotals}
+        getPlayerMapStats={getPlayerMapStats}
+        getRatingClass={getRatingClass}
+        mvpPlayerName={mvpPlayerName}
+      />
+    )}
   </section>
 );
 }

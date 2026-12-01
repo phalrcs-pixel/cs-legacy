@@ -1,198 +1,73 @@
 import { useState } from "react";
+import { buildPlayerCareerLeaderboard } from "../utils/playerCareerStats.js";
+import { buildSeasonSnapshot } from "../utils/seasonEngine.js";
+import { filterMatchesByStageScope } from "../utils/statScopes.js";
 import {
-  calculatePlayerStats,
-  finalizePlayerStats,
-} from "../utils/playerStats";
+  decoratePlayerIdentity,
+  getPlayerDisplayName,
+  getPlayerVersionLabel,
+} from "../utils/playerIdentity.js";
 
 function PlayerLeaderboardPage({
   matchHistory,
+  playerDatabase = [],
   setPage,
   setSelectedPlayerName,
   setPlayerProfileBackPage,
+  seasonStore,
+  tournamentHistory = [],
+  publicView = false,
 }) {
 
 const [sortBy, setSortBy] = useState("rating");
+const [scope, setScope] = useState("all-time");
+const [stageScope, setStageScope] = useState("overall");
 
 const [searchTerm, setSearchTerm] = useState("");
+const [showAll, setShowAll] = useState(false);
 
-  const playerTotals = {};
+  const selectedSeason = (seasonStore?.seasons || []).find((season) => season.id === scope);
+  const scopedMatches = selectedSeason
+    ? buildSeasonSnapshot(selectedSeason, tournamentHistory, matchHistory).matches
+    : matchHistory;
+  const stageFilteredMatches = filterMatchesByStageScope(scopedMatches, stageScope);
+  const sourceLeaderboard = stageScope === "overall" && selectedSeason?.status === "Completed" && selectedSeason.finalSnapshot?.playerLeaderboard
+    ? selectedSeason.finalSnapshot.playerLeaderboard
+    : buildPlayerCareerLeaderboard(stageFilteredMatches);
 
-  matchHistory.forEach((savedMatch) => {
-    const completedMatch = savedMatch.match;
-
-    if (
-      !completedMatch ||
-      !completedMatch.players ||
-      !completedMatch.rounds
-    ) {
-      return;
-    }
-
-    let matchMvpId = null;
-    let highestMatchRating = -Infinity;
-
-completedMatch.players.forEach((player) => {
-  const rawStats = calculatePlayerStats(
-    completedMatch,
-    player
-  );
-
-  const finalStats = finalizePlayerStats(
-    rawStats,
-    Number(player.adr) || 0,
-    1
-  );
-
-  const rating =
-    finalStats.playerRating === "N/A"
-      ? null
-      : Number(finalStats.playerRating);
-
-  if (
-    rating !== null &&
-    rating > highestMatchRating
-  ) {
-    highestMatchRating = rating;
-    matchMvpId = player.id;
-  }
-});
-
-    completedMatch.players.forEach((player) => {
-      const playerKey =
-        player.name.trim().toLowerCase();
-
-      if (!playerTotals[playerKey]) {
-        playerTotals[playerKey] = {
-          name: player.name,
-          matches: 0,
-          kills: 0,
-          assists: 0,
-          deaths: 0,
-          adrTotal: 0,
-          adrMatches: 0,
-          ratingTotal: 0,
-          ratingMatches: 0,
-          mvps: 0,
-        };
-      }
-
-      const totals = playerTotals[playerKey];
-
-      totals.matches += 1;
-
-const rawStats = calculatePlayerStats(
-  completedMatch,
-  player
-);
-
-totals.kills += rawStats.totalKills;
-totals.assists += rawStats.totalAssists;
-totals.deaths += rawStats.totalDeaths;
-
-      if (
-        player.adr !== "" &&
-        player.adr !== null &&
-        player.adr !== undefined
-      ) {
-        totals.adrTotal +=
-          Number(player.adr) || 0;
-
-        totals.adrMatches += 1;
-      }
-
-const finalStats = finalizePlayerStats(
-  rawStats,
-  Number(player.adr) || 0,
-  1
-);
-
-if (finalStats.playerRating !== "N/A") {
-  totals.ratingTotal += Number(
-    finalStats.playerRating
-  );
-
-  totals.ratingMatches += 1;
-}
-
-      if (player.id === matchMvpId) {
-        totals.mvps += 1;
-      }
+  const leaderboard = sourceLeaderboard
+    .map((player) => decoratePlayerIdentity(player, playerDatabase, player.teamName))
+    .sort((playerA, playerB) => {
+      if (sortBy === "kills") return playerB.kills - playerA.kills;
+      if (sortBy === "assists") return playerB.assists - playerA.assists;
+      if (sortBy === "deaths") return playerA.deaths - playerB.deaths;
+      if (sortBy === "kd") return playerB.kdRatio - playerA.kdRatio;
+      if (sortBy === "adr") return playerB.averageAdr - playerA.averageAdr;
+      if (sortBy === "matches") return playerB.matches - playerA.matches;
+      if (sortBy === "mvps") return playerB.mvps - playerA.mvps;
+      if (sortBy === "kast") return playerB.kast - playerA.kast;
+      if (sortBy === "openings") return playerB.openingKills - playerA.openingKills;
+      if (sortBy === "openingSuccess") return playerB.openingSuccess - playerA.openingSuccess;
+      if (sortBy === "trades") return playerB.tradeKills - playerA.tradeKills;
+      if (sortBy === "clutches") return playerB.clutchesWon - playerA.clutchesWon;
+      if (sortBy === "aces") return playerB.aces - playerA.aces;
+      return playerB.averageRating - playerA.averageRating;
     });
-  });
-
-  const leaderboard = Object.values(
-    playerTotals
-  )
-    .map((player) => {
-      let kdRatio = 0;
-
-      if (player.deaths === 0) {
-        kdRatio = player.kills;
-      } else {
-        kdRatio =
-          player.kills / player.deaths;
-      }
-
-      const averageAdr =
-        player.adrMatches === 0
-          ? 0
-          : player.adrTotal /
-            player.adrMatches;
-
-      const averageRating =
-        player.ratingMatches === 0
-          ? 0
-          : player.ratingTotal /
-            player.ratingMatches;
-
-      return {
-        ...player,
-        kdRatio,
-        averageAdr,
-        averageRating,
-      };
-    })
-.sort((playerA, playerB) => {
-  if (sortBy === "kills") {
-    return playerB.kills - playerA.kills;
-  }
-
-  if (sortBy === "assists") {
-    return playerB.assists - playerA.assists;
-  }
-
-  if (sortBy === "deaths") {
-    return playerA.deaths - playerB.deaths;
-  }
-
-  if (sortBy === "kd") {
-    return playerB.kdRatio - playerA.kdRatio;
-  }
-
-  if (sortBy === "adr") {
-    return playerB.averageAdr - playerA.averageAdr;
-  }
-
-  if (sortBy === "matches") {
-    return playerB.matches - playerA.matches;
-  }
-
-  if (sortBy === "mvps") {
-    return playerB.mvps - playerA.mvps;
-  }
-
-  return (
-    playerB.averageRating -
-    playerA.averageRating
-  );
-});
 
 const filteredLeaderboard = leaderboard.filter(
-  (player) =>
-    player.name
-      .toLowerCase()
-      .includes(searchTerm.toLowerCase())
+  (player) => {
+    const searchable = [
+      player.name,
+      getPlayerDisplayName(player),
+      getPlayerVersionLabel(player, player.teamName),
+      player.teamName,
+    ].join(" ").toLowerCase();
+    return searchable.includes(searchTerm.toLowerCase());
+  }
 );
+const displayedLeaderboard = publicView && !searchTerm && !showAll
+  ? filteredLeaderboard.slice(0, 20)
+  : filteredLeaderboard;
 
 
 return (
@@ -218,11 +93,27 @@ return (
 
       <p>
         Compare the best performers across
-        your match history.
+        all-time history, seasons, and tournament stages.
       </p>
     </header>
 
     <div className="leaderboard-filter-card">
+      <div className="leaderboard-control-group">
+        <label htmlFor="leaderboard-scope">Stats scope</label>
+        <select id="leaderboard-scope" className="leaderboard-sort" value={scope} onChange={(event) => setScope(event.target.value)}>
+          <option value="all-time">All-Time</option>
+          {(seasonStore?.seasons || []).map((season) => <option key={season.id} value={season.id}>{season.name}{season.status === "Completed" ? "" : " (Active)"}</option>)}
+        </select>
+      </div>
+      <div className="leaderboard-control-group">
+        <label htmlFor="leaderboard-stage-scope">Tournament stage</label>
+        <select id="leaderboard-stage-scope" className="leaderboard-sort" value={stageScope} onChange={(event) => setStageScope(event.target.value)}>
+          <option value="overall">Overall</option>
+          <option value="groups">Group Stage</option>
+          <option value="playoffs">Playoffs</option>
+        </select>
+      </div>
+
       <div className="leaderboard-control-group">
         <label
           htmlFor="leaderboard-sort"
@@ -268,9 +159,13 @@ return (
             Matches Played
           </option>
 
-          <option value="mvps">
-            MVPs
-          </option>
+          <option value="mvps">MVPs</option>
+          <option value="kast">KAST</option>
+          <option value="openings">Opening Kills</option>
+          <option value="openingSuccess">Opening Success %</option>
+          <option value="trades">Trade Kills</option>
+          <option value="clutches">Clutches</option>
+          <option value="aces">Aces</option>
         </select>
       </div>
 
@@ -356,8 +251,12 @@ return (
                         </span>
 
                         <strong className="leaderboard-podium-name">
-                          {player.name}
+                          {getPlayerDisplayName(player)}
                         </strong>
+
+                        <span className="player-era-label">
+                          {getPlayerVersionLabel(player, player.teamName)}
+                        </span>
 
                         <span className="leaderboard-podium-rating">
                           {player.averageRating.toFixed(
@@ -416,7 +315,7 @@ return (
           </div>
 
           <div className="player-ranking-list">
-            {filteredLeaderboard.map(
+            {displayedLeaderboard.map(
               (player, index) => (
                 <button
                   type="button"
@@ -442,10 +341,12 @@ return (
 
                   <div className="player-ranking-main">
                     <strong>
-                      {player.name}
+                      {getPlayerDisplayName(player)}
                     </strong>
 
                     <span>
+                      {getPlayerVersionLabel(player, player.teamName)}
+                      {" • "}
                       {player.matches} matches
                       {" • "}
                       {player.mvps} MVP
@@ -472,6 +373,11 @@ return (
               )
             )}
           </div>
+          {publicView && !searchTerm && filteredLeaderboard.length > 20 && (
+            <button type="button" className="public-show-all-v27" onClick={() => setShowAll((value) => !value)}>
+              {showAll ? "Show Top 20" : `Show all ${filteredLeaderboard.length} players`}
+            </button>
+          )}
         </section>
 
         <section className="leaderboard-full-stats">
@@ -492,13 +398,20 @@ return (
                   <th>D</th>
                   <th>K/D</th>
                   <th>ADR</th>
+                  <th>KAST</th>
+                  <th>OP K-D</th>
+                  <th>OP %</th>
+                  <th>Trades</th>
+                  <th>Clutches</th>
+                  <th>4K</th>
+                  <th>Aces</th>
                   <th>Rating</th>
                   <th>MVPs</th>
                 </tr>
               </thead>
 
               <tbody>
-                {filteredLeaderboard.map(
+                {displayedLeaderboard.map(
                   (player, index) => (
                     <tr
                       key={
@@ -527,7 +440,8 @@ return (
                             );
                           }}
                         >
-                          {player.name}
+                          <span>{getPlayerDisplayName(player)}</span>
+                          <small>{getPlayerVersionLabel(player, player.teamName)}</small>
                         </button>
                       </td>
 
@@ -559,21 +473,16 @@ return (
                         )}
                       </td>
 
-                      <td>
-                        {player.averageAdr.toFixed(
-                          1
-                        )}
-                      </td>
-
-                      <td>
-                        {player.averageRating.toFixed(
-                          2
-                        )}
-                      </td>
-
-                      <td>
-                        {player.mvps}
-                      </td>
+                      <td>{player.averageAdr.toFixed(1)}</td>
+                      <td>{player.kast.toFixed(1)}%</td>
+                      <td>{player.openingKills}-{player.openingDeaths}</td>
+                      <td>{player.openingSuccess.toFixed(1)}%</td>
+                      <td>{player.tradeKills}</td>
+                      <td>{player.clutchesWon}</td>
+                      <td>{player.fourKillRounds}</td>
+                      <td>{player.aces}</td>
+                      <td>{player.averageRating.toFixed(2)}</td>
+                      <td>{player.mvps}</td>
                     </tr>
                   )
                 )}

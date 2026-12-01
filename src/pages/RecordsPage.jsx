@@ -2,125 +2,151 @@ import {
   calculatePlayerStats,
   finalizePlayerStats,
 } from "../utils/playerStats";
+import { getBiggestUpsets } from "../utils/v21MatchIntelligence.js";
+import { getPlayerDisplayName, getPlayerIdentityFields, getPlayerVersionLabel } from "../utils/playerIdentity.js";
+import { buildMatchHistoryEntries } from "../utils/seriesHistory.js";
+
+function playerRecordLabel(player) {
+  if (!player) return undefined;
+  const version = getPlayerVersionLabel(player, player.teamName);
+  return `${getPlayerDisplayName(player)}${version ? ` · ${version}` : ""}`;
+}
 
 function RecordsPage({
   matchHistory,
   tournamentHistory,
   setPage,
-
   setSelectedPlayerName,
   setPlayerProfileBackPage,
-
   setSelectedTeamName,
   setTeamProfileBackPage,
-
   setSelectedHistoryMatch,
   setSummaryBackPage,
 }) {
   const playerRecords = {};
   const teamRecords = {};
 
-let highestMatchKills = {
-  player: "",
-  kills: 0,
-  matchName: "",
-  savedMatch: null,
-};
+  const singleMatchRecords = {
+    kills: null,
+    rating: null,
+    adr: null,
+    openingKills: null,
+    clutches: null,
+    aces: null,
+  };
 
-let highestRating = {
-  player: "",
-  rating: 0,
-  matchName: "",
-  savedMatch: null,
-};
-
-  // -------------------------
-  // MATCH RECORDS
-  // -------------------------
+  const makeSingleMatchRecord = (player, value, savedMatch) => ({
+    player: player.name,
+    playerLabel: playerRecordLabel(player),
+    value,
+    matchName:
+      savedMatch.matchName ||
+      savedMatch.match?.matchName ||
+      "Unnamed Match",
+    savedMatch,
+  });
 
   matchHistory.forEach((savedMatch) => {
-    const match = savedMatch.match;
+    const match = savedMatch.match || savedMatch;
+
+    if (!match?.players || !match?.rounds) {
+      return;
+    }
+
+    let matchMvpName = savedMatch.mvpName || "";
+    let highestMatchRating = -Infinity;
 
     match.players.forEach((player) => {
-      if (!playerRecords[player.name]) {
-        playerRecords[player.name] = {
+      const playerKey = (player.name || "").trim().toLowerCase();
+
+      if (!playerKey) {
+        return;
+      }
+
+      if (!playerRecords[playerKey]) {
+        playerRecords[playerKey] = {
           name: player.name,
+          ...getPlayerIdentityFields(player),
           kills: 0,
           assists: 0,
           deaths: 0,
           mvps: 0,
+          openingKills: 0,
+          openingDeaths: 0,
+          tradeKills: 0,
+          clutches: 0,
+          aces: 0,
+          fourKillRounds: 0,
+          bombPlants: 0,
+          bombDefuses: 0,
         };
       }
 
-      const rawStats =
-        calculatePlayerStats(
-          match,
-          player
-        );
-
-      const finalStats =
-        finalizePlayerStats(
-          rawStats,
-          Number(player.adr) || 0,
-          1
-        );
-
-      playerRecords[player.name].kills +=
-        rawStats.totalKills;
-
-      playerRecords[player.name].assists +=
-        rawStats.totalAssists;
-
-      playerRecords[player.name].deaths +=
-        rawStats.totalDeaths;
-
-if (
-  rawStats.totalKills >
-  highestMatchKills.kills
-) {
-  highestMatchKills = {
-    player: player.name,
-    kills: rawStats.totalKills,
-    matchName: savedMatch.matchName,
-    savedMatch,
-  };
-}
-
+      const rawStats = calculatePlayerStats(match, player);
+      const finalStats = finalizePlayerStats(
+        rawStats,
+        Number(player.adr) || 0,
+        1
+      );
       const rating =
         finalStats.playerRating === "N/A"
           ? 0
-          : Number(
-              finalStats.playerRating
-            );
+          : Number(finalStats.playerRating);
+      const record = playerRecords[playerKey];
 
-if (rating > highestRating.rating) {
-  highestRating = {
-    player: player.name,
-    rating,
-    matchName: savedMatch.matchName,
-    savedMatch,
-  };
-}
+      record.kills += rawStats.totalKills;
+      record.assists += rawStats.totalAssists;
+      record.deaths += rawStats.totalDeaths;
+      record.openingKills += finalStats.openingKills || 0;
+      record.openingDeaths += finalStats.openingDeaths || 0;
+      record.tradeKills += finalStats.tradeKills || 0;
+      record.clutches += finalStats.clutchesWon || 0;
+      record.aces += finalStats.fiveKillRounds || 0;
+      record.fourKillRounds += finalStats.fourKillRounds || 0;
+      record.bombPlants += finalStats.bombPlants || 0;
+      record.bombDefuses += finalStats.bombDefuses || 0;
+
+      if (rating > highestMatchRating) {
+        highestMatchRating = rating;
+        matchMvpName = player.name;
+      }
+
+      const candidates = [
+        ["kills", rawStats.totalKills, true],
+        ["rating", rating, true],
+        ["adr", Number(player.adr) || 0, true],
+        ["openingKills", finalStats.openingKills || 0, false],
+        ["clutches", finalStats.clutchesWon || 0, false],
+        ["aces", finalStats.fiveKillRounds || 0, false],
+      ];
+
+      candidates.forEach(([key, value, allowZero]) => {
+        if (!allowZero && value <= 0) {
+          return;
+        }
+
+        if (!singleMatchRecords[key] || value > singleMatchRecords[key].value) {
+          singleMatchRecords[key] = makeSingleMatchRecord(
+            player,
+            value,
+            savedMatch
+          );
+        }
+      });
     });
 
-    if (savedMatch.mvpName) {
-      if (
-        playerRecords[
-          savedMatch.mvpName
-        ]
-      ) {
-        playerRecords[
-          savedMatch.mvpName
-        ].mvps += 1;
-      }
+    const mvpKey = matchMvpName.trim().toLowerCase();
+    if (mvpKey && playerRecords[mvpKey]) {
+      playerRecords[mvpKey].mvps += 1;
     }
 
-    [
-      savedMatch.team1Name,
-      savedMatch.team2Name,
-    ].forEach((teamName) => {
-      if (!teamRecords[teamName]) {
-        teamRecords[teamName] = {
+    const teamNames = (match.teams || []).map((team) => team.name);
+    teamNames.forEach((teamName) => {
+      const teamKey = (teamName || "").trim().toLowerCase();
+      if (!teamKey) return;
+
+      if (!teamRecords[teamKey]) {
+        teamRecords[teamKey] = {
           name: teamName,
           wins: 0,
           losses: 0,
@@ -129,425 +155,244 @@ if (rating > highestRating.rating) {
       }
     });
 
-    if (
-      savedMatch.winnerName !== "Tie"
-    ) {
-      const loser =
-        savedMatch.winnerName ===
-        savedMatch.team1Name
-          ? savedMatch.team2Name
-          : savedMatch.team1Name;
+    const team1Name = savedMatch.team1Name || match.teams?.[0]?.name || "";
+    const team2Name = savedMatch.team2Name || match.teams?.[1]?.name || "";
+    const winnerName = savedMatch.winnerName || "";
 
-      teamRecords[
-        savedMatch.winnerName
-      ].wins += 1;
+    if (winnerName && winnerName !== "Tie") {
+      const winnerKey = winnerName.trim().toLowerCase();
+      const loserName = winnerName === team1Name ? team2Name : team1Name;
+      const loserKey = loserName.trim().toLowerCase();
 
-      teamRecords[loser].losses += 1;
+      if (teamRecords[winnerKey]) teamRecords[winnerKey].wins += 1;
+      if (teamRecords[loserKey]) teamRecords[loserKey].losses += 1;
     }
   });
 
-  // -------------------------
-  // TOURNAMENT RECORDS
-  // -------------------------
+  tournamentHistory.forEach((tournament) => {
+    const champion = tournament.champion?.name;
+    if (!champion) return;
 
-  tournamentHistory.forEach(
-    (tournament) => {
-      const champion =
-        tournament.champion?.name;
-
-      if (champion) {
-        if (!teamRecords[champion]) {
-          teamRecords[champion] = {
-            name: champion,
-            wins: 0,
-            losses: 0,
-            tournaments: 0,
-          };
-        }
-
-        teamRecords[
-          champion
-        ].tournaments += 1;
-      }
+    const championKey = champion.trim().toLowerCase();
+    if (!teamRecords[championKey]) {
+      teamRecords[championKey] = {
+        name: champion,
+        wins: 0,
+        losses: 0,
+        tournaments: 0,
+      };
     }
-  );
 
-  const players =
-    Object.values(playerRecords);
+    teamRecords[championKey].tournaments += 1;
+  });
 
-  const teams =
-    Object.values(teamRecords);
+  const players = Object.values(playerRecords);
+  const teams = Object.values(teamRecords);
 
-  const mostKills =
-    [...players].sort(
-      (a, b) => b.kills - a.kills
-    )[0];
+  const leader = (key, requirePositive = false) => {
+    const sorted = [...players].sort(
+      (a, b) => (Number(b[key]) || 0) - (Number(a[key]) || 0)
+    );
+    const top = sorted[0] || null;
 
-  const mostAssists =
-    [...players].sort(
-      (a, b) =>
-        b.assists - a.assists
-    )[0];
+    if (requirePositive && (!top || (Number(top[key]) || 0) <= 0)) {
+      return null;
+    }
 
-  const mostMvps =
-    [...players].sort(
-      (a, b) => b.mvps - a.mvps
-    )[0];
+    return top;
+  };
+  const teamLeader = (key) =>
+    [...teams].sort((a, b) => (Number(b[key]) || 0) - (Number(a[key]) || 0))[0] || null;
 
-  const mostWins =
-    [...teams].sort(
-      (a, b) => b.wins - a.wins
-    )[0];
+  const mostKills = leader("kills");
+  const mostAssists = leader("assists");
+  const mostMvps = leader("mvps");
+  const mostOpenings = leader("openingKills", true);
+  const mostTrades = leader("tradeKills", true);
+  const mostClutches = leader("clutches", true);
+  const mostAces = leader("aces", true);
+  const mostFourKs = leader("fourKillRounds", true);
+  const mostWins = teamLeader("wins");
+  const mostTournamentWins = teamLeader("tournaments");
+  const biggestUpsets = getBiggestUpsets(matchHistory).slice(0, 10);
 
-  const mostTournamentWins =
-    [...teams].sort(
-      (a, b) =>
-        b.tournaments -
-        a.tournaments
-    )[0];
-
-return (
-  <section className="records-page">
-    <div className="records-top-bar">
-      <button
-        type="button"
-        className="records-back-button"
-        onClick={() =>
-          setPage("home")
+  const seriesStreaks = {};
+  buildMatchHistoryEntries(matchHistory)
+    .filter((entry) => entry.kind === "series" && entry.winnerName)
+    .sort((a, b) => (Date.parse(a.completedAt || "") || 0) - (Date.parse(b.completedAt || "") || 0))
+    .forEach((entry) => {
+      const teamsInSeries = [entry.team1Name, entry.team2Name].filter(Boolean);
+      teamsInSeries.forEach((teamName) => {
+        const key = teamName.trim().toLowerCase();
+        if (!seriesStreaks[key]) seriesStreaks[key] = { name: teamName, current: 0, best: 0 };
+        if (entry.winnerName === teamName) {
+          seriesStreaks[key].current += 1;
+          seriesStreaks[key].best = Math.max(seriesStreaks[key].best, seriesStreaks[key].current);
+        } else {
+          seriesStreaks[key].current = 0;
         }
-      >
-        ← Home
-      </button>
-    </div>
+      });
+    });
+  const longestSeriesWinStreak = Object.values(seriesStreaks).sort((a, b) => b.best - a.best)[0] || null;
 
-    <header className="records-hero">
-      <span className="records-label">
-        CS LEGACY
-      </span>
+  const streaks = {};
+  [...matchHistory].reverse().forEach((savedMatch) => {
+    const match = savedMatch.match || savedMatch;
+    const teamsInMatch = [savedMatch.team1Name || match?.teams?.[0]?.name, savedMatch.team2Name || match?.teams?.[1]?.name].filter(Boolean);
+    const winner = savedMatch.winnerName || "";
+    teamsInMatch.forEach((teamName) => {
+      const key = teamName.trim().toLowerCase();
+      if (!streaks[key]) streaks[key] = { name: teamName, current: 0, best: 0 };
+      if (winner === teamName) { streaks[key].current += 1; streaks[key].best = Math.max(streaks[key].best, streaks[key].current); }
+      else if (winner && winner !== "Tie") streaks[key].current = 0;
+    });
+  });
+  const longestWinStreak = Object.values(streaks).sort((a, b) => b.best - a.best)[0] || null;
 
-      <h1>🏆 Records</h1>
+  function openPlayer(player) {
+    if (!player) return;
+    setSelectedPlayerName(player.name);
+    setPlayerProfileBackPage("records");
+    setPage("player-profile");
+  }
 
-      <p>
-        All-time achievements, career leaders,
-        and historic performances.
-      </p>
-    </header>
+  function openMatch(record) {
+    if (!record?.savedMatch) return;
+    setSelectedHistoryMatch(record.savedMatch);
+    setSummaryBackPage("records");
+    setPage("history-summary");
+  }
 
-    {players.length === 0 &&
-    teams.length === 0 ? (
-      <div className="records-empty">
-        <strong>
-          No records yet
-        </strong>
+  function openTeam(team) {
+    if (!team) return;
+    setSelectedTeamName(team.name);
+    setTeamProfileBackPage("records");
+    setPage("team-profile");
+  }
 
-        <p>
-          Complete matches and tournaments to
-          build the CS Legacy record book.
-        </p>
+  return (
+    <section className="records-page">
+      <div className="records-top-bar">
+        <button type="button" className="records-back-button" onClick={() => setPage("home")}>
+          ← Home
+        </button>
       </div>
-    ) : (
-      <>
-        <section className="records-section">
-          <div className="records-section-heading">
-            <span>CAREER LEADERS</span>
-            <h2>Player Records</h2>
-          </div>
 
-          <div className="records-featured-grid">
-            <RecordCard
-              icon="🎯"
-              title="Most Career Kills"
-              value={
-                mostKills
-                  ? `${mostKills.kills.toLocaleString()} kills`
-                  : "N/A"
-              }
-              holder={mostKills?.name}
-              featured
-              onClick={() => {
-                if (!mostKills) {
-                  return;
-                }
+      <header className="records-hero">
+        <span className="records-label">CS LEGACY</span>
+        <h1>🏆 Records</h1>
+        <p>All-time achievements, career leaders, and historic performances.</p>
+      </header>
 
-                setSelectedPlayerName(
-                  mostKills.name
-                );
+      {players.length === 0 && teams.length === 0 ? (
+        <div className="records-empty">
+          <strong>No records yet</strong>
+          <p>Complete matches and tournaments to build the CS Legacy record book.</p>
+        </div>
+      ) : (
+        <>
+          <section className="records-section">
+            <div className="records-section-heading">
+              <span>CAREER LEADERS</span>
+              <h2>Player Records</h2>
+            </div>
 
-                setPlayerProfileBackPage(
-                  "records"
-                );
+            <div className="records-featured-grid records-expanded-grid">
+              <RecordCard icon="🎯" title="Most Career Kills" value={mostKills ? `${mostKills.kills.toLocaleString()} kills` : "N/A"} holder={playerRecordLabel(mostKills)} featured onClick={() => openPlayer(mostKills)} />
+              <RecordCard icon="🤝" title="Most Career Assists" value={mostAssists ? `${mostAssists.assists.toLocaleString()} assists` : "N/A"} holder={playerRecordLabel(mostAssists)} onClick={() => openPlayer(mostAssists)} />
+              <RecordCard icon="⭐" title="Most Match MVPs" value={mostMvps ? `${mostMvps.mvps} MVPs` : "N/A"} holder={playerRecordLabel(mostMvps)} onClick={() => openPlayer(mostMvps)} />
+              <RecordCard icon="⚡" title="Most Opening Kills" value={mostOpenings ? `${mostOpenings.openingKills} openings` : "N/A"} holder={playerRecordLabel(mostOpenings)} onClick={() => openPlayer(mostOpenings)} />
+              <RecordCard icon="🔁" title="Most Trade Kills" value={mostTrades ? `${mostTrades.tradeKills} trades` : "N/A"} holder={playerRecordLabel(mostTrades)} onClick={() => openPlayer(mostTrades)} />
+              <RecordCard icon="🧊" title="Most Clutches" value={mostClutches ? `${mostClutches.clutches} clutches` : "N/A"} holder={playerRecordLabel(mostClutches)} onClick={() => openPlayer(mostClutches)} />
+              <RecordCard icon="4" title="Most Career 4K Rounds" value={mostFourKs ? `${mostFourKs.fourKillRounds} 4Ks` : "N/A"} holder={playerRecordLabel(mostFourKs)} onClick={() => openPlayer(mostFourKs)} />
+              <RecordCard icon="5" title="Most Career Aces" value={mostAces ? `${mostAces.aces} aces` : "N/A"} holder={playerRecordLabel(mostAces)} onClick={() => openPlayer(mostAces)} />
+            </div>
+          </section>
 
-                setPage(
-                  "player-profile"
-                );
-              }}
-            />
+          <section className="records-section">
+            <div className="records-section-heading">
+              <span>PEAK PERFORMANCE</span>
+              <h2>Single Match Records</h2>
+            </div>
 
-            <RecordCard
-              icon="🤝"
-              title="Most Career Assists"
-              value={
-                mostAssists
-                  ? `${mostAssists.assists.toLocaleString()} assists`
-                  : "N/A"
-              }
-              holder={
-                mostAssists?.name
-              }
-              onClick={() => {
-                if (!mostAssists) {
-                  return;
-                }
+            <div className="records-grid records-expanded-grid">
+              <RecordCard icon="🔥" title="Most Kills in a Match" value={singleMatchRecords.kills ? `${singleMatchRecords.kills.value} kills` : "N/A"} holder={singleMatchRecords.kills?.playerLabel} detail={singleMatchRecords.kills?.matchName} onClick={() => openMatch(singleMatchRecords.kills)} />
+              <RecordCard icon="📈" title="Highest Match Rating" value={singleMatchRecords.rating ? Number(singleMatchRecords.rating.value).toFixed(2) : "N/A"} holder={singleMatchRecords.rating?.playerLabel} detail={singleMatchRecords.rating?.matchName} onClick={() => openMatch(singleMatchRecords.rating)} />
+              <RecordCard icon="💥" title="Highest Match ADR" value={singleMatchRecords.adr ? Number(singleMatchRecords.adr.value).toFixed(1) : "N/A"} holder={singleMatchRecords.adr?.playerLabel} detail={singleMatchRecords.adr?.matchName} onClick={() => openMatch(singleMatchRecords.adr)} />
+              <RecordCard icon="⚡" title="Most Opening Kills in a Match" value={singleMatchRecords.openingKills ? `${singleMatchRecords.openingKills.value} openings` : "N/A"} holder={singleMatchRecords.openingKills?.playerLabel} detail={singleMatchRecords.openingKills?.matchName} onClick={() => openMatch(singleMatchRecords.openingKills)} />
+              <RecordCard icon="🧊" title="Most Clutches in a Match" value={singleMatchRecords.clutches ? `${singleMatchRecords.clutches.value} clutches` : "N/A"} holder={singleMatchRecords.clutches?.playerLabel} detail={singleMatchRecords.clutches?.matchName} onClick={() => openMatch(singleMatchRecords.clutches)} />
+              <RecordCard icon="5" title="Most Aces in a Match" value={singleMatchRecords.aces ? `${singleMatchRecords.aces.value} aces` : "N/A"} holder={singleMatchRecords.aces?.playerLabel} detail={singleMatchRecords.aces?.matchName} onClick={() => openMatch(singleMatchRecords.aces)} />
+            </div>
+          </section>
 
-                setSelectedPlayerName(
-                  mostAssists.name
-                );
+          {biggestUpsets.length > 0 && (
+            <section className="records-section">
+              <div className="records-section-heading">
+                <span>V21 MATCH INTELLIGENCE</span>
+                <h2>Biggest Upsets</h2>
+              </div>
 
-                setPlayerProfileBackPage(
-                  "records"
-                );
+              <div className="records-upsets-v21">
+                {biggestUpsets.map((upset, index) => (
+                  <div className="record-upset-row-v21" key={`${upset.seriesKey || upset.date}-${upset.winner}-${index}`}>
+                    <span className="record-upset-rank-v21">#{index + 1}</span>
+                    <div>
+                      <strong>{upset.winner} over {upset.opponent}</strong>
+                      <span>{upset.stage || "Match"}{upset.description ? ` · ${upset.description}` : ""}</span>
+                    </div>
+                    <div className="record-upset-score-v21">
+                      <strong>{upset.score}/10</strong>
+                      <span>{upset.winChance.toFixed(1)}% pre-match chance</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
-                setPage(
-                  "player-profile"
-                );
-              }}
-            />
+          <section className="records-section">
+            <div className="records-section-heading">
+              <span>TEAM LEGACY</span>
+              <h2>Team Records</h2>
+            </div>
 
-            <RecordCard
-              icon="⭐"
-              title="Most Match MVPs"
-              value={
-                mostMvps
-                  ? `${mostMvps.mvps} MVPs`
-                  : "N/A"
-              }
-              holder={mostMvps?.name}
-              onClick={() => {
-                if (!mostMvps) {
-                  return;
-                }
-
-                setSelectedPlayerName(
-                  mostMvps.name
-                );
-
-                setPlayerProfileBackPage(
-                  "records"
-                );
-
-                setPage(
-                  "player-profile"
-                );
-              }}
-            />
-          </div>
-        </section>
-
-        <section className="records-section">
-          <div className="records-section-heading">
-            <span>PEAK PERFORMANCE</span>
-            <h2>Single Match Records</h2>
-          </div>
-
-          <div className="records-grid">
-            <RecordCard
-              icon="🔥"
-              title="Most Kills in a Match"
-              value={
-                highestMatchKills.player
-                  ? `${highestMatchKills.kills} kills`
-                  : "N/A"
-              }
-              holder={
-                highestMatchKills.player
-              }
-              detail={
-                highestMatchKills.matchName
-              }
-              onClick={() => {
-                if (
-                  !highestMatchKills.savedMatch
-                ) {
-                  return;
-                }
-
-                setSelectedHistoryMatch(
-                  highestMatchKills.savedMatch
-                );
-
-                setSummaryBackPage(
-                  "records"
-                );
-
-                setPage(
-                  "history-summary"
-                );
-              }}
-            />
-
-            <RecordCard
-              icon="📈"
-              title="Highest Match Rating"
-              value={
-                highestRating.player
-                  ? highestRating.rating.toFixed(
-                      2
-                    )
-                  : "N/A"
-              }
-              holder={
-                highestRating.player
-              }
-              detail={
-                highestRating.matchName
-              }
-              onClick={() => {
-                if (
-                  !highestRating.savedMatch
-                ) {
-                  return;
-                }
-
-                setSelectedHistoryMatch(
-                  highestRating.savedMatch
-                );
-
-                setSummaryBackPage(
-                  "records"
-                );
-
-                setPage(
-                  "history-summary"
-                );
-              }}
-            />
-          </div>
-        </section>
-
-        <section className="records-section">
-          <div className="records-section-heading">
-            <span>TEAM LEGACY</span>
-            <h2>Team Records</h2>
-          </div>
-
-          <div className="records-grid">
-            <RecordCard
-              icon="⚔️"
-              title="Most Match Wins"
-              value={
-                mostWins
-                  ? `${mostWins.wins} wins`
-                  : "N/A"
-              }
-              holder={mostWins?.name}
-              onClick={() => {
-                if (!mostWins) {
-                  return;
-                }
-
-                setSelectedTeamName(
-                  mostWins.name
-                );
-
-                setTeamProfileBackPage(
-                  "records"
-                );
-
-                setPage(
-                  "team-profile"
-                );
-              }}
-            />
-
-            <RecordCard
-              icon="🏆"
-              title="Most Tournament Titles"
-              value={
-                mostTournamentWins
-                  ? `${mostTournamentWins.tournaments} titles`
-                  : "N/A"
-              }
-              holder={
-                mostTournamentWins?.name
-              }
-              onClick={() => {
-                if (
-                  !mostTournamentWins
-                ) {
-                  return;
-                }
-
-                setSelectedTeamName(
-                  mostTournamentWins.name
-                );
-
-                setTeamProfileBackPage(
-                  "records"
-                );
-
-                setPage(
-                  "team-profile"
-                );
-              }}
-            />
-          </div>
-        </section>
-      </>
-    )}
-  </section>
-);
+            <div className="records-grid">
+              <RecordCard icon="⚔️" title="Most Match Wins" value={mostWins ? `${mostWins.wins} wins` : "N/A"} holder={mostWins?.name} onClick={() => openTeam(mostWins)} />
+              <RecordCard icon="🏆" title="Most Tournament Titles" value={mostTournamentWins ? `${mostTournamentWins.tournaments} titles` : "N/A"} holder={mostTournamentWins?.name} onClick={() => openTeam(mostTournamentWins)} />
+              <RecordCard icon="🔥" title="Longest Win Streak" value={longestWinStreak ? `${longestWinStreak.best} matches` : "N/A"} holder={longestWinStreak?.name} onClick={() => openTeam(longestWinStreak)} />
+              <RecordCard icon="🏆" title="Longest Series Win Streak" value={longestSeriesWinStreak ? `${longestSeriesWinStreak.best} series` : "N/A"} holder={longestSeriesWinStreak?.name} detail="Consecutive completed tournament series wins" onClick={() => openTeam(longestSeriesWinStreak)} />
+            </div>
+          </section>
+        </>
+      )}
+    </section>
+  );
 }
 
 function RecordCard({
   icon,
   title,
   value,
-  holder,
-  detail,
+  holder = "",
+  detail = "",
   onClick,
   featured = false,
 }) {
   return (
     <button
       type="button"
-      className={
-        featured
-          ? "record-card featured"
-          : "record-card"
-      }
+      className={featured ? "record-card featured" : "record-card"}
       onClick={onClick}
+      disabled={!holder && !detail}
     >
       <div className="record-card-top">
-        {icon && (
-          <span className="record-icon">
-            {icon}
-          </span>
-        )}
-
-        <span className="record-arrow">
-          ›
-        </span>
+        {icon && <span className="record-icon">{icon}</span>}
+        <span className="record-arrow">›</span>
       </div>
-
-      <span className="record-title">
-        {title}
-      </span>
-
-      <strong className="record-value">
-        {value}
-      </strong>
-
-      {holder && (
-        <span className="record-holder">
-          {holder}
-        </span>
-      )}
-
-      {detail && (
-        <span className="record-detail">
-          {detail}
-        </span>
-      )}
+      <span className="record-title">{title}</span>
+      <strong className="record-value">{value}</strong>
+      {holder && <span className="record-holder">{holder}</span>}
+      {detail && <span className="record-detail">{detail}</span>}
     </button>
   );
 }

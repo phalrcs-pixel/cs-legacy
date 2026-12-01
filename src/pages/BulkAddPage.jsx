@@ -1,4 +1,80 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import {
+  getPlayerCanonicalName,
+  getPlayerDisplayName,
+  makeUniqueInternalPlayerName,
+} from "../utils/playerIdentity.js";
+
+function norm(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function parseTeamHeader(value) {
+  const raw = String(value || "").trim();
+  const bracketMatch = raw.match(/\[([^\]]+)\]\s*$/);
+  const teamName = bracketMatch ? raw.slice(0, bracketMatch.index).trim() : raw;
+  const yearMatch = teamName.match(/\b((?:19|20)\d{2})\b/);
+  return {
+    teamName,
+    era: String(bracketMatch?.[1] || yearMatch?.[1] || "").trim(),
+  };
+}
+
+function buildPreview(input, teamDatabase, playerDatabase) {
+  const usedNames = new Set((playerDatabase || []).map((player) => norm(player.name)));
+  const rows = [];
+
+  String(input || "").split("\n").forEach((rawLine, index) => {
+    const line = rawLine.trim();
+    if (!line) return;
+    const colonIndex = line.indexOf(":");
+    if (colonIndex === -1) {
+      rows.push({ lineNumber: index + 1, valid: false, warning: "Missing : between the team and roster." });
+      return;
+    }
+
+    const { teamName, era } = parseTeamHeader(line.slice(0, colonIndex));
+    const playerNames = line.slice(colonIndex + 1).split(",").map((name) => name.trim()).filter(Boolean);
+    if (!teamName) {
+      rows.push({ lineNumber: index + 1, valid: false, warning: "Team name is missing." });
+      return;
+    }
+
+    const existingTeam = (teamDatabase || []).find((team) => norm(team.name) === norm(teamName));
+    const existingRoster = existingTeam
+      ? (playerDatabase || []).filter((player) => player.teamId === existingTeam.id)
+      : [];
+    const players = playerNames.map((displayName) => {
+      const onTeam = existingRoster.find((player) =>
+        norm(getPlayerDisplayName(player)) === norm(displayName) || norm(player.name) === norm(displayName)
+      );
+      if (onTeam) return { displayName, internalName: onTeam.name, kind: "existing" };
+
+      const otherVersions = (playerDatabase || []).filter((player) =>
+        norm(getPlayerCanonicalName(player)) === norm(displayName)
+      );
+      const internalName = makeUniqueInternalPlayerName(displayName, era || "era", teamName, usedNames);
+      usedNames.add(norm(internalName));
+      return { displayName, internalName, kind: otherVersions.length ? "version" : "new" };
+    });
+
+    const warnings = [];
+    if (playerNames.length !== 5) warnings.push(`${playerNames.length} players instead of 5`);
+    if (!era) warnings.push("no era/year found");
+    if (new Set(playerNames.map(norm)).size !== playerNames.length) warnings.push("duplicate player on this line");
+    rows.push({
+      lineNumber: index + 1,
+      valid: playerNames.length > 0,
+      teamName,
+      era,
+      existingTeam,
+      players,
+      warnings,
+    });
+  });
+
+  return rows;
+}
 
 function BulkAddPage({
   teamDatabase,
@@ -7,237 +83,181 @@ function BulkAddPage({
   setPlayerDatabase,
   setPage,
 }) {
-  const [bulkInput, setBulkInput] =
-    useState("");
-
-  const [message, setMessage] =
-    useState("");
+  const [bulkInput, setBulkInput] = useState("");
+  const [message, setMessage] = useState("");
+  const [conflictMode, setConflictMode] = useState("versions");
+  const preview = useMemo(
+    () => buildPreview(bulkInput, teamDatabase, playerDatabase),
+    [bulkInput, teamDatabase, playerDatabase]
+  );
+  const validRows = preview.filter((row) => row.valid);
+  const warningCount = preview.filter((row) => !row.valid || row.warnings?.length).length;
+  const newVersionCount = validRows.flatMap((row) => row.players).filter((player) => player.kind === "version").length;
+  const newPlayerCount = validRows.flatMap((row) => row.players).filter((player) => player.kind !== "existing").length;
 
   function handleBulkAdd() {
-    const lines = bulkInput
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "");
-
-    const updatedTeams =
-      structuredClone(teamDatabase);
-
-    const updatedPlayers =
-      structuredClone(playerDatabase);
-
+    const updatedTeams = structuredClone(teamDatabase);
+    const updatedPlayers = structuredClone(playerDatabase);
     let teamsAdded = 0;
     let playersAdded = 0;
+    let teamsSkipped = 0;
+    const rosterNews = [];
 
-    lines.forEach((line) => {
-      const colonIndex =
-        line.indexOf(":");
-
-      if (colonIndex === -1) {
+    validRows.forEach((row) => {
+      let team = updatedTeams.find((savedTeam) => norm(savedTeam.name) === norm(row.teamName));
+      if (team && conflictMode === "skip") {
+        teamsSkipped += 1;
         return;
       }
-
-      const teamName = line
-        .slice(0, colonIndex)
-        .trim();
-
-      const playerNames = line
-        .slice(colonIndex + 1)
-        .split(",")
-        .map((name) => name.trim())
-        .filter((name) => name !== "");
-
-      if (!teamName) {
-        return;
-      }
-
-      let team = updatedTeams.find(
-        (savedTeam) =>
-          savedTeam.name.toLowerCase() ===
-          teamName.toLowerCase()
-      );
-
       if (!team) {
-        team = {
-          id: crypto.randomUUID(),
-          name: teamName,
-        };
-
+        team = { id: crypto.randomUUID(), name: row.teamName };
         updatedTeams.push(team);
         teamsAdded += 1;
       }
+      team.era = row.era;
 
-      playerNames.forEach(
-        (playerName) => {
-          let player =
-            updatedPlayers.find(
-              (savedPlayer) =>
-                savedPlayer.name.toLowerCase() ===
-                playerName.toLowerCase()
-            );
-
-          if (!player) {
-            player = {
-              id: crypto.randomUUID(),
-              name: playerName,
-              teamId: team.id,
-            };
-
-            updatedPlayers.push(player);
-            playersAdded += 1;
-          } else {
-            player.teamId = team.id;
-          }
+      const priorRoster = updatedPlayers.filter((player) => player.teamId === team.id);
+      const retainedIds = new Set();
+      row.players.forEach((planned) => {
+        let player = priorRoster.find((candidate) =>
+          norm(getPlayerDisplayName(candidate)) === norm(planned.displayName) ||
+          norm(candidate.name) === norm(planned.internalName)
+        );
+        if (!player) {
+          player = { id: crypto.randomUUID(), name: planned.internalName, teamId: team.id };
+          updatedPlayers.push(player);
+          playersAdded += 1;
         }
-      );
+        player.teamId = team.id;
+        player.statsTeamId = team.id;
+        player.displayName = planned.displayName;
+        player.canonicalName = planned.displayName;
+        player.versionLabel = row.era ? `${row.era} · ${row.teamName.replace(/\s+\d{4}$/, "")}` : row.teamName;
+        player.era = row.era;
+        player.active = true;
+        retainedIds.add(player.id);
+      });
+
+      if (conflictMode === "replace") {
+        priorRoster.forEach((player) => {
+          if (retainedIds.has(player.id)) return;
+          player.statsTeamId = player.statsTeamId || player.teamId;
+          player.teamId = "";
+          player.active = false;
+          player.archivedTeamName = team.name;
+        });
+      }
+      rosterNews.push({
+        id: `roster-${team.id}-${Date.now()}`,
+        type: "roster-change",
+        date: new Date().toISOString(),
+        headline: `${team.name} confirms its lineup`,
+        description: row.players.map((player) => player.displayName).join(", "),
+        target: "team",
+        teamName: team.name,
+      });
     });
 
     setTeamDatabase(updatedTeams);
     setPlayerDatabase(updatedPlayers);
-
-    setMessage(
-      `Added ${teamsAdded} teams and ${playersAdded} players.`
-    );
-
+    try {
+      const previousNews = JSON.parse(localStorage.getItem("csLegacyRosterNews") || "[]");
+      localStorage.setItem("csLegacyRosterNews", JSON.stringify([...rosterNews, ...previousNews].slice(0, 100)));
+    } catch { /* News history is optional; roster changes still succeed. */ }
+    setMessage(`Added ${teamsAdded} teams and ${playersAdded} separate player profiles${teamsSkipped ? `; skipped ${teamsSkipped} existing teams` : ""}.`);
     setBulkInput("");
   }
 
-return (
-  <section className="bulk-add-page">
-    <div className="bulk-add-top-bar">
-      <button
-        type="button"
-        className="bulk-add-back"
-        onClick={() =>
-          setPage("home")
-        }
-      >
-        ← Home
+  return (
+    <section className="bulk-add-page">
+      <div className="bulk-add-top-bar">
+        <button type="button" className="bulk-add-back" onClick={() => setPage("home")}>← Home</button>
+      </div>
+
+      <header className="bulk-add-hero">
+        <span className="bulk-add-page-label">CS LEGACY</span>
+        <h1>Bulk Add</h1>
+        <p>Add complete era rosters without moving or combining existing player profiles.</p>
+      </header>
+
+      <section className="bulk-add-section">
+        <div className="bulk-add-section-heading"><span>FORMAT</span><h2>Era-aware roster format</h2></div>
+        <div className="bulk-add-format-card">
+          <span>Put the era in the team name or in brackets:</span>
+          <code>BC.Game 2026 [2026]: s1mple, asap, Magisk, Senzu, mzinho</code>
+          <small>The public site shows clean names. The generated bot/log name stays unique, such as s1mple_2026.</small>
+        </div>
+      </section>
+
+      <section className="bulk-add-section">
+        <div className="bulk-add-section-heading"><span>IMPORT</span><h2>Teams & Players</h2></div>
+        <div className="bulk-add-editor-card">
+          <div className="bulk-add-editor-top">
+            <span>Paste one five-player roster per line</span>
+            {bulkInput.trim() && <button type="button" className="bulk-add-clear-input" onClick={() => setBulkInput("")}>Clear</button>}
+          </div>
+          <textarea
+            className="bulk-add-textarea"
+            value={bulkInput}
+            onChange={(event) => { setBulkInput(event.target.value); setMessage(""); }}
+            placeholder={`FaZe 2022 [2022]: karrigan, Twistzz, broky, ropz, rain\nBC.Game 2026 [2026]: s1mple, asap, Magisk, Senzu, mzinho`}
+          />
+          <label className="bulk-add-conflict-mode">
+            <span>When a team already exists</span>
+            <select value={conflictMode} onChange={(event) => setConflictMode(event.target.value)}>
+              <option value="versions">Keep roster and add missing versions</option>
+              <option value="replace">Replace its active roster</option>
+              <option value="skip">Skip the existing team</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      {preview.length > 0 && (
+        <section className="bulk-add-section bulk-add-preview-section">
+          <div className="bulk-add-section-heading"><span>PREVIEW</span><h2>Review before adding</h2></div>
+          <div className="bulk-add-preview-summary">
+            <div><strong>{validRows.length}</strong><span>Teams</span></div>
+            <div><strong>{newPlayerCount}</strong><span>New profiles</span></div>
+            <div><strong>{newVersionCount}</strong><span>New eras</span></div>
+            <div className={warningCount ? "warning" : ""}><strong>{warningCount}</strong><span>Warnings</span></div>
+          </div>
+          <div className="bulk-add-preview-list">
+            {preview.map((row) => (
+              <article key={row.lineNumber} className={!row.valid || row.warnings?.length ? "has-warning" : ""}>
+                {!row.valid ? (
+                  <><strong>Line {row.lineNumber}</strong><span>{row.warning}</span></>
+                ) : (
+                  <>
+                    <div><strong>{row.teamName}</strong><span>{row.existingTeam ? "Existing team" : "New team"} · {row.era || "Era missing"}</span></div>
+                    <ul>
+                      {row.players.map((player) => (
+                        <li key={`${row.lineNumber}-${player.internalName}`}>
+                          <span>{player.displayName}</span><code>{player.internalName}</code><small>{player.kind === "version" ? "NEW ERA" : player.kind.toUpperCase()}</small>
+                        </li>
+                      ))}
+                    </ul>
+                    {row.warnings?.length > 0 && <p>⚠ {row.warnings.join(" · ")}</p>}
+                  </>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <button type="button" className="bulk-add-submit" onClick={handleBulkAdd} disabled={!validRows.length}>
+        <span>Add Separate Era Profiles</span><span>›</span>
       </button>
-    </div>
 
-    <header className="bulk-add-hero">
-      <span className="bulk-add-page-label">
-        CS LEGACY
-      </span>
+      {message && <div className="bulk-add-success"><span>✓</span><div><strong>Import complete</strong><p>{message}</p></div></div>}
 
-      <h1>Bulk Add</h1>
-
-      <p>
-        Quickly add teams and rosters to your
-        saved database.
-      </p>
-    </header>
-
-    <section className="bulk-add-section">
-      <div className="bulk-add-section-heading">
-        <span>FORMAT</span>
-        <h2>How It Works</h2>
-      </div>
-
-      <div className="bulk-add-format-card">
-        <span>
-          Enter one team per line:
-        </span>
-
-        <code>
-          Team Name: player1, player2, player3
-        </code>
-      </div>
+      <section className="bulk-add-database-summary">
+        <div><strong>{teamDatabase.length}</strong><span>Saved Teams</span></div>
+        <div><strong>{playerDatabase.filter((player) => player.active !== false).length}</strong><span>Active Players</span></div>
+      </section>
     </section>
-
-    <section className="bulk-add-section">
-      <div className="bulk-add-section-heading">
-        <span>IMPORT</span>
-        <h2>Teams & Players</h2>
-      </div>
-
-      <div className="bulk-add-editor-card">
-        <div className="bulk-add-editor-top">
-          <span>
-            Paste your team list
-          </span>
-
-          {bulkInput.trim() && (
-            <button
-              type="button"
-              className="bulk-add-clear-input"
-              onClick={() =>
-                setBulkInput("")
-              }
-            >
-              Clear
-            </button>
-          )}
-        </div>
-
-        <textarea
-          className="bulk-add-textarea"
-          value={bulkInput}
-          onChange={(event) =>
-            setBulkInput(
-              event.target.value
-            )
-          }
-          placeholder={`Team Liquid: nitr0, EliGE, Twistzz, NAF, Stewie2K
-Astralis: device, dupreeh, Xyp9x, gla1ve, Magisk`}
-        />
-
-        <div className="bulk-add-example">
-          <span>EXAMPLE</span>
-
-          <p>
-            NAVI: s1mple, electronic,
-            Perfecto, Boombl4, b1t
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <button
-      type="button"
-      className="bulk-add-submit"
-      onClick={handleBulkAdd}
-      disabled={!bulkInput.trim()}
-    >
-      <span>
-        Add Teams & Players
-      </span>
-
-      <span>›</span>
-    </button>
-
-    {message && (
-      <div className="bulk-add-success">
-        <span>✓</span>
-
-        <div>
-          <strong>
-            Import complete
-          </strong>
-
-          <p>{message}</p>
-        </div>
-      </div>
-    )}
-
-    <section className="bulk-add-database-summary">
-      <div>
-        <strong>
-          {teamDatabase.length}
-        </strong>
-        <span>Saved Teams</span>
-      </div>
-
-      <div>
-        <strong>
-          {playerDatabase.length}
-        </strong>
-        <span>Saved Players</span>
-      </div>
-    </section>
-  </section>
-);
+  );
 }
 
 export default BulkAddPage;
-

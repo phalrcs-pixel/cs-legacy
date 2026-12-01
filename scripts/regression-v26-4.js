@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { createFutureTournament, setPredeterminedField, canLockTournamentField, reserveQualificationSlots } from "../src/utils/qualificationEngine.js";
+const teams = Array.from({length: 32}, (_,i)=>({id:`t${i+1}`,name:`Team ${i+1}`}));
+let open=createFutureTournament({name:"CS Legacy Open",tier:"B",fieldSize:32,fieldMode:"predetermined",plannedFormat:"groups-playoffs"});
+open=setPredeterminedField(open,teams);
+assert.equal(open.fieldMode,"predetermined");
+assert.equal(open.slots.filter(s=>s.team).length,32);
+assert.equal(open.slots.every(s=>s.method==="Direct invite"),true);
+assert.equal(canLockTournamentField(open),true);
+let masters=createFutureTournament({name:"Masters",tier:"A",fieldSize:16});
+masters=reserveQualificationSlots(masters,"Tournament result",4,"Open Top 4");
+masters=reserveQualificationSlots(masters,"Team Rating invite",8,"");
+assert.equal(masters.slots.filter(s=>s.method==="Tournament result").length,4);
+assert.equal(masters.slots.filter(s=>s.method==="Team Rating invite").length,8);
+console.log("v26.4 regression passed");

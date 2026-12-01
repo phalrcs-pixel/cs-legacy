@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 import HomePage from "./pages/HomePage";
 import NewMatchPage from "./pages/NewMatchPage";
@@ -23,10 +23,145 @@ import TournamentStatsPage
   from "./pages/TournamentStatsPage";
 import NewsFeedPage
   from "./pages/NewsFeedPage";
+import DataCenterPage from "./pages/DataCenterPage";
+import BotProfileCenterPage from "./pages/BotProfileCenterPage";
+import PowerRankingsPage from "./pages/PowerRankingsPage";
+import ComparisonPage from "./pages/ComparisonPage";
+import TestLabPage from "./pages/TestLabPage";
+import SeasonsPage from "./pages/SeasonsPage";
+import {
+  assignTournamentToSeason,
+  calculateTournamentSummary,
+  getTournamentSeasonOwner,
+  normalizeSeasonStore,
+} from "./utils/seasonEngine.js";
+import {
+  rebuildCumulativeStats,
+  rebuildEditedAdvancedStats,
+} from "./utils/matchInsights";
+import {
+  DATA_FORMAT_VERSION,
+  createFullBackup,
+  createTournamentPackage,
+  mergeImportedMatches,
+  mergeImportedTournament,
+  normalizeFullBackup,
+} from "./utils/dataPortability";
+import { useBackendSync } from "./hooks/useBackendSync";
+import { getBackendItem } from "./services/backendClient.js";
+import { calculateTeamElo, getUpsetLevelFromRatings } from "./utils/teamElo.js";
+import { getCanonicalPlayerKey } from "./utils/playerCareerStats.js";
+import { reconstructTournamentMapFromLog } from "./utils/tournamentLogRecovery.js";
+import { resolveSeriesGameMatch } from "./utils/seriesMatchResolver.js";
+import { recoverSeriesVeto } from "./utils/seriesVetoRecovery.js";
+import {
+  applyCompletedMapToTournament,
+  getTournamentSeries,
+  reconcileTournamentFromMatchHistory,
+  resolveTournamentParticipants,
+  winsNeeded,
+} from "./utils/tournamentEngine.js";
+import { getVetoSideAssignment } from "./utils/vetoSideSelection.js";
+import {
+  applyEraRosterCatalog,
+  isEraRosterCatalogCurrent,
+  migrateMatchHistoryTeamNames,
+  migrateSavedMatchTeamNames,
+  migrateSeasonStoreTeamNames,
+  migrateTournamentHistoryTeamNames,
+  migrateTournamentTeamNames,
+  ROSTER_CATALOG_VERSION,
+} from "./data/eraRosterCatalog.js";
+import { getPlayerIdentityFields } from "./utils/playerIdentity.js";
+import { ensurePowerRankingSnapshots } from "./utils/competitiveBalance.js";
+import { awardTournamentQualifications } from "./utils/qualificationEngine.js";
+
+const ADMIN_NAV_SECTIONS = [
+  {
+    label: "Competition",
+    items: [
+      ["home", "OV", "Overview"],
+      ["new-match", "NM", "New Match"],
+      ["tournament", "TR", "Tournament"],
+      ["seasons", "SE", "Seasons"],
+      ["test-lab", "TL", "Testing Lab"],
+    ],
+  },
+  {
+    label: "Analysis",
+    items: [
+      ["leaderboard", "PL", "Players"],
+      ["team-leaderboard", "TM", "Teams"],
+      ["power-rankings", "PR", "Power Rankings"],
+      ["records", "RC", "Records"],
+      ["compare", "VS", "Compare"],
+    ],
+  },
+  {
+    label: "Archive",
+    items: [
+      ["match-history", "MH", "Matches"],
+      ["tournament-history", "TH", "Tournaments"],
+      ["news-feed", "NF", "News Feed"],
+    ],
+  },
+  {
+    label: "Management",
+    items: [
+      ["bulk-add", "DB", "Teams & Players"],
+      ["bot-profile-center", "BP", "Lineup Profiles"],
+      ["data-center", "DC", "Data Center"],
+    ],
+  },
+];
+
+function adminNavigationPage(page) {
+  if (["live-match", "summary"].includes(page)) return "new-match";
+  if (["player-profile"].includes(page)) return "leaderboard";
+  if (["team-profile"].includes(page)) return "team-leaderboard";
+  if (["series-details", "tournament-stats"].includes(page)) return "tournament";
+  if (["history-summary"].includes(page)) return "match-history";
+  if (["tournament-replay", "historical-tournament-stats"].includes(page)) return "tournament-history";
+  return page;
+}
+
+const HOSTED_DATABASE_KEYS = new Set([
+  "savedCounterStrikeMatch",
+  "counterStrikeMatchHistory",
+  "counterStrikeTeams",
+  "counterStrikePlayers",
+  "counterStrikeTournament",
+  "counterStrikeTournamentHistory",
+  "counterStrikeActiveTournamentMatch",
+  "csmtTestLab",
+  "csmtSeasonStore",
+  "csmtBotProfileStore",
+  "csmtPowerRankingSnapshots",
+]);
+
+let hostedDatabaseAuthoritative = false;
+
+function safeLocalStorageSet(key, value) {
+  if (hostedDatabaseAuthoritative && HOSTED_DATABASE_KEYS.has(key)) {
+    localStorage.removeItem(key);
+    return true;
+  }
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (error) {
+    if (error?.name === "QuotaExceededError" || error?.code === 22 || error?.code === 1014) {
+      console.warn(`[CSMT] Browser storage full; could not cache ${key}. Hosted database sync will continue.`);
+      return false;
+    }
+    throw error;
+  }
+}
 
 const initialMatch = {
   matchName: "",
   map: "",
+  hostTimescale: 1,
   teams: [
     {
       id: "team-1",
@@ -85,6 +220,114 @@ function getSavedMatch() {
     localStorage.removeItem("savedCounterStrikeMatch");
     return null;
   }
+}
+
+function normalizeMatchLabel(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function savedTournamentMapAlreadyRecorded(tournament, savedMatch) {
+  const match = savedMatch?.match;
+  if (!tournament || !match?.matchName) return false;
+
+  const savedName = normalizeMatchLabel(match.matchName);
+  const refs = [];
+
+  (tournament.groupStage?.groups || []).forEach((group) => {
+    (group.matches || []).forEach((series) => {
+      refs.push({ series, stageName: group.name || series.bracket || "Tournament" });
+    });
+  });
+
+  (tournament.rounds || []).forEach((round) => {
+    (round.matches || []).forEach((series) => {
+      refs.push({ series, stageName: round.name || series.bracket || "Tournament" });
+    });
+  });
+
+  return refs.some(({ series, stageName }) => {
+    if (!series?.team1 || !series?.team2) return false;
+    return (series.games || []).some((game) => {
+      const expected = [
+        tournament.name,
+        stageName,
+        `${series.team1.name} vs ${series.team2.name}`,
+        `Map ${Number(game.gameNumber) || 1}`,
+      ].filter(Boolean).join(" - ");
+      return normalizeMatchLabel(expected) === savedName;
+    });
+  });
+}
+
+function getTestLab() {
+  const stored = localStorage.getItem("csmtTestLab");
+  if (!stored) {
+    return { version: 1, activeSeries: null, seriesHistory: [] };
+  }
+
+  try {
+    const parsed = JSON.parse(stored);
+    return {
+      version: 1,
+      activeSeries: parsed?.activeSeries || null,
+      seriesHistory: Array.isArray(parsed?.seriesHistory)
+        ? parsed.seriesHistory.slice(0, 3)
+        : [],
+    };
+  } catch {
+    localStorage.removeItem("csmtTestLab");
+    return { version: 1, activeSeries: null, seriesHistory: [] };
+  }
+}
+
+function validateTournamentMatchLink(tournament, activeRef, candidateMatch) {
+  if (!activeRef) return { valid: false, reason: "missing-link" };
+  if (!tournament) return { valid: false, reason: "missing-tournament" };
+  if (!candidateMatch?.teams?.[0] || !candidateMatch?.teams?.[1]) {
+    return { valid: false, reason: "missing-teams" };
+  }
+
+  const located = getTournamentSeries(tournament, activeRef);
+  const series = located?.series;
+  if (!series?.team1 || !series?.team2) {
+    return { valid: false, reason: "series-not-found" };
+  }
+
+  const currentTeam1Id = String(candidateMatch.teams[0].databaseTeamId || "").trim();
+  const currentTeam2Id = String(candidateMatch.teams[1].databaseTeamId || "").trim();
+  const expectedTeam1Id = String(series.team1.id || "").trim();
+  const expectedTeam2Id = String(series.team2.id || "").trim();
+
+  const idsAvailable = Boolean(
+    currentTeam1Id && currentTeam2Id && expectedTeam1Id && expectedTeam2Id
+  );
+  const teamsMatch = idsAvailable
+    ? currentTeam1Id === expectedTeam1Id && currentTeam2Id === expectedTeam2Id
+    : normalizeMatchLabel(candidateMatch.teams[0].name) ===
+        normalizeMatchLabel(series.team1.name) &&
+      normalizeMatchLabel(candidateMatch.teams[1].name) ===
+        normalizeMatchLabel(series.team2.name);
+
+  if (!teamsMatch) {
+    return { valid: false, reason: "team-mismatch", located };
+  }
+
+  const expectedGameNumber = (series.games || []).length + 1;
+  const linkedGameNumber = Number(activeRef.gameNumber || expectedGameNumber);
+  if (linkedGameNumber !== expectedGameNumber) {
+    return { valid: false, reason: "game-number-mismatch", located };
+  }
+
+  const expectedMap = series.veto?.selectedMaps?.[linkedGameNumber - 1] || "";
+  if (
+    expectedMap &&
+    candidateMatch.map &&
+    normalizeMatchLabel(expectedMap) !== normalizeMatchLabel(candidateMatch.map)
+  ) {
+    return { valid: false, reason: "map-mismatch", located };
+  }
+
+  return { valid: true, reason: "ok", located };
 }
 
 function getMatchHistory() {
@@ -147,6 +390,29 @@ function getPlayerDatabase() {
   }
 }
 
+function getInitialRosterData(hostedData) {
+  const teams = Array.isArray(hostedData?.teamDatabase)
+    ? structuredClone(hostedData.teamDatabase)
+    : getTeamDatabase();
+  const players = Array.isArray(hostedData?.playerDatabase)
+    ? structuredClone(hostedData.playerDatabase)
+    : getPlayerDatabase();
+  if (isEraRosterCatalogCurrent(teams)) {
+    safeLocalStorageSet(
+      "counterStrikeRosterCatalogVersion",
+      String(ROSTER_CATALOG_VERSION)
+    );
+    return { teams, players, migrated: false };
+  }
+
+  const migrated = applyEraRosterCatalog(teams, players);
+  safeLocalStorageSet(
+    "counterStrikeRosterCatalogVersion",
+    String(ROSTER_CATALOG_VERSION)
+  );
+  return { ...migrated, migrated: true };
+}
+
 function getTournament() {
   const savedTournament =
     localStorage.getItem(
@@ -186,6 +452,46 @@ function getTournamentHistory() {
     return [];
   }
 }
+
+function getSeasonStore() {
+  try {
+    return normalizeSeasonStore(JSON.parse(localStorage.getItem("csmtSeasonStore") || "null"));
+  } catch {
+    localStorage.removeItem("csmtSeasonStore");
+    return normalizeSeasonStore(null);
+  }
+}
+
+function getActiveTournamentMatch() {
+  const saved = localStorage.getItem("counterStrikeActiveTournamentMatch");
+  if (!saved) return null;
+  try {
+    return JSON.parse(saved);
+  } catch {
+    localStorage.removeItem("counterStrikeActiveTournamentMatch");
+    return null;
+  }
+}
+
+function getBotProfileStore() {
+  try {
+    return JSON.parse(localStorage.getItem("csmtBotProfileStore") || "null");
+  } catch {
+    localStorage.removeItem("csmtBotProfileStore");
+    return null;
+  }
+}
+
+function getPowerRankingSnapshots() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem("csmtPowerRankingSnapshots") || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    localStorage.removeItem("csmtPowerRankingSnapshots");
+    return [];
+  }
+}
+
 function calculateTournamentAwards(
   tournamentId,
   matchHistory,
@@ -212,8 +518,7 @@ function calculateTournamentAwards(
       savedMatchData.players.forEach(
         (player) => {
           const playerKey =
-            player.masterPlayerId ||
-            player.name.toLowerCase();
+            getCanonicalPlayerKey(player);
 
           const teamName =
             savedMatchData.teams.find(
@@ -225,6 +530,7 @@ function calculateTournamentAwards(
             playerTotals[playerKey] = {
               id: playerKey,
               name: player.name,
+              ...getPlayerIdentityFields(player),
               teamName,
               maps: 0,
               kills: 0,
@@ -357,28 +663,15 @@ return {
 };
 }
 
-function getUpsetLevel(eloDifference) {
-  if (eloDifference >= 1000) {
-    return "Massive Upset";
-  }
-
-  if (eloDifference >= 500) {
-    return "Major Upset";
-  }
-
-  if (eloDifference >= 250) {
-    return "Upset";
-  }
-
-  if (eloDifference > 0) {
-    return "Minor Upset";
-  }
-
-  return null;
-}
-
-function App() {
-  const [savedMatchOnLoad] = useState(() => getSavedMatch());
+function App({ hostedBootstrap = null }) {
+  hostedDatabaseAuthoritative = Boolean(hostedBootstrap);
+  const hostedData = hostedBootstrap?.data || null;
+  const [initialRosterData] = useState(() => getInitialRosterData(hostedData));
+  const [savedMatchOnLoad] = useState(() =>
+    migrateSavedMatchTeamNames(hostedData?.currentMatch
+      ? structuredClone(hostedData.currentMatch)
+      : getSavedMatch())
+  );
 
   const [match, setMatch] = useState(() =>
     savedMatchOnLoad?.match
@@ -393,16 +686,42 @@ function App() {
   const [currentRoundIndex, setCurrentRoundIndex] =
     useState(() => savedMatchOnLoad?.currentRoundIndex ?? 0);
 
+  // Keep live-following separate from the selected round index. Inferring
+  // "live" from whether the user happens to be on the newest round caused
+  // a race where clicking Next could move one round and an incoming log
+  // snapshot could immediately move another round.
+  const [isFollowingLiveRound, setIsFollowingLiveRound] = useState(true);
+  const isFollowingLiveRoundRef = useRef(true);
+  const finishedMatchSessionRef = useRef("");
+
+  useEffect(() => {
+    isFollowingLiveRoundRef.current = isFollowingLiveRound;
+  }, [isFollowingLiveRound]);
+
+  useEffect(() => {
+    if (page === "new-match") {
+      finishedMatchSessionRef.current = "";
+    }
+  }, [page]);
+
   const [lastSavedAt, setLastSavedAt] = useState(
     savedMatchOnLoad?.savedAt || ""
   );
 
   const [hasSavedMatch, setHasSavedMatch] = useState(
-    () => localStorage.getItem("savedCounterStrikeMatch") !== null
+    () => Boolean(savedMatchOnLoad?.match) || localStorage.getItem("savedCounterStrikeMatch") !== null
   );
 
-  const [matchHistory, setMatchHistory] = useState(
-    () => getMatchHistory()
+  const [matchHistory, setMatchHistory] = useState(() =>
+    migrateMatchHistoryTeamNames(Array.isArray(hostedData?.matchHistory)
+      ? structuredClone(hostedData.matchHistory)
+      : getMatchHistory())
+  );
+
+  const [testLab, setTestLab] = useState(() =>
+    hostedData?.testLab
+      ? structuredClone(hostedData.testLab)
+      : getTestLab()
   );
  
   const [selectedHistoryMatch, setSelectedHistoryMatch] =
@@ -412,6 +731,9 @@ function App() {
 
 const [summaryBackPage, setSummaryBackPage] =
   useState("match-history");
+
+const [liveSummaryBackPage, setLiveSummaryBackPage] =
+  useState(savedMatchOnLoad?.match?.testMode ? "test-lab" : "live-match");
 
 const [playerProfileBackPage, setPlayerProfileBackPage] =
   useState("leaderboard");
@@ -429,15 +751,69 @@ const [
 const [
   activeTournamentMatch,
   setActiveTournamentMatch,
-] = useState(null);
+] = useState(() =>
+  hostedData?.activeTournamentMatch
+    ? structuredClone(hostedData.activeTournamentMatch)
+    : getActiveTournamentMatch()
+);
 
 const [tournament, setTournament] =
-  useState(() => getTournament());
+  useState(() =>
+    resolveTournamentParticipants(migrateTournamentTeamNames(hostedData?.tournament
+      ? structuredClone(hostedData.tournament)
+      : getTournament()))
+  );
 
 const [
   tournamentHistory,
   setTournamentHistory,
-] = useState(() => getTournamentHistory());
+] = useState(() =>
+  migrateTournamentHistoryTeamNames(Array.isArray(hostedData?.tournamentHistory)
+    ? structuredClone(hostedData.tournamentHistory)
+    : getTournamentHistory())
+);
+
+const [seasonStore, setSeasonStore] = useState(() =>
+  normalizeSeasonStore(migrateSeasonStoreTeamNames(hostedData?.seasonStore || getSeasonStore()))
+);
+
+const [botProfileStore, setBotProfileStore] = useState(() =>
+  hostedData?.botProfileStore
+    ? structuredClone(hostedData.botProfileStore)
+    : getBotProfileStore()
+);
+
+const [powerRankingSnapshots, setPowerRankingSnapshots] = useState(() =>
+  Array.isArray(hostedData?.powerRankingSnapshots)
+    ? structuredClone(hostedData.powerRankingSnapshots)
+    : getPowerRankingSnapshots()
+);
+
+useEffect(() => {
+  if (!tournament || !matchHistory.length) return;
+  const reconciliation = reconcileTournamentFromMatchHistory(tournament, matchHistory);
+  if (!reconciliation.repaired) return;
+  setTournament(reconciliation.tournament);
+  const linksByMatchId = new Map(
+    reconciliation.links.map((link) => [String(link.savedMatchId), link])
+  );
+  setMatchHistory((currentHistory) => currentHistory.map((savedMatch) => {
+    const link = linksByMatchId.get(String(savedMatch.id));
+    if (!link) return savedMatch;
+    return {
+      ...savedMatch,
+      tournamentRound: link.stageName,
+      seriesBestOf: link.bestOf,
+      tournamentMatch: {
+        ...(savedMatch.tournamentMatch || {}),
+        matchId: link.seriesId,
+        gameNumber: link.gameNumber,
+        seriesBestOf: link.bestOf,
+        stageName: link.stageName,
+      },
+    };
+  }));
+}, [tournament, matchHistory]);
 
 const [
   selectedTournament,
@@ -457,33 +833,82 @@ const [
   setTournamentReplayBackPage,
 ] = useState("tournament-history");
 
+const [tournamentStatsTournament, setTournamentStatsTournament] = useState(null);
+const [tournamentStatsBackPage, setTournamentStatsBackPage] = useState("tournament");
+
 const [
   teamDatabase,
   setTeamDatabase,
-] = useState(() => getTeamDatabase());
+] = useState(() =>
+  initialRosterData.teams
+);
 
 const [
   playerDatabase,
   setPlayerDatabase,
-] = useState(() => getPlayerDatabase());
+] = useState(() =>
+  initialRosterData.players
+);
 
 useEffect(() => {
-  localStorage.setItem(
+  safeLocalStorageSet(
     "counterStrikeTeams",
     JSON.stringify(teamDatabase)
   );
 }, [teamDatabase]);
 
 useEffect(() => {
-  localStorage.setItem(
+  safeLocalStorageSet(
     "counterStrikePlayers",
     JSON.stringify(playerDatabase)
   );
 }, [playerDatabase]);
 
 useEffect(() => {
+  if (activeTournamentMatch) {
+    safeLocalStorageSet(
+      "counterStrikeActiveTournamentMatch",
+      JSON.stringify(activeTournamentMatch)
+    );
+  } else {
+    localStorage.removeItem("counterStrikeActiveTournamentMatch");
+  }
+}, [activeTournamentMatch]);
+
+// v21.3: a tournament link is valid only while the live match still matches
+// the exact tournament series. Editing teams/map or resuming an unrelated
+// match automatically detaches the stale link before it can corrupt a bracket.
+useEffect(() => {
+  if (!activeTournamentMatch) return;
+  if (match?.testMode) {
+    setActiveTournamentMatch(null);
+    return;
+  }
+  if (page !== "new-match" && page !== "live-match") return;
+
+  const validation = validateTournamentMatchLink(
+    tournament,
+    activeTournamentMatch,
+    match
+  );
+  if (!validation.valid) {
+    setActiveTournamentMatch(null);
+  }
+}, [
+  activeTournamentMatch,
+  match?.testMode,
+  match?.map,
+  match?.teams?.[0]?.name,
+  match?.teams?.[0]?.databaseTeamId,
+  match?.teams?.[1]?.name,
+  match?.teams?.[1]?.databaseTeamId,
+  page,
+  tournament,
+]);
+
+useEffect(() => {
   if (tournament) {
-    localStorage.setItem(
+    safeLocalStorageSet(
       "counterStrikeTournament",
       JSON.stringify(tournament)
     );
@@ -495,11 +920,60 @@ useEffect(() => {
 }, [tournament]);
 
 useEffect(() => {
-  localStorage.setItem(
+  safeLocalStorageSet(
     "counterStrikeTournamentHistory",
     JSON.stringify(tournamentHistory)
   );
 }, [tournamentHistory]);
+
+useEffect(() => {
+  safeLocalStorageSet("csmtSeasonStore", JSON.stringify(seasonStore));
+}, [seasonStore]);
+
+useEffect(() => {
+  if (botProfileStore) {
+    safeLocalStorageSet("csmtBotProfileStore", JSON.stringify(botProfileStore));
+  } else {
+    localStorage.removeItem("csmtBotProfileStore");
+  }
+}, [botProfileStore]);
+
+useEffect(() => {
+  safeLocalStorageSet("csmtPowerRankingSnapshots", JSON.stringify(powerRankingSnapshots));
+}, [powerRankingSnapshots]);
+
+useEffect(() => {
+  setPowerRankingSnapshots((previous) => {
+    const next = ensurePowerRankingSnapshots(
+      previous,
+      tournamentHistory,
+      matchHistory,
+      teamDatabase
+    );
+    const previousSignature = previous
+      .map((snapshot) => `${snapshot.tournamentId}:${snapshot.version || 0}`)
+      .join("|");
+    const nextSignature = next
+      .map((snapshot) => `${snapshot.tournamentId}:${snapshot.version || 0}`)
+      .join("|");
+    return previousSignature === nextSignature ? previous : next;
+  });
+}, [tournamentHistory, matchHistory, teamDatabase]);
+
+useEffect(() => {
+  if (!tournament?.id || tournament.status === "Completed") return;
+  setSeasonStore((previous) => {
+    const activeId = previous?.activeSeasonId;
+    if (!activeId || getTournamentSeasonOwner(previous, tournament.id)) return previous;
+    const activeSeason = (previous.seasons || []).find((season) => season.id === activeId);
+    if (!activeSeason || activeSeason.status === "Completed") return previous;
+    try {
+      return assignTournamentToSeason(previous, activeId, tournament.id);
+    } catch {
+      return previous;
+    }
+  });
+}, [tournament?.id, tournament?.status]);
 
 useEffect(() => {
   if (
@@ -510,12 +984,7 @@ useEffect(() => {
     return;
   }
 
-const tournamentAwards =
-  calculateTournamentAwards(
-    tournament.id,
-    matchHistory,
-    tournament.champion.name
-  );
+const tournamentAwards = calculateTournamentSummary(tournament, matchHistory);
 
   setTournamentHistory(
     (previousHistory) => {
@@ -528,10 +997,13 @@ const tournamentAwards =
 const completedTournament = {
   ...structuredClone(tournament),
 
+  rewardDefinition: tournament.rewardDefinition ? { ...structuredClone(tournament.rewardDefinition), frozen: true, frozenAt: new Date().toISOString() } : null,
+
   mvp: tournamentAwards.mvp,
 
-  allStarTeam:
-    tournamentAwards.allStarTeam,
+  allStarTeam: tournamentAwards.allStarTeam,
+  evps: tournamentAwards.evps,
+  recap: tournamentAwards.recap,
 
   completedAt:
     new Date().toLocaleString(),
@@ -553,13 +1025,33 @@ const completedTournament = {
       ];
     }
   );
+
+  setSeasonStore((previous) => {
+    let updated = previous;
+    if (tournament.qualificationReward?.targetTournamentId) {
+      const targetId = tournament.qualificationReward.targetTournamentId;
+      updated = { ...updated, futureTournaments: (updated.futureTournaments || []).map((event) => event.id === targetId ? awardTournamentQualifications(event, tournament, { scope: tournament.qualificationReward.scope || "champion", slotsAwarded: tournament.qualificationReward.slotsAwarded || 1, allowPassDown: tournament.qualificationReward.allowPassDown }).event : event) };
+    }
+    const activeId = updated?.activeSeasonId;
+    if (!activeId) return updated;
+    const activeSeason = (updated.seasons || []).find((season) => season.id === activeId);
+    if (!activeSeason || activeSeason.status === "Completed") return updated;
+    if ((activeSeason.tournamentIds || []).includes(tournament.id)) return updated;
+    if (getTournamentSeasonOwner(updated, tournament.id)) return updated;
+    try {
+      return assignTournamentToSeason(updated, activeId, tournament.id);
+    } catch {
+      // Never rewrite a completed season automatically. The Seasons page can
+      // explicitly resolve an old assignment before this tournament is moved.
+      return updated;
+    }
+  });
 }, [tournament, matchHistory]);
 
 useEffect(() => {
   if (
     page !== "new-match" &&
-    page !== "live-match" &&
-    page !== "summary"
+    page !== "live-match"
   ) {
     return;
   }
@@ -573,7 +1065,7 @@ useEffect(() => {
       savedAt,
     };
 
-    localStorage.setItem(
+    safeLocalStorageSet(
       "savedCounterStrikeMatch",
       JSON.stringify(savedMatch)
     );
@@ -586,11 +1078,18 @@ useEffect(() => {
 }, [match, currentRoundIndex, page]);
 
 useEffect(() => {
-  localStorage.setItem(
+  safeLocalStorageSet(
     "counterStrikeMatchHistory",
     JSON.stringify(matchHistory)
   );
 }, [matchHistory]);
+
+useEffect(() => {
+  safeLocalStorageSet(
+    "csmtTestLab",
+    JSON.stringify(testLab)
+  );
+}, [testLab]);
 
 function deleteHistoryMatch(matchId) {
   const confirmed = window.confirm(
@@ -640,6 +1139,235 @@ function clearMatchHistory() {
     setMatchHistory([]);
   }
 }
+
+function toggleMatchFavorite(matchId) {
+  setMatchHistory((previousHistory) =>
+    previousHistory.map((savedMatch) =>
+      savedMatch.id === matchId
+        ? {
+            ...savedMatch,
+            favorite: !savedMatch.favorite,
+          }
+        : savedMatch
+    )
+  );
+}
+
+function updateMatchNotes(matchId, notes) {
+  setMatchHistory((previousHistory) =>
+    previousHistory.map((savedMatch) =>
+      savedMatch.id === matchId
+        ? {
+            ...savedMatch,
+            notes,
+          }
+        : savedMatch
+    )
+  );
+}
+
+function importMatchJson(payload) {
+  const result = mergeImportedMatches(
+    matchHistory,
+    [payload]
+  );
+
+  setMatchHistory(result.matches);
+
+  const importedMatch =
+    result.matches[0];
+
+  return {
+    imported: result.imported > 0,
+    skipped: result.skipped > 0,
+    name:
+      result.imported > 0
+        ? importedMatch?.matchName || "Imported Match"
+        : payload?.matchName ||
+          payload?.match?.matchName ||
+          "Match",
+  };
+}
+
+function importTournamentJson(payload) {
+  const result = mergeImportedTournament({
+    packagePayload: payload,
+    tournamentHistory,
+    matchHistory,
+  });
+
+  setTournamentHistory(
+    result.tournamentHistory
+  );
+  setMatchHistory(result.matchHistory);
+
+  return result;
+}
+
+function createTournamentExport(
+  tournamentId
+) {
+  const selected =
+    tournament?.id === tournamentId
+      ? tournament
+      : tournamentHistory.find(
+          (savedTournament) =>
+            savedTournament.id ===
+            tournamentId
+        );
+
+  if (!selected) {
+    throw new Error(
+      "That tournament could not be found."
+    );
+  }
+
+  const payload =
+    createTournamentPackage(
+      selected,
+      matchHistory
+    );
+
+  return {
+    tournament: selected,
+    payload,
+    matchCount: payload.matches.length,
+  };
+}
+
+function createAppBackup() {
+  // Autosync only needs a stable view over the current React state. Avoid
+  // deep-cloning the entire historical database on every render; explicit
+  // export/restore operations still use createFullBackup().
+  return {
+    kind: "cs-legacy-backup",
+    version: DATA_FORMAT_VERSION,
+    exportedAt: new Date().toISOString(),
+    data: {
+      currentMatch: hasSavedMatch
+        ? {
+            match,
+            currentRoundIndex,
+            savedAt: lastSavedAt,
+          }
+        : null,
+      matchHistory,
+      teamDatabase,
+      playerDatabase,
+      tournament,
+      tournamentHistory,
+      activeTournamentMatch,
+      testLab,
+      seasonStore,
+      botProfileStore,
+      powerRankingSnapshots,
+    },
+  };
+}
+
+
+function restoreAppBackup(payload) {
+  const restored =
+    normalizeFullBackup(payload);
+  const restoredCurrentMatch = migrateSavedMatchTeamNames(restored.currentMatch);
+  const restoredRoster = isEraRosterCatalogCurrent(restored.teamDatabase)
+    ? {
+        teams: restored.teamDatabase,
+        players: restored.playerDatabase,
+      }
+    : applyEraRosterCatalog(restored.teamDatabase, restored.playerDatabase);
+
+  safeLocalStorageSet(
+    "counterStrikeRosterCatalogVersion",
+    String(ROSTER_CATALOG_VERSION)
+  );
+
+  setMatchHistory(
+    migrateMatchHistoryTeamNames(restored.matchHistory)
+  );
+  setTeamDatabase(
+    restoredRoster.teams
+  );
+  setPlayerDatabase(
+    restoredRoster.players
+  );
+  setTournament(
+    resolveTournamentParticipants(migrateTournamentTeamNames(restored.tournament))
+  );
+  setTournamentHistory(
+    migrateTournamentHistoryTeamNames(restored.tournamentHistory)
+  );
+  setActiveTournamentMatch(
+    restored.activeTournamentMatch
+  );
+  setTestLab(
+    restored.testLab || { version: 1, activeSeries: null, seriesHistory: [] }
+  );
+  setSeasonStore(normalizeSeasonStore(migrateSeasonStoreTeamNames(restored.seasonStore)));
+  setBotProfileStore(restored.botProfileStore || null);
+  setPowerRankingSnapshots(restored.powerRankingSnapshots || []);
+
+  if (restoredCurrentMatch?.match) {
+    setMatch(
+      restoredCurrentMatch.match
+    );
+    setCurrentRoundIndex(
+      restoredCurrentMatch
+        .currentRoundIndex ?? 0
+    );
+    setLastSavedAt(
+      restoredCurrentMatch.savedAt ||
+        ""
+    );
+    setHasSavedMatch(true);
+
+    safeLocalStorageSet(
+      "savedCounterStrikeMatch",
+      JSON.stringify(
+        restoredCurrentMatch
+      )
+    );
+  } else {
+    setMatch(
+      structuredClone(initialMatch)
+    );
+    setCurrentRoundIndex(0);
+    setLastSavedAt("");
+    setHasSavedMatch(false);
+    localStorage.removeItem(
+      "savedCounterStrikeMatch"
+    );
+  }
+
+  setSelectedHistoryMatch(null);
+  setSelectedTournament(null);
+  setSelectedSeries(null);
+  setPage("home");
+
+  return {
+    matches:
+      restored.matchHistory.length,
+    teams:
+      restoredRoster.teams.length,
+    players:
+      restoredRoster.players.length,
+    tournaments:
+      restored.tournamentHistory
+        .length,
+  };
+}
+
+  const backendSync = useBackendSync({
+    backup: createAppBackup(),
+    match,
+    currentRoundIndex,
+    isLivePage:
+      page === "live-match" ||
+      (page === "summary" && liveSummaryBackPage === "live-match"),
+    authoritativeBackend: Boolean(hostedBootstrap),
+    initialServerRevision: hostedBootstrap?.serverRevision ?? null,
+    forceInitialPersistentSync: Boolean(hostedBootstrap && initialRosterData.migrated),
+  });
 
   function updatePlayerName(playerId, newName) {
   setMatch((previousMatch) => {
@@ -717,45 +1445,49 @@ function createEmptyPlayerStats(players) {
 }
 
 function goToNextRound() {
-  setMatch((previousMatch) => {
-    const team1Score = previousMatch.rounds.filter(
-      (round) => round.winnerTeamId === "team-1"
-    ).length;
+  // Do not call setCurrentRoundIndex from inside a setMatch updater.
+  // React StrictMode may run updater callbacks twice in development, which
+  // made one Next click advance two rounds. Keep navigation side effects
+  // outside the match-state updater so every click moves exactly once.
+  if (currentRoundIndex < match.rounds.length - 1) {
+    isFollowingLiveRoundRef.current = false;
+    setIsFollowingLiveRound(false);
+    setCurrentRoundIndex((previousIndex) =>
+      Math.min(previousIndex + 1, match.rounds.length - 1)
+    );
+    return;
+  }
 
-    const team2Score = previousMatch.rounds.filter(
-      (round) => round.winnerTeamId === "team-2"
-    ).length;
+  const team1Score = match.rounds.filter(
+    (round) => round.winnerTeamId === "team-1"
+  ).length;
 
-    if (team1Score >= 16 || team2Score >= 16) {
-      return previousMatch;
-    }
+  const team2Score = match.rounds.filter(
+    (round) => round.winnerTeamId === "team-2"
+  ).length;
 
-    if (currentRoundIndex < previousMatch.rounds.length - 1) {
-      setCurrentRoundIndex((previousIndex) => previousIndex + 1);
-      return previousMatch;
-    }
+  if (team1Score >= 16 || team2Score >= 16) {
+    return;
+  }
 
-    if (previousMatch.rounds.length >= 30) {
-      return previousMatch;
-    }
+  if (match.rounds.length >= 30) {
+    return;
+  }
 
-    const newRound = {
-      number: previousMatch.rounds.length + 1,
-      winnerTeamId: "",
-  playerStats: structuredClone(
-  previousMatch.rounds[
-    previousMatch.rounds.length - 1
-  ].playerStats
-),
-    };
+  const newRound = {
+    number: match.rounds.length + 1,
+    winnerTeamId: "",
+    playerStats: structuredClone(
+      match.rounds[match.rounds.length - 1].playerStats
+    ),
+  };
 
-    setCurrentRoundIndex(previousMatch.rounds.length);
+  setMatch((previousMatch) => ({
+    ...previousMatch,
+    rounds: [...previousMatch.rounds, newRound],
+  }));
 
-    return {
-      ...previousMatch,
-      rounds: [...previousMatch.rounds, newRound],
-    };
-  });
+  setCurrentRoundIndex(match.rounds.length);
 }
 
 function loadTeamIntoMatch(
@@ -815,6 +1547,7 @@ function loadTeamIntoMatch(
             `${matchTeamId}-${player.id}`,
           masterPlayerId: player.id,
           name: player.name,
+          ...getPlayerIdentityFields(player),
           teamId: matchTeamId,
           adr: 0,
         })
@@ -847,8 +1580,18 @@ function loadTeamIntoMatch(
 
 function goToPreviousRound() {
   if (currentRoundIndex > 0) {
-    setCurrentRoundIndex(currentRoundIndex - 1);
+    isFollowingLiveRoundRef.current = false;
+    setIsFollowingLiveRound(false);
+    setCurrentRoundIndex((previousIndex) =>
+      Math.max(0, previousIndex - 1)
+    );
   }
+}
+
+function goToLiveRound() {
+  isFollowingLiveRoundRef.current = true;
+  setIsFollowingLiveRound(true);
+  setCurrentRoundIndex(Math.max(0, match.rounds.length - 1));
 }
 
 function deleteCurrentRound() {
@@ -926,14 +1669,272 @@ function updatePlayerAdr(playerId, newAdr) {
   });
 }
 
+const applyCsgoLogSnapshot = useCallback((snapshot, fileName) => {
+  if (!snapshot || !Array.isArray(snapshot.rounds)) {
+    return;
+  }
+
+  setMatch((previousMatch) => {
+    const updatedPlayers = previousMatch.players.map((player) => {
+      const trackedPlayer = snapshot.players?.[player.id];
+
+      if (!trackedPlayer) {
+        return player;
+      }
+
+      return {
+        ...player,
+        adr: Number(trackedPlayer.adr.toFixed(1)),
+        advancedStats: trackedPlayer.advancedStats,
+      };
+    });
+
+    const snapshotRounds =
+      snapshot.rounds.length > 0
+        ? snapshot.rounds
+        : previousMatch.rounds;
+
+    const roundsWithOverrides = snapshotRounds.map((round) => {
+      const override = previousMatch.manualRoundOverrides?.[round.number];
+
+      return override
+        ? { ...round, ...structuredClone(override) }
+        : round;
+    });
+
+    const rebuiltRounds = previousMatch.manualRoundOverrides
+      ? rebuildCumulativeStats(roundsWithOverrides, updatedPlayers)
+      : roundsWithOverrides;
+
+    const playersWithOverrides = previousMatch.manualRoundOverrides
+      ? rebuildEditedAdvancedStats(updatedPlayers, rebuiltRounds)
+      : updatedPlayers;
+
+    return {
+      ...previousMatch,
+      players: playersWithOverrides,
+      rounds: rebuiltRounds,
+      logTracking: {
+        source: "csgo-log",
+        fileName: fileName || "",
+        roundsStarted: snapshot.roundsStarted || 0,
+        roundsCompleted: snapshot.roundsCompleted || 0,
+        gameOver: Boolean(snapshot.gameOver),
+        gameOverDetails: snapshot.gameOverDetails || null,
+        tradeWindowSeconds: snapshot.tradeWindowSeconds || 4,
+        baseTradeWindowSeconds: snapshot.baseTradeWindowSeconds || 4,
+        hostTimescale: snapshot.hostTimescale || previousMatch.hostTimescale || 1,
+        diagnostics: snapshot.diagnostics || {},
+      },
+    };
+  });
+
+  if (snapshot.rounds.length > 0) {
+    const nextLastRoundIndex = snapshot.rounds.length - 1;
+
+    setCurrentRoundIndex((previousIndex) =>
+      isFollowingLiveRoundRef.current
+        ? nextLastRoundIndex
+        : Math.min(previousIndex, nextLastRoundIndex)
+    );
+  }
+}, []);
+
+function clearActiveTournamentLink() {
+  setActiveTournamentMatch(null);
+  localStorage.removeItem("counterStrikeActiveTournamentMatch");
+}
+
+function startStandardMatchSetup() {
+  clearActiveTournamentLink();
+  setMatch(structuredClone(initialMatch));
+  setCurrentRoundIndex(0);
+  isFollowingLiveRoundRef.current = true;
+  setIsFollowingLiveRound(true);
+  setLiveSummaryBackPage("live-match");
+  setPage("new-match");
+}
+
+function startTestSeries({ team1Id, team2Id, totalGames = 5 }) {
+  const team1 = teamDatabase.find((team) => team.id === team1Id);
+  const team2 = teamDatabase.find((team) => team.id === team2Id);
+  const team1Players = playerDatabase.filter((player) => player.teamId === team1Id);
+  const team2Players = playerDatabase.filter((player) => player.teamId === team2Id);
+
+  if (!team1 || !team2 || team1.id === team2.id) {
+    window.alert("Choose two different saved teams for the test series.");
+    return;
+  }
+  if (team1Players.length === 0 || team2Players.length === 0) {
+    window.alert("Both test teams need saved players before you can start.");
+    return;
+  }
+
+  const archived = testLab?.activeSeries?.matches?.length
+    ? [
+        {
+          ...testLab.activeSeries,
+          archivedAt: new Date().toISOString(),
+        },
+        ...(testLab.seriesHistory || []),
+      ].slice(0, 3)
+    : testLab?.seriesHistory || [];
+
+  clearActiveTournamentLink();
+  setTestLab({
+    version: 1,
+    activeSeries: {
+      id: crypto.randomUUID(),
+      team1Id: team1.id,
+      team1Name: team1.name,
+      team2Id: team2.id,
+      team2Name: team2.name,
+      totalGames: Math.max(1, Math.min(9, Number(totalGames) || 5)),
+      createdAt: new Date().toISOString(),
+      matches: [],
+    },
+    seriesHistory: archived,
+  });
+}
+
+function startNextTestMatch(mapName) {
+  const series = testLab?.activeSeries;
+  if (!series) {
+    window.alert("Create a test series first.");
+    return;
+  }
+
+  const completedCount = series.matches?.length || 0;
+  if (completedCount >= Number(series.totalGames || 0)) {
+    window.alert("This test series is already complete.");
+    return;
+  }
+
+  const team1 = teamDatabase.find((team) => team.id === series.team1Id);
+  const team2 = teamDatabase.find((team) => team.id === series.team2Id);
+  const team1Players = playerDatabase.filter((player) => player.teamId === series.team1Id);
+  const team2Players = playerDatabase.filter((player) => player.teamId === series.team2Id);
+
+  if (!team1 || !team2 || team1Players.length === 0 || team2Players.length === 0) {
+    window.alert(
+      "One of the saved test rosters is missing. Update the team/player database and try again."
+    );
+    return;
+  }
+
+  const gameNumber = completedCount + 1;
+  const players = [
+    ...team1Players.map((player) => ({
+      id: `team-1-${player.id}`,
+      masterPlayerId: player.id,
+      name: player.name,
+      ...getPlayerIdentityFields(player),
+      teamId: "team-1",
+      adr: 0,
+    })),
+    ...team2Players.map((player) => ({
+      id: `team-2-${player.id}`,
+      masterPlayerId: player.id,
+      name: player.name,
+      ...getPlayerIdentityFields(player),
+      teamId: "team-2",
+      adr: 0,
+    })),
+  ];
+
+  const testMatch = {
+    ...structuredClone(initialMatch),
+    testMode: true,
+    ratingProtected: true,
+    testSeriesId: series.id,
+    testGameNumber: gameNumber,
+    testTotalGames: series.totalGames,
+    liveSessionToken: crypto.randomUUID(),
+    matchName:
+      `TEST LAB - ${team1.name} vs ${team2.name} - ` +
+      `Game ${gameNumber} of ${series.totalGames}`,
+    map: mapName || "Mirage",
+    teams: [
+      {
+        id: "team-1",
+        databaseTeamId: team1.id,
+        name: team1.name,
+      },
+      {
+        id: "team-2",
+        databaseTeamId: team2.id,
+        name: team2.name,
+      },
+    ],
+    players,
+    rounds: [
+      {
+        number: 1,
+        winnerTeamId: "",
+        playerStats: createEmptyPlayerStats(players),
+      },
+    ],
+  };
+
+  clearActiveTournamentLink();
+  setMatch(testMatch);
+  setCurrentRoundIndex(0);
+  isFollowingLiveRoundRef.current = true;
+  setIsFollowingLiveRound(true);
+  setLiveSummaryBackPage("test-lab");
+  setPage("live-match");
+}
+
+function archiveActiveTestSeries() {
+  const activeSeries = testLab?.activeSeries;
+  if (!activeSeries) return;
+
+  setTestLab((previous) => ({
+    version: 1,
+    activeSeries: null,
+    seriesHistory: activeSeries.matches?.length
+      ? [
+          {
+            ...activeSeries,
+            archivedAt: new Date().toISOString(),
+          },
+          ...(previous?.seriesHistory || []),
+        ].slice(0, 3)
+      : previous?.seriesHistory || [],
+  }));
+}
+
+function clearTestLab() {
+  const confirmed = window.confirm(
+    "Clear the active test series and all archived Test Lab results? Competitive Match History will not be changed."
+  );
+  if (!confirmed) return;
+
+  setTestLab({ version: 1, activeSeries: null, seriesHistory: [] });
+  localStorage.removeItem("csmtTestLab");
+}
+
+function viewTestStats(savedMatch) {
+  if (!savedMatch?.match) return;
+  setSelectedHistoryMatch({
+    ...structuredClone(savedMatch.match),
+    completedAt: savedMatch.completedAt,
+  });
+  setSummaryBackPage("test-lab");
+  setPage("history-summary");
+}
+
 function resetMatch() {
   const confirmed = window.confirm(
     "Are you sure you want to clear this match?"
   );
 
   if (confirmed) {
+    clearActiveTournamentLink();
     setMatch(structuredClone(initialMatch));
     setCurrentRoundIndex(0);
+    isFollowingLiveRoundRef.current = true;
+    setIsFollowingLiveRound(true);
     setPage("home");
   }
 }
@@ -949,9 +1950,42 @@ function loadMatch() {
   }
 
   const savedMatch = JSON.parse(savedMatchString);
+  const savedToken = String(savedMatch?.match?.liveSessionToken || "").trim();
+  const isTestMatch = Boolean(savedMatch?.match?.testMode);
+  const alreadyCompleted =
+    !isTestMatch &&
+    ((savedToken && matchHistory.some((item) => String(item?.id || "").trim() === savedToken)) ||
+      savedTournamentMapAlreadyRecorded(tournament, savedMatch));
+
+  if (alreadyCompleted) {
+    localStorage.removeItem("savedCounterStrikeMatch");
+    setHasSavedMatch(false);
+    setLastSavedAt("");
+    window.alert("That tournament map is already completed, so it cannot be resumed. Start the next map from the tournament bracket instead.");
+    return;
+  }
+
+  if (isTestMatch) {
+    clearActiveTournamentLink();
+    setLiveSummaryBackPage("test-lab");
+  } else {
+    if (activeTournamentMatch) {
+      const validation = validateTournamentMatchLink(
+        tournament,
+        activeTournamentMatch,
+        savedMatch.match
+      );
+      if (!validation.valid) {
+        clearActiveTournamentLink();
+      }
+    }
+    setLiveSummaryBackPage("live-match");
+  }
 
   setMatch(savedMatch.match);
   setCurrentRoundIndex(savedMatch.currentRoundIndex || 0);
+  isFollowingLiveRoundRef.current = false;
+  setIsFollowingLiveRound(false);
   setPage("live-match");
 }
 
@@ -968,91 +2002,159 @@ function deleteSavedMatch() {
     setHasSavedMatch(false);
     setMatch(structuredClone(initialMatch));
     setCurrentRoundIndex(0);
+    isFollowingLiveRoundRef.current = true;
+    setIsFollowingLiveRound(true);
     setPage("home");
 
     window.alert("Saved match deleted.");
   }
 }
 
-function startTournamentMatch(
-  roundIndex,
-  matchIndex
-) {
-  const bracketMatch =
-    tournament.rounds[roundIndex]
-      .matches[matchIndex];
+function updateTournamentSeriesVeto(seriesId, veto) {
+  if (!seriesId || !veto) return;
+
+  setTournament((previousTournament) => {
+    if (!previousTournament) return previousTournament;
+    const updated = structuredClone(previousTournament);
+    let changed = false;
+
+    (updated.groupStage?.groups || []).forEach((group) => {
+      (group.matches || []).forEach((series) => {
+        if (series.id === seriesId) {
+          series.veto = structuredClone(veto);
+          changed = true;
+        }
+      });
+    });
+
+    (updated.rounds || []).forEach((round) => {
+      (round.matches || []).forEach((series) => {
+        if (series.id === seriesId) {
+          series.veto = structuredClone(veto);
+          changed = true;
+        }
+      });
+    });
+
+    return changed ? updated : previousTournament;
+  });
+
+  setSelectedSeries((previousSeries) =>
+    previousSeries?.id === seriesId
+      ? { ...previousSeries, veto: structuredClone(veto) }
+      : previousSeries
+  );
+}
+
+function startTournamentMatch(refOrRoundIndex, legacyMatchIndex, directToTracker = false) {
+  if (!tournament) return;
+
+  const requestedRef =
+    typeof refOrRoundIndex === "object"
+      ? refOrRoundIndex
+      : {
+          stageType: "bracket",
+          roundIndex: refOrRoundIndex,
+          matchIndex: legacyMatchIndex,
+        };
+
+  const located = getTournamentSeries(
+    tournament,
+    requestedRef
+  );
+
+  if (!located) {
+    window.alert("Tournament series could not be found.");
+    return;
+  }
+
+  let bracketMatch = located.series;
+  const recovery = recoverSeriesVeto({
+    series: {
+      ...bracketMatch,
+      tournamentId: tournament?.id || "",
+      tournamentName: tournament?.name || "",
+    },
+    matchHistory,
+  });
+  if (!bracketMatch?.veto?.selectedMaps?.length && recovery.veto?.selectedMaps?.length) {
+    bracketMatch = { ...bracketMatch, veto: recovery.veto };
+  }
+  const bestOf = bracketMatch.bestOf || 3;
 
   if (
     !bracketMatch.team1 ||
     !bracketMatch.team2 ||
     bracketMatch.winner ||
-    (bracketMatch.games || []).length >= 3
+    (bracketMatch.games || []).length >= bestOf
   ) {
     return;
   }
 
-const previousGame =
-  bracketMatch.games?.[
-    bracketMatch.games.length - 1
-  ];
+  const previousGame =
+    bracketMatch.games?.[
+      bracketMatch.games.length - 1
+    ];
 
-const previousSavedMatch =
-  previousGame
-    ? matchHistory.find(
-        (savedMatch) =>
-          savedMatch.id ===
-          previousGame.completedMatchId
-      )
-    : null;
+  const previousSavedMatch =
+    previousGame
+      ? matchHistory.find(
+          (savedMatch) =>
+            savedMatch.id ===
+            previousGame.completedMatchId
+        )
+      : null;
 
-let team1Players;
-let team2Players;
+  let team1Players;
+  let team2Players;
 
-if (previousSavedMatch?.match) {
-  team1Players =
-    previousSavedMatch.match.players
-      .filter(
-        (player) =>
-          player.teamId === "team-1"
-      )
-      .map((player) => ({
-        id:
-          player.masterPlayerId ||
-          player.id.replace(
-            "team-1-",
-            ""
-          ),
-        name: player.name,
-      }));
+  if (previousSavedMatch?.match) {
+    team1Players =
+      previousSavedMatch.match.players
+        .filter(
+          (player) =>
+            player.teamId === "team-1"
+        )
+        .map((player) => ({
+          id:
+            player.masterPlayerId ||
+            player.id.replace(
+              "team-1-",
+              ""
+            ),
+          name: player.name,
+          ...getPlayerIdentityFields(player),
+        }));
 
-  team2Players =
-    previousSavedMatch.match.players
-      .filter(
-        (player) =>
-          player.teamId === "team-2"
-      )
-      .map((player) => ({
-        id:
-          player.masterPlayerId ||
-          player.id.replace(
-            "team-2-",
-            ""
-          ),
-        name: player.name,
-      }));
-} else {
-  team1Players = playerDatabase.filter(
-    (player) =>
-      player.teamId ===
-      bracketMatch.team1.id
-  );
+    team2Players =
+      previousSavedMatch.match.players
+        .filter(
+          (player) =>
+            player.teamId === "team-2"
+        )
+        .map((player) => ({
+          id:
+            player.masterPlayerId ||
+            player.id.replace(
+              "team-2-",
+              ""
+            ),
+          name: player.name,
+          ...getPlayerIdentityFields(player),
+        }));
+  } else {
+    team1Players = playerDatabase.filter(
+      (player) =>
+        player.teamId ===
+        bracketMatch.team1.id
+    );
 
-  team2Players = playerDatabase.filter(
-    (player) =>
-      player.teamId ===
-      bracketMatch.team2.id
-  );
-}
+    team2Players = playerDatabase.filter(
+      (player) =>
+        player.teamId ===
+        bracketMatch.team2.id
+    );
+  }
 
   if (
     team1Players.length === 0 ||
@@ -1061,41 +2163,99 @@ if (previousSavedMatch?.match) {
     window.alert(
       "One of these teams does not have saved players."
     );
-
     return;
   }
 
   const gameNumber =
     (bracketMatch.games || []).length + 1;
 
+  const sideAssignment = getVetoSideAssignment(bracketMatch.veto, gameNumber);
+  const vetoHasMapOrder = Boolean(bracketMatch.veto?.selectedMaps?.length);
+
+  if (vetoHasMapOrder && (!sideAssignment?.ctStartTeamId || !sideAssignment?.tStartTeamId)) {
+    setSelectedSeries({ ...structuredClone(bracketMatch), tournamentId: tournament?.id || "", tournamentName: tournament?.name || "" });
+    setSeriesDetailsBackPage("tournament");
+    setPage("series-details");
+    window.alert(
+      `Set the starting side for Map ${gameNumber} in Preview / Veto first. ` +
+      `Map picks let the opponent choose; the final decider uses a locked 50/50 coin flip.`
+    );
+    return;
+  }
+
   const newPlayers = [
     ...team1Players.map((player) => ({
       id: `team-1-${player.id}`,
       masterPlayerId: player.id,
       name: player.name,
+      ...getPlayerIdentityFields(player),
       teamId: "team-1",
       adr: 0,
     })),
-
     ...team2Players.map((player) => ({
       id: `team-2-${player.id}`,
       masterPlayerId: player.id,
       name: player.name,
+      ...getPlayerIdentityFields(player),
       teamId: "team-2",
       adr: 0,
     })),
   ];
 
+  const stageName = located.stageName || "Tournament";
+
   const newMatch = {
     ...structuredClone(initialMatch),
-
+    // v21.1: create the canonical session before the tournament map ever
+    // reaches New Match. This prevents the browser and desktop companion from
+    // independently observing two session IDs during the handoff.
+    liveSessionToken: crypto.randomUUID(),
     matchName:
       `${tournament.name} - ` +
-      `${tournament.rounds[roundIndex].name} - ` +
+      `${stageName} - ` +
       `${bracketMatch.team1.name} vs ` +
       `${bracketMatch.team2.name} - ` +
       `Map ${gameNumber}`,
-
+    map: bracketMatch.veto?.selectedMaps?.[gameNumber - 1] || "",
+    tournamentStartingSides: sideAssignment
+      ? {
+          gameNumber,
+          method: sideAssignment.method,
+          pickedByTeamId: sideAssignment.pickedByTeamId || null,
+          pickedByTeamName: sideAssignment.pickedByTeamName || "",
+          chooserTeamId: sideAssignment.chooserTeamId || null,
+          chooserTeamName: sideAssignment.chooserTeamName || "",
+          ctStartTeamId: sideAssignment.ctStartTeamId,
+          ctStartTeamName: sideAssignment.ctStartTeamName,
+          ctTrackerTeamId: sideAssignment.ctStartTeamId === bracketMatch.team1.id ? "team-1" : "team-2",
+          tStartTeamId: sideAssignment.tStartTeamId,
+          tStartTeamName: sideAssignment.tStartTeamName,
+          tTrackerTeamId: sideAssignment.tStartTeamId === bracketMatch.team1.id ? "team-1" : "team-2",
+          flippedAt: sideAssignment.flippedAt || null,
+        }
+      : null,
+    tournamentContext: {
+      stageType: located.stageType,
+      stageName,
+      roundIndex: located.roundIndex,
+      groupIndex: located.groupIndex,
+      groupId: located.group?.id,
+      matchIndex: located.matchIndex,
+      matchId: bracketMatch.id,
+      seriesBestOf: bestOf,
+      gameNumber,
+      bracket: bracketMatch.bracket || located.round?.bracket || "Tournament",
+      isChampionship: Boolean(bracketMatch.isChampionship),
+      startingSides: sideAssignment
+        ? {
+            ctStartTeamId: sideAssignment.ctStartTeamId,
+            ctStartTeamName: sideAssignment.ctStartTeamName,
+            tStartTeamId: sideAssignment.tStartTeamId,
+            tStartTeamName: sideAssignment.tStartTeamName,
+            method: sideAssignment.method,
+          }
+        : null,
+    },
     teams: [
       {
         id: "team-1",
@@ -1108,9 +2268,7 @@ if (previousSavedMatch?.match) {
         name: bracketMatch.team2.name,
       },
     ],
-
     players: newPlayers,
-
     rounds: [
       {
         number: 1,
@@ -1125,12 +2283,29 @@ if (previousSavedMatch?.match) {
   setCurrentRoundIndex(0);
 
   setActiveTournamentMatch({
-    roundIndex,
-    matchIndex,
+    stageType: located.stageType,
+    stageName,
+    roundIndex: located.roundIndex,
+    groupIndex: located.groupIndex,
+    groupId: located.group?.id,
+    matchIndex: located.matchIndex,
+    matchId: bracketMatch.id,
+    seriesBestOf: bestOf,
     gameNumber,
+    bracket: bracketMatch.bracket || located.round?.bracket || "Tournament",
+    isChampionship: Boolean(bracketMatch.isChampionship),
+    startingSides: sideAssignment
+      ? {
+          ctStartTeamId: sideAssignment.ctStartTeamId,
+          ctStartTeamName: sideAssignment.ctStartTeamName,
+          tStartTeamId: sideAssignment.tStartTeamId,
+          tStartTeamName: sideAssignment.tStartTeamName,
+          method: sideAssignment.method,
+        }
+      : null,
   });
 
-  setPage("new-match");
+  setPage(directToTracker ? "live-match" : "new-match");
 }
 
 function updateTournamentFromMatch(
@@ -1145,6 +2320,34 @@ function updateTournamentFromMatch(
   }
 
   setTournament((previousTournament) => {
+    if (!previousTournament) return previousTournament;
+
+    // v18 series use stable match IDs and source-driven bracket routing.
+    if (
+      previousTournament.version >= 18 ||
+      activeTournamentMatch.matchId ||
+      activeTournamentMatch.stageType === "group"
+    ) {
+      return applyCompletedMapToTournament(
+        previousTournament,
+        activeTournamentMatch,
+        {
+          winnerName,
+          team1Score,
+          team2Score,
+          completedMatchId,
+          mapName,
+          team1Name: match.teams?.[0]?.name || "",
+          team2Name: match.teams?.[1]?.name || "",
+          team1Id: match.teams?.[0]?.databaseTeamId || "",
+          team2Id: match.teams?.[1]?.databaseTeamId || "",
+          gameNumber:
+            activeTournamentMatch.gameNumber,
+        }
+      );
+    }
+
+    // Backwards compatibility for tournaments created before v18.
     const updatedTournament =
       structuredClone(previousTournament);
 
@@ -1179,16 +2382,23 @@ function updateTournamentFromMatch(
       completedMatchId,
     });
 
-if (team1Score > team2Score) {
-  currentSeries.team1SeriesWins += 1;
-} else if (team2Score > team1Score) {
-  currentSeries.team2SeriesWins += 1;
-}
+    if (team1Score > team2Score) {
+      currentSeries.team1SeriesWins += 1;
+    } else if (team2Score > team1Score) {
+      currentSeries.team2SeriesWins += 1;
+    }
+
+    const requiredWins = winsNeeded(
+      currentSeries.bestOf || 3
+    );
+
     const team1WonSeries =
-      currentSeries.team1SeriesWins === 2;
+      currentSeries.team1SeriesWins >=
+      requiredWins;
 
     const team2WonSeries =
-      currentSeries.team2SeriesWins === 2;
+      currentSeries.team2SeriesWins >=
+      requiredWins;
 
     if (!team1WonSeries && !team2WonSeries) {
       currentSeries.status = "In Progress";
@@ -1208,10 +2418,8 @@ if (team1Score > team2Score) {
     if (roundIndex === finalRoundIndex) {
       updatedTournament.champion =
         seriesWinner;
-
       updatedTournament.status =
         "Completed";
-
       return updatedTournament;
     }
 
@@ -1237,32 +2445,76 @@ if (team1Score > team2Score) {
 }
 
 function finishMatch() {
+  const finishSessionKey =
+    String(match.liveSessionToken || "").trim() ||
+    [
+      match.matchName,
+      match.map,
+      match.teams?.[0]?.name,
+      match.teams?.[1]?.name,
+    ].join("|");
 
-const team1DatabaseId =
-  match.teams[0].databaseTeamId;
+  if (
+    finishSessionKey &&
+    finishedMatchSessionRef.current === finishSessionKey
+  ) {
+    return;
+  }
 
-const team2DatabaseId =
-  match.teams[1].databaseTeamId;
+  // Test Lab matches can never be tournament matches. Tournament matches carry
+  // an immutable context inside the live match as well as the UI-level active
+  // reference. The embedded copy is the durable fallback if a refresh, restore,
+  // or sync race clears the separate activeTournamentMatch state.
+  const embeddedTournamentMatch = match?.tournamentContext || null;
+  let effectiveTournamentMatch = match.testMode
+    ? null
+    : activeTournamentMatch || embeddedTournamentMatch;
 
-const team1DatabaseTeam =
-  teamDatabase.find(
-    (team) =>
-      team.id === team1DatabaseId
+  if (match.testMode && activeTournamentMatch) {
+    clearActiveTournamentLink();
+  }
+
+  // v21.3: never finalize a tournament result unless the current teams, map,
+  // and expected game number still match the linked bracket series. This is
+  // the final guard after the automatic stale-link detachment effect.
+  if (effectiveTournamentMatch) {
+    const validation = validateTournamentMatchLink(
+      tournament,
+      effectiveTournamentMatch,
+      match
+    );
+
+    if (!validation.valid) {
+      clearActiveTournamentLink();
+      finishedMatchSessionRef.current = "";
+      window.alert(
+        "This match no longer matches the linked tournament series, so the tournament link was removed. Nothing was saved to the bracket. Press End Match again if you want to save this as a normal match."
+      );
+      return;
+    }
+  }
+
+  // Do not mark this session finished until the completed match has actually
+  // been persisted. If anything fails while constructing/finalizing a
+  // recovered snapshot, the End Match button must remain retryable.
+  const currentEloRankings = calculateTeamElo(matchHistory);
+
+  const currentEloByTeam = new Map(
+    currentEloRankings.map((team) => [
+      team.name.trim().toLowerCase(),
+      team.elo,
+    ])
   );
 
-const team2DatabaseTeam =
-  teamDatabase.find(
-    (team) =>
-      team.id === team2DatabaseId
-  );
+  const team1EloBefore =
+    currentEloByTeam.get(
+      match.teams[0].name.trim().toLowerCase()
+    ) ?? 50;
 
-const team1EloBefore =
-  Number(team1DatabaseTeam?.elo) ||
-  5000;
-
-const team2EloBefore =
-  Number(team2DatabaseTeam?.elo) ||
-  5000;
+  const team2EloBefore =
+    currentEloByTeam.get(
+      match.teams[1].name.trim().toLowerCase()
+    ) ?? 50;
 
   const team1Score = match.rounds.filter(
     (round) => round.winnerTeamId === "team-1"
@@ -1280,85 +2532,90 @@ const team2EloBefore =
     winnerName = match.teams[1].name;
   }
 
-let winnerElo = null;
-let loserElo = null;
+  let winnerElo = null;
+  let loserElo = null;
 
-if (team1Score > team2Score) {
-  winnerElo = team1EloBefore;
-  loserElo = team2EloBefore;
-} else if (team2Score > team1Score) {
-  winnerElo = team2EloBefore;
-  loserElo = team1EloBefore;
-}
+  if (team1Score > team2Score) {
+    winnerElo = team1EloBefore;
+    loserElo = team2EloBefore;
+  } else if (team2Score > team1Score) {
+    winnerElo = team2EloBefore;
+    loserElo = team1EloBefore;
+  }
 
-const isUpset =
-  winnerElo !== null &&
-  loserElo !== null &&
-  winnerElo < loserElo;
+  const isUpset =
+    winnerElo !== null &&
+    loserElo !== null &&
+    winnerElo < loserElo;
 
-const eloDifference =
-  isUpset
+  const eloDifference = isUpset
     ? loserElo - winnerElo
     : 0;
 
-const upsetLevel =
-  isUpset
-    ? getUpsetLevel(eloDifference)
+  const upsetLevel = isUpset
+    ? getUpsetLevelFromRatings(winnerElo, loserElo)
     : null;
 
-if (
-  activeTournamentMatch &&
-  winnerName === "Tie"
-) {
-  window.alert(
-    "Tournament matches cannot end in a tie."
-  );
-
-  return;
-}
-
-let mvpName = "";
-let highestRating = -Infinity;
-
-match.players.forEach((player) => {
-  const rawStats = calculatePlayerStats(
-    match,
-    player
-  );
-
-  const finalStats = finalizePlayerStats(
-    rawStats,
-    Number(player.adr) || 0,
-    1
-  );
-
-  const rating =
-    finalStats.playerRating === "N/A"
-      ? null
-      : Number(finalStats.playerRating);
-
-  if (
-    rating !== null &&
-    rating > highestRating
-  ) {
-    highestRating = rating;
-    mvpName = player.name;
+  if (effectiveTournamentMatch && winnerName === "Tie") {
+    window.alert("Tournament matches cannot end in a tie.");
+    finishedMatchSessionRef.current = "";
+    return;
   }
-});
+
+  let mvpName = "";
+  let highestRating = -Infinity;
+
+  match.players.forEach((player) => {
+    const rawStats = calculatePlayerStats(match, player);
+    const finalStats = finalizePlayerStats(
+      rawStats,
+      Number(player.adr) || 0,
+      1
+    );
+
+    const rating =
+      finalStats.playerRating === "N/A"
+        ? null
+        : Number(finalStats.playerRating);
+
+    if (rating !== null && rating > highestRating) {
+      highestRating = rating;
+      mvpName = player.name;
+    }
+  });
+
+  const activeProfileByName = new Map(
+    (botProfileStore?.profiles || []).map((profile) => [String(profile.name || "").trim().toLowerCase(), profile])
+  );
+  const matchWithProfileMetadata = {
+    ...match,
+    botProfileRevisionId: botProfileStore?.revisionId || null,
+    players: (match.players || []).map((player) => {
+      const profile = activeProfileByName.get(String(player.name || "").trim().toLowerCase());
+      return profile ? { ...player, botTier: profile.tier, botRole: profile.role } : player;
+    }),
+  };
+
+  const activeSeriesForCompletedMatch = effectiveTournamentMatch && tournament
+    ? getTournamentSeries(tournament, effectiveTournamentMatch)?.series || null
+    : null;
+  const completedTournamentMatch = effectiveTournamentMatch
+    ? {
+        ...structuredClone(effectiveTournamentMatch),
+        ...(activeSeriesForCompletedMatch?.veto?.selectedMaps?.length
+          ? { seriesVeto: structuredClone(activeSeriesForCompletedMatch.veto) }
+          : {}),
+      }
+    : null;
 
   const completedMatch = {
-
-    tournamentName:
-    activeTournamentMatch
-      ? tournament.name
+    tournamentName: effectiveTournamentMatch
+      ? tournament?.name || null
       : null,
-    
-    tournamentId:
-  activeTournamentMatch
-    ? tournament.id
-    : null,
-    
-    id: crypto.randomUUID(),
+    tournamentId: effectiveTournamentMatch
+      ? tournament?.id || null
+      : null,
+    id: String(match.liveSessionToken || "").trim() || crypto.randomUUID(),
     matchName: match.matchName,
     map: match.map,
     team1Name: match.teams[0].name,
@@ -1368,56 +2625,655 @@ match.players.forEach((player) => {
     winnerName,
     mvpName,
     completedAt: new Date().toLocaleString(),
-team1EloBefore,
-team2EloBefore,
-
-isUpset,
-upsetLevel,
-eloDifference,
-
-
-
-  tournamentRound:
-    activeTournamentMatch
-      ? tournament.rounds[
-          activeTournamentMatch.roundIndex
-        ].name
+    team1EloBefore,
+    team2EloBefore,
+    isUpset,
+    upsetLevel,
+    eloDifference,
+    tournamentRound: effectiveTournamentMatch
+      ? effectiveTournamentMatch.stageName ||
+        tournament?.rounds?.[effectiveTournamentMatch.roundIndex]?.name ||
+        null
       : null,
-
-  tournamentMatch:
-    activeTournamentMatch
-      ? activeTournamentMatch
+    seriesBestOf: effectiveTournamentMatch
+      ? effectiveTournamentMatch.seriesBestOf || 3
       : null,
-
-  match: structuredClone(match),
+    tournamentMatch: completedTournamentMatch,
+    testMode: Boolean(match.testMode),
+    ratingProtected: Boolean(match.testMode),
+    testSeriesId: match.testMode ? match.testSeriesId || null : null,
+    testGameNumber: match.testMode ? Number(match.testGameNumber) || 1 : null,
+    testTotalGames: match.testMode ? Number(match.testTotalGames) || 1 : null,
+    botProfileRevision: botProfileStore ? {
+      id: botProfileStore.revisionId || null,
+      fileName: botProfileStore.fileName || "botprofile.db",
+      activatedAt: botProfileStore.activatedAt || botProfileStore.importedAt || null,
+      calibrationScope: botProfileStore.calibrationScope || null,
+    } : null,
+    match: structuredClone(matchWithProfileMetadata),
   };
 
-  setMatchHistory((previousHistory) => [
+  if (match.testMode) {
+    const existingSeries =
+      testLab?.activeSeries?.id === match.testSeriesId
+        ? testLab.activeSeries
+        : null;
+
+    const baseSeries = existingSeries || {
+      id: match.testSeriesId || crypto.randomUUID(),
+      team1Id: match.teams?.[0]?.databaseTeamId || null,
+      team1Name: match.teams?.[0]?.name || "Team 1",
+      team2Id: match.teams?.[1]?.databaseTeamId || null,
+      team2Name: match.teams?.[1]?.name || "Team 2",
+      totalGames: Number(match.testTotalGames) || Number(match.testGameNumber) || 1,
+      createdAt: new Date().toISOString(),
+      matches: [],
+    };
+
+    const alreadySaved = (baseSeries.matches || []).some(
+      (savedMatch) => savedMatch.id === completedMatch.id
+    );
+    const nextMatches = alreadySaved
+      ? baseSeries.matches || []
+      : [...(baseSeries.matches || []), completedMatch];
+
+    const updatedTestLab = {
+      version: 1,
+      activeSeries: {
+        ...baseSeries,
+        matches: nextMatches,
+        updatedAt: new Date().toISOString(),
+      },
+      seriesHistory: testLab?.seriesHistory || [],
+    };
+
+    setTestLab(updatedTestLab);
+    safeLocalStorageSet("csmtTestLab", JSON.stringify(updatedTestLab));
+
+    // Test results are intentionally excluded from Match History, Team Elo,
+    // map ratings, records, career stats, news, and tournament calculations.
+    void backendSync.syncBackupNow?.(
+      createFullBackup({
+        currentMatch: null,
+        matchHistory,
+        teamDatabase,
+        playerDatabase,
+        tournament,
+        tournamentHistory,
+        activeTournamentMatch: null,
+        testLab: updatedTestLab,
+        seasonStore,
+        botProfileStore,
+        powerRankingSnapshots,
+      })
+    );
+
+    localStorage.removeItem("savedCounterStrikeMatch");
+    setHasSavedMatch(false);
+    setLastSavedAt("");
+    finishedMatchSessionRef.current = finishSessionKey;
+    clearActiveTournamentLink();
+
+    void backendSync.completeLiveSession?.();
+
+    setLiveSummaryBackPage("test-lab");
+    setPage("summary");
+    return;
+  }
+
+  const updatedMatchHistory = [
     completedMatch,
-    ...previousHistory,
-  ]);
+    ...matchHistory,
+  ];
 
-if (activeTournamentMatch) {
-  updateTournamentFromMatch(
-  winnerName,
-  team1Score,
-  team2Score,
-  completedMatch.id,
-  match.map
-);
-}
+  // Persist Match History and the bracket mutation as one coherent snapshot.
+  // v26.5.2 fixes a race where the durable backup could contain the completed
+  // match while still containing the pre-map tournament bracket. That made later
+  // maps look like normal matches and left the series stuck In Progress.
+  safeLocalStorageSet(
+    "counterStrikeMatchHistory",
+    JSON.stringify(updatedMatchHistory)
+  );
+  setMatchHistory(updatedMatchHistory);
 
+  let tournamentAfterCompletion = tournament;
+  if (effectiveTournamentMatch && tournament) {
+    tournamentAfterCompletion = applyCompletedMapToTournament(
+      tournament,
+      effectiveTournamentMatch,
+      {
+        winnerName,
+        team1Score,
+        team2Score,
+        completedMatchId: completedMatch.id,
+        mapName: match.map,
+        team1Name: match.teams?.[0]?.name || "",
+        team2Name: match.teams?.[1]?.name || "",
+        team1Id: match.teams?.[0]?.databaseTeamId || "",
+        team2Id: match.teams?.[1]?.databaseTeamId || "",
+        gameNumber: effectiveTournamentMatch.gameNumber,
+      }
+    );
+    setTournament(tournamentAfterCompletion);
+    setSelectedSeries((previousSeries) => {
+      if (!previousSeries || String(previousSeries.id || "") !== String(effectiveTournamentMatch.matchId || "")) {
+        return previousSeries;
+      }
+      const refreshed = locateActiveTournamentSeries(tournamentAfterCompletion, previousSeries.id)?.series;
+      return refreshed
+        ? {
+            ...previousSeries,
+            ...structuredClone(refreshed),
+            tournamentId: tournamentAfterCompletion.id || previousSeries.tournamentId || "",
+            tournamentName: tournamentAfterCompletion.name || previousSeries.tournamentName || "",
+          }
+        : previousSeries;
+    });
+    safeLocalStorageSet(
+      "counterStrikeTournament",
+      JSON.stringify(tournamentAfterCompletion)
+    );
+  }
+
+  // A completed match should not remain the durable current-match snapshot.
+  // The exact bracket state produced by this map is included in the same backup.
+  void backendSync.syncBackupNow?.(
+    createFullBackup({
+      currentMatch: null,
+      matchHistory: updatedMatchHistory,
+      teamDatabase,
+      playerDatabase,
+      tournament: tournamentAfterCompletion,
+      tournamentHistory,
+      activeTournamentMatch: effectiveTournamentMatch,
+      testLab,
+      seasonStore,
+      botProfileStore,
+      powerRankingSnapshots,
+    })
+  );
+
+  // Completed matches must never remain resumable.
+  localStorage.removeItem("savedCounterStrikeMatch");
+  setHasSavedMatch(false);
+  setLastSavedAt("");
+
+  finishedMatchSessionRef.current = finishSessionKey;
+
+  void backendSync.completeLiveSession?.();
+
+  setLiveSummaryBackPage(
+    effectiveTournamentMatch ? "tournament" : "live-match"
+  );
   setPage("summary");
 }
 
-function viewHistoryStats(savedMatch) {
+async function recoverSeriesMapFromLog(series, game, file) {
+  if (!file) {
+    throw new Error("Choose a CS:GO .log file first.");
+  }
+
+  if (!tournament || !series?.id) {
+    throw new Error("This recovery tool is only available for the active tournament.");
+  }
+
+  let tournamentRef = null;
+
+  for (const group of tournament.groupStage?.groups || []) {
+    const located = getTournamentSeries(tournament, {
+      stageType: "group",
+      groupId: group.id,
+      matchId: series.id,
+    });
+    if (located) {
+      tournamentRef = located;
+      break;
+    }
+  }
+
+  if (!tournamentRef) {
+    tournamentRef = getTournamentSeries(tournament, {
+      matchId: series.id,
+    });
+  }
+
+  if (!tournamentRef) {
+    throw new Error("The selected tournament series could not be found in the active bracket.");
+  }
+
+  const logText = await file.text();
+  const result = reconstructTournamentMapFromLog({
+    logText,
+    fileName: file.name,
+    selectedSeries: series,
+    game,
+    tournament,
+    matchHistory,
+    playerDatabase,
+    tournamentRef,
+  });
+
+  if (result.alreadyRecovered) {
+    return {
+      alreadyRecovered: true,
+      completedMatch: result.completedMatch,
+      roundsCompleted: result.completedMatch?.match?.logTracking?.roundsCompleted || 0,
+    };
+  }
+
+  const completedMatch = result.completedMatch;
+  const updatedMatchHistory = [
+    completedMatch,
+    ...matchHistory.filter(
+      (savedMatch) => String(savedMatch?.id || "") !== String(completedMatch.id)
+    ),
+  ];
+
+  let nextTournament = tournament;
+  if (!String(game.completedMatchId || "").trim()) {
+    nextTournament = structuredClone(tournament);
+    let nextRef = null;
+
+    for (const group of nextTournament.groupStage?.groups || []) {
+      const located = getTournamentSeries(nextTournament, {
+        stageType: "group",
+        groupId: group.id,
+        matchId: series.id,
+      });
+      if (located) {
+        nextRef = located;
+        break;
+      }
+    }
+
+    if (!nextRef) {
+      nextRef = getTournamentSeries(nextTournament, { matchId: series.id });
+    }
+
+    const targetGame = nextRef?.series?.games?.find(
+      (candidate) => Number(candidate.gameNumber) === Number(game.gameNumber)
+    );
+    if (targetGame) {
+      targetGame.completedMatchId = completedMatch.id;
+      setTournament(nextTournament);
+      setSelectedSeries((previousSeries) => {
+        if (!previousSeries || previousSeries.id !== series.id) return previousSeries;
+        return {
+          ...previousSeries,
+          games: (previousSeries.games || []).map((candidate) =>
+            Number(candidate.gameNumber) === Number(game.gameNumber)
+              ? { ...candidate, completedMatchId: completedMatch.id }
+              : candidate
+          ),
+        };
+      });
+    }
+  }
+
+  safeLocalStorageSet(
+    "counterStrikeMatchHistory",
+    JSON.stringify(updatedMatchHistory)
+  );
+  setMatchHistory(updatedMatchHistory);
+
+  const recoveryBackup = createFullBackup({
+    currentMatch: hasSavedMatch
+      ? {
+          match,
+          currentRoundIndex,
+          savedAt: lastSavedAt,
+        }
+      : null,
+    matchHistory: updatedMatchHistory,
+    teamDatabase,
+    playerDatabase,
+    tournament: nextTournament,
+    tournamentHistory,
+    activeTournamentMatch,
+    testLab,
+    seasonStore,
+    botProfileStore,
+    powerRankingSnapshots,
+  });
+
+  const syncResult = await backendSync.syncBackupNow?.(recoveryBackup);
+  if (syncResult === false) {
+    throw new Error("The match was rebuilt locally, but Railway did not confirm the save. Try the recovery again once the connection is stable.");
+  }
+
+  return {
+    alreadyRecovered: false,
+    completedMatch,
+    roundsCompleted: result.snapshot?.roundsCompleted || 0,
+    matchedPlayers: result.snapshot?.diagnostics?.matchedPlayers || 0,
+  };
+}
+
+
+function locateActiveTournamentSeries(inputTournament, seriesId) {
+  if (!inputTournament || !seriesId) return null;
+  for (const group of inputTournament.groupStage?.groups || []) {
+    const located = getTournamentSeries(inputTournament, {
+      stageType: "group",
+      groupId: group.id,
+      matchId: seriesId,
+    });
+    if (located) return located;
+  }
+  return getTournamentSeries(inputTournament, { matchId: seriesId });
+}
+
+function hydrateSeriesFromTournamentSources(series) {
+  if (!series?.id) return structuredClone(series);
+
+  const requestedTournamentId = String(series.tournamentId || "").trim();
+  const sources = [
+    tournament,
+    ...(tournamentHistory || []),
+  ].filter(Boolean);
+  const orderedSources = requestedTournamentId
+    ? [
+        ...sources.filter((candidate) => String(candidate?.id || "").trim() === requestedTournamentId),
+        ...sources.filter((candidate) => String(candidate?.id || "").trim() !== requestedTournamentId),
+      ]
+    : sources;
+
+  for (const candidateTournament of orderedSources) {
+    if (requestedTournamentId && String(candidateTournament?.id || "").trim() !== requestedTournamentId) continue;
+    const located = locateActiveTournamentSeries(candidateTournament, series.id);
+    if (!located?.series) continue;
+
+    const authoritative = structuredClone(located.series);
+    return {
+      ...structuredClone(series),
+      ...authoritative,
+      tournamentId: candidateTournament.id || series.tournamentId || "",
+      tournamentName: candidateTournament.name || series.tournamentName || "",
+      roundName: series.roundName || located.stageName || "",
+      matchNumber: series.matchNumber,
+      sourceRef: series.sourceRef,
+    };
+  }
+
+  return structuredClone(series);
+}
+
+function recalculateSeriesAfterGameEdit(series) {
+  const games = series.games || [];
+  let team1Wins = 0;
+  let team2Wins = 0;
+  games.forEach((savedGame) => {
+    if (Number(savedGame.team1Score) > Number(savedGame.team2Score)) team1Wins += 1;
+    else if (Number(savedGame.team2Score) > Number(savedGame.team1Score)) team2Wins += 1;
+  });
+
+  series.team1SeriesWins = team1Wins;
+  series.team2SeriesWins = team2Wins;
+  const requiredWins = winsNeeded(series.bestOf || 3);
+  if (team1Wins >= requiredWins) {
+    series.winner = series.team1;
+    series.status = "Completed";
+  } else if (team2Wins >= requiredWins) {
+    series.winner = series.team2;
+    series.status = "Completed";
+  } else {
+    series.winner = null;
+    series.status = games.length > 0 ? "In Progress" : "Pending";
+  }
+}
+
+function hasPlayedGslDependentMatch(tournamentRef) {
+  if (tournamentRef?.stageType !== "group" || tournamentRef.group?.format !== "GSL") return false;
+  const sourceId = tournamentRef.series?.id;
+  return (tournamentRef.group.matches || []).some((match) =>
+    (match.team1Source?.matchId === sourceId || match.team2Source?.matchId === sourceId) &&
+    ((match.games || []).length > 0 || match.status === "Completed")
+  );
+}
+
+async function reconnectSavedTournamentMatch(series, savedMatch) {
+  if (!tournament || !series?.id) throw new Error("Reconnect is only available for the active tournament.");
+  if (!savedMatch?.id) throw new Error("The saved match could not be identified.");
+
+  let nextTournament = structuredClone(tournament);
+  const nextRef = locateActiveTournamentSeries(nextTournament, series.id);
+  if (!nextRef?.series) throw new Error("The selected tournament series could not be found.");
+
+  const normalize = (value) => String(value || "").trim().toLowerCase();
+  const team1Name = nextRef.series.team1?.name || "";
+  const team2Name = nextRef.series.team2?.name || "";
+  const savedTeam1 = savedMatch.team1Name || savedMatch.match?.teams?.[0]?.name || "";
+  const savedTeam2 = savedMatch.team2Name || savedMatch.match?.teams?.[1]?.name || "";
+  const direct = normalize(savedTeam1) === normalize(team1Name) && normalize(savedTeam2) === normalize(team2Name);
+  const reverse = normalize(savedTeam1) === normalize(team2Name) && normalize(savedTeam2) === normalize(team1Name);
+  if (!direct && !reverse) throw new Error("That saved match does not belong to these two teams.");
+
+  if ((nextRef.series.games || []).some((game) => String(game.completedMatchId || "") === String(savedMatch.id))) {
+    throw new Error("That match is already attached to this series.");
+  }
+
+  const embeddedRounds = Array.isArray(savedMatch.match?.rounds) ? savedMatch.match.rounds : [];
+  const embedded1 = embeddedRounds.filter((round) => round?.winnerTeamId === "team-1").length;
+  const embedded2 = embeddedRounds.filter((round) => round?.winnerTeamId === "team-2").length;
+  const raw1 = Number.isFinite(Number(savedMatch.team1Score)) ? Number(savedMatch.team1Score) : embedded1;
+  const raw2 = Number.isFinite(Number(savedMatch.team2Score)) ? Number(savedMatch.team2Score) : embedded2;
+  const team1Score = direct ? raw1 : raw2;
+  const team2Score = direct ? raw2 : raw1;
+  if (team1Score === team2Score) throw new Error("The saved match does not contain a completed winner.");
+
+  const nameGameMatch = String(savedMatch.matchName || savedMatch.match?.matchName || "")
+    .match(/\bMap\s+(\d+)\b/i);
+  const nameGameNumber = Number(nameGameMatch?.[1]);
+  const requestedGameNumber = Number(
+    savedMatch.tournamentMatch?.gameNumber ||
+    savedMatch.match?.tournamentContext?.gameNumber ||
+    nameGameNumber
+  );
+  const usedNumbers = new Set((nextRef.series.games || []).map((game) => Number(game.gameNumber)));
+  let gameNumber = Number.isFinite(requestedGameNumber) && requestedGameNumber > 0 ? requestedGameNumber : (nextRef.series.games || []).length + 1;
+  if (usedNumbers.has(gameNumber)) gameNumber = Math.max(0, ...usedNumbers) + 1;
+
+  const recoveredGame = {
+    gameNumber,
+    map: savedMatch.map || savedMatch.match?.map || "Unknown Map",
+    team1Score,
+    team2Score,
+    winner: team1Score > team2Score ? team1Name : team2Name,
+    completedMatchId: savedMatch.id,
+  };
+  nextRef.series.games = [...(nextRef.series.games || []), recoveredGame].sort((a, b) => Number(a.gameNumber) - Number(b.gameNumber));
+  recalculateSeriesAfterGameEdit(nextRef.series);
+  nextTournament = resolveTournamentParticipants(nextTournament);
+
+  setTournament(nextTournament);
+  setSelectedSeries({ ...structuredClone(locateActiveTournamentSeries(nextTournament, series.id)?.series || nextRef.series), tournamentId: nextTournament?.id || "", tournamentName: nextTournament?.name || "" });
+
+  const repairBackup = createFullBackup({
+    currentMatch: hasSavedMatch ? { match, currentRoundIndex, savedAt: lastSavedAt } : null,
+    matchHistory,
+    teamDatabase,
+    playerDatabase,
+    tournament: nextTournament,
+    tournamentHistory,
+    activeTournamentMatch: null,
+    testLab,
+    seasonStore,
+    botProfileStore,
+    powerRankingSnapshots,
+  });
+  const syncResult = await backendSync.syncBackupNow?.(repairBackup);
+  if (syncResult === false) {
+    throw new Error("The match was reattached locally, but Railway did not confirm the save. Try again once the connection is stable.");
+  }
+  setActiveTournamentMatch(null);
+  return { game: recoveredGame };
+}
+
+async function repairSeriesMapFromLog(series, game, file) {
+  if (!file) throw new Error("Choose the full CS:GO .log file first.");
+  if (!tournament || !series?.id) throw new Error("Repair is only available for the active tournament.");
+
+  const tournamentRef = locateActiveTournamentSeries(tournament, series.id);
+  if (!tournamentRef) throw new Error("The selected tournament series could not be found.");
+  const originalSavedMatch = resolveSeriesGameMatch(matchHistory, series, game);
+  if (!originalSavedMatch) throw new Error("No saved match exists for this map. Use Recover Stats From Log instead.");
+
+  const logText = await file.text();
+  const historyWithoutOriginal = matchHistory.filter(
+    (savedMatch) => String(savedMatch?.id || "") !== String(originalSavedMatch.id)
+  );
+  const result = reconstructTournamentMapFromLog({
+    logText,
+    fileName: file.name,
+    selectedSeries: series,
+    game,
+    tournament,
+    matchHistory: historyWithoutOriginal,
+    playerDatabase,
+    tournamentRef,
+    allowReplace: true,
+  });
+
+  const completedMatch = result.completedMatch;
+  if (!completedMatch || completedMatch.winnerName === "Tie") {
+    throw new Error("The selected log did not produce a completed winner.");
+  }
+
+  const oldWinner = String(game.winner || "").trim().toLowerCase();
+  const newWinner = String(completedMatch.winnerName || "").trim().toLowerCase();
+  if ((tournamentRef.stageType !== "group" || hasPlayedGslDependentMatch(tournamentRef)) && oldWinner && oldWinner !== newWinner) {
+    throw new Error("This repair changes the winner of a bracket series or a GSL series after a dependent match has started. Void/replay the later match first.");
+  }
+
+  let nextTournament = structuredClone(tournament);
+  const nextRef = locateActiveTournamentSeries(nextTournament, series.id);
+  const targetGame = nextRef?.series?.games?.find(
+    (candidate) => Number(candidate.gameNumber) === Number(game.gameNumber)
+  );
+  if (!targetGame) throw new Error("The tournament game could not be updated.");
+
+  targetGame.map = completedMatch.map || targetGame.map;
+  targetGame.team1Score = completedMatch.team1Score;
+  targetGame.team2Score = completedMatch.team2Score;
+  targetGame.winner = completedMatch.winnerName;
+  targetGame.completedMatchId = originalSavedMatch.id;
+  completedMatch.id = originalSavedMatch.id;
+  recalculateSeriesAfterGameEdit(nextRef.series);
+  nextTournament = resolveTournamentParticipants(nextTournament);
+
+  const updatedMatchHistory = [
+    completedMatch,
+    ...historyWithoutOriginal,
+  ];
+
+  setTournament(nextTournament);
+  setSelectedSeries({ ...structuredClone(locateActiveTournamentSeries(nextTournament, series.id)?.series || nextRef.series), tournamentId: nextTournament?.id || "", tournamentName: nextTournament?.name || "" });
+  setMatchHistory(updatedMatchHistory);
+  safeLocalStorageSet("counterStrikeMatchHistory", JSON.stringify(updatedMatchHistory));
+
+  const repairBackup = createFullBackup({
+    currentMatch: hasSavedMatch ? { match, currentRoundIndex, savedAt: lastSavedAt } : null,
+    matchHistory: updatedMatchHistory,
+    teamDatabase,
+    playerDatabase,
+    tournament: nextTournament,
+    tournamentHistory,
+    activeTournamentMatch,
+    testLab,
+    seasonStore,
+    botProfileStore,
+    powerRankingSnapshots,
+  });
+  const syncResult = await backendSync.syncBackupNow?.(repairBackup);
+  if (syncResult === false) {
+    throw new Error("The repair was applied locally, but Railway did not confirm the save. Try again once the connection is stable.");
+  }
+
+  return {
+    completedMatch,
+    roundsCompleted: result.snapshot?.roundsCompleted || completedMatch.match?.logTracking?.roundsCompleted || 0,
+    matchedPlayers: result.snapshot?.diagnostics?.matchedPlayers || 10,
+  };
+}
+
+async function voidGroupSeriesMapForReplay(series, game) {
+  if (!tournament || !series?.id) throw new Error("Void/replay is only available for the active tournament.");
+  const tournamentRef = locateActiveTournamentSeries(tournament, series.id);
+  if (!tournamentRef) throw new Error("The selected tournament series could not be found.");
+  if (tournamentRef.stageType !== "group") {
+    throw new Error("Automatic void/replay is currently limited to group-stage matches so later bracket routing cannot be corrupted.");
+  }
+  if (hasPlayedGslDependentMatch(tournamentRef)) {
+    throw new Error("A later GSL match already depends on this result. Void/replay the later match first.");
+  }
+
+  const originalSavedMatch = resolveSeriesGameMatch(matchHistory, series, game);
+  if (!originalSavedMatch) throw new Error("No saved match exists for this map.");
+
+  let nextTournament = structuredClone(tournament);
+  const nextRef = locateActiveTournamentSeries(nextTournament, series.id);
+  nextRef.series.games = (nextRef.series.games || []).filter(
+    (candidate) => Number(candidate.gameNumber) !== Number(game.gameNumber)
+  );
+  recalculateSeriesAfterGameEdit(nextRef.series);
+  nextTournament = resolveTournamentParticipants(nextTournament);
+
+  const updatedMatchHistory = matchHistory.filter(
+    (savedMatch) => String(savedMatch?.id || "") !== String(originalSavedMatch.id)
+  );
+
+  setTournament(nextTournament);
+  setSelectedSeries({ ...structuredClone(locateActiveTournamentSeries(nextTournament, series.id)?.series || nextRef.series), tournamentId: nextTournament?.id || "", tournamentName: nextTournament?.name || "" });
+  setMatchHistory(updatedMatchHistory);
+  setActiveTournamentMatch(null);
+  safeLocalStorageSet("counterStrikeMatchHistory", JSON.stringify(updatedMatchHistory));
+
+  const repairBackup = createFullBackup({
+    currentMatch: hasSavedMatch ? { match, currentRoundIndex, savedAt: lastSavedAt } : null,
+    matchHistory: updatedMatchHistory,
+    teamDatabase,
+    playerDatabase,
+    tournament: nextTournament,
+    tournamentHistory,
+    activeTournamentMatch: null,
+    testLab,
+    seasonStore,
+    botProfileStore,
+    powerRankingSnapshots,
+  });
+  const syncResult = await backendSync.syncBackupNow?.(repairBackup);
+  if (syncResult === false) {
+    throw new Error("The match was voided locally, but Railway did not confirm the save.");
+  }
+
+  return { removedMatchId: originalSavedMatch.id };
+}
+
+async function viewHistoryStats(savedMatch) {
+  let resolved = savedMatch;
+
+  if (hostedBootstrap && savedMatch?.id && (savedMatch?._archiveCompact || savedMatch?.match?.archiveCompact)) {
+    try {
+      const full = await getBackendItem("matches", savedMatch.id);
+      if (full?.match) resolved = full;
+    } catch (error) {
+      console.warn("[CSMT] Could not load full archived match detail; using compact history data.", error);
+    }
+  }
+
   setSelectedHistoryMatch({
-    ...savedMatch.match,
-    completedAt: savedMatch.completedAt,
+    ...(resolved.match || resolved),
+    completedAt: resolved.completedAt,
   });
 
   setSummaryBackPage("match-history");
   setPage("history-summary");
+}
+
+function viewHistorySeries(series) {
+  setSelectedSeries(hydrateSeriesFromTournamentSources(series));
+  setSeriesDetailsBackPage("match-history");
+  setPage("series-details");
 }
 
 function returnToTournament() {
@@ -1448,13 +3304,57 @@ function viewTournamentReplay(
   setPage("tournament-replay");
 }
 
+function viewTournamentStats(savedTournament) {
+  setTournamentStatsTournament(structuredClone(savedTournament));
+  setTournamentStatsBackPage("tournament-history");
+  setPage("tournament-stats");
+}
+
+  const activeAdminPage = adminNavigationPage(page);
+
   return (
-    <main className="app">
+    <main className="app admin-app-v24">
+      <aside className="admin-sidebar-v24">
+        <button className="admin-sidebar-brand-v24" type="button" onClick={() => setPage("home")}>
+          <span>CS</span>
+          <div><strong>CS LEGACY</strong><small>ADMIN CENTER · V24</small></div>
+        </button>
+
+        <nav aria-label="Admin navigation">
+          {ADMIN_NAV_SECTIONS.map((section) => (
+            <section key={section.label} className="admin-nav-section-v24">
+              <span>{section.label}</span>
+              {section.items.map(([target, icon, label]) => (
+                <button
+                  className={activeAdminPage === target ? "active" : ""}
+                  type="button"
+                  key={target}
+                  onClick={() => setPage(target)}
+                >
+                  <i aria-hidden="true">{icon}</i>
+                  <strong>{label}</strong>
+                </button>
+              ))}
+            </section>
+          ))}
+        </nav>
+
+        <div className="admin-sidebar-status-v24">
+          <span className={hasSavedMatch ? "live" : ""} />
+          <div>
+            <strong>{hasSavedMatch ? "Match session saved" : "Ready for next match"}</strong>
+            <small>{tournament ? tournament.name : `${teamDatabase.length} teams · ${playerDatabase.filter((player) => player.active !== false).length} players`}</small>
+          </div>
+        </div>
+      </aside>
+
+      <div className="admin-workspace-v24">
 {page === "home" && (
   <HomePage
     setPage={setPage}
     hasSavedMatch={hasSavedMatch}
     loadMatch={loadMatch}
+    onStartNewMatch={startStandardMatchSetup}
     teamDatabase={teamDatabase}
     playerDatabase={playerDatabase}
     setSelectedPlayerName={
@@ -1469,6 +3369,10 @@ function viewTournamentReplay(
     setTeamProfileBackPage={
       setTeamProfileBackPage
     }
+    matchHistory={matchHistory}
+    tournament={tournament}
+    seasonStore={seasonStore}
+    backendSync={backendSync}
   />
 )}
 
@@ -1495,13 +3399,21 @@ function viewTournamentReplay(
     currentRoundIndex={currentRoundIndex}
     goToPreviousRound={goToPreviousRound}
     goToNextRound={goToNextRound}
+    goToLiveRound={goToLiveRound}
+    isFollowingLiveRound={isFollowingLiveRound}
     updatePlayerRoundStat={updatePlayerRoundStat}
     updateRoundWinner={updateRoundWinner}
     loadMatch={loadMatch}
     deleteSavedMatch={deleteSavedMatch}
     lastSavedAt={lastSavedAt}
     finishMatch={finishMatch}
+    openStats={() => {
+      setLiveSummaryBackPage(match.testMode ? "test-lab" : "live-match");
+      setPage("summary");
+    }}
     deleteCurrentRound={deleteCurrentRound}
+    applyCsgoLogSnapshot={applyCsgoLogSnapshot}
+    backendSync={backendSync}
   />
 )}
 
@@ -1513,11 +3425,7 @@ function viewTournamentReplay(
   readOnly={false}
   updatePlayerAdr={updatePlayerAdr}
   resetMatch={resetMatch}
-  backPage={
-    activeTournamentMatch
-      ? "tournament"
-      : "live-match"
-  }
+  backPage={liveSummaryBackPage}
   playerProfileBackPage="summary"
   setSelectedPlayerName={setSelectedPlayerName}
   setPlayerProfileBackPage={setPlayerProfileBackPage}
@@ -1525,6 +3433,12 @@ function viewTournamentReplay(
   setTeamProfileBackPage={setTeamProfileBackPage}
   teamProfileBackPage="summary"
   returnToTournament={returnToTournament}
+  matchHistory={matchHistory}
+  teamDatabase={teamDatabase}
+  playerDatabase={playerDatabase}
+  botProfileStore={botProfileStore}
+  seasonStore={seasonStore}
+  tournamentHistory={tournamentHistory}
 />
 )}
 
@@ -1535,6 +3449,9 @@ function viewTournamentReplay(
     deleteHistoryMatch={deleteHistoryMatch}
     clearMatchHistory={clearMatchHistory}
     viewHistoryStats={viewHistoryStats}
+    viewHistorySeries={viewHistorySeries}
+    toggleMatchFavorite={toggleMatchFavorite}
+    updateMatchNotes={updateMatchNotes}
   />
 )}
 
@@ -1554,25 +3471,37 @@ function viewTournamentReplay(
   setSelectedTeamName={setSelectedTeamName}
 setTeamProfileBackPage={setTeamProfileBackPage}
 teamProfileBackPage="history-summary"
+matchHistory={matchHistory}
+teamDatabase={teamDatabase}
+playerDatabase={playerDatabase}
+botProfileStore={botProfileStore}
+seasonStore={seasonStore}
+tournamentHistory={tournamentHistory}
 />
   )}
 
 {page === "leaderboard" && (
   <PlayerLeaderboardPage
     matchHistory={matchHistory}
+    playerDatabase={playerDatabase}
     setPage={setPage}
     setSelectedPlayerName={setSelectedPlayerName}
     setPlayerProfileBackPage={setPlayerProfileBackPage}
+    seasonStore={seasonStore}
+    tournamentHistory={tournamentHistory}
   />
 )}
 
 {page === "player-profile" && (
 <PlayerProfilePage
   playerName={selectedPlayerName}
+  playerDatabase={playerDatabase}
   matchHistory={matchHistory}
   tournamentHistory={
     tournamentHistory
   }
+  seasonStore={seasonStore}
+  powerRankingSnapshots={powerRankingSnapshots}
   setPage={setPage}
   setSelectedHistoryMatch={
     setSelectedHistoryMatch
@@ -1589,6 +3518,7 @@ teamProfileBackPage="history-summary"
   setTeamProfileBackPage={
     setTeamProfileBackPage
   }
+  setSelectedPlayerName={setSelectedPlayerName}
 />
 )}
 
@@ -1609,6 +3539,9 @@ teamProfileBackPage="history-summary"
 <TeamProfilePage
   matchHistory={matchHistory}
   tournamentHistory={tournamentHistory}
+  seasonStore={seasonStore}
+  teamDatabase={teamDatabase}
+  playerDatabase={playerDatabase}
   selectedTeamName={selectedTeamName}
     setPage={setPage}
     backPage={teamProfileBackPage}
@@ -1645,6 +3578,15 @@ setSummaryBackPage={
   setSeriesDetailsBackPage={
     setSeriesDetailsBackPage
   }
+  onOpenStats={() => {
+    setTournamentStatsTournament(tournament);
+    setTournamentStatsBackPage("tournament");
+    setPage("tournament-stats");
+  }}
+  seasonStore={seasonStore}
+  setSeasonStore={setSeasonStore}
+  powerRankingSnapshots={powerRankingSnapshots}
+  tournamentHistory={tournamentHistory}
 />
 )}
 
@@ -1656,9 +3598,9 @@ setSummaryBackPage={
     clearTournamentHistory={
       clearTournamentHistory
     }
-    viewTournamentReplay={
-      viewTournamentReplay
-    }
+    viewTournamentReplay={viewTournamentReplay}
+    viewTournamentStats={viewTournamentStats}
+    matchHistory={matchHistory}
   />
 )}
 
@@ -1690,6 +3632,17 @@ setSummaryBackPage={
       setSummaryBackPage
     }
     backPage={seriesDetailsBackPage}
+    onRecoverMissingMap={recoverSeriesMapFromLog}
+    onReconnectSavedMatch={seriesDetailsBackPage === "tournament" ? reconnectSavedTournamentMatch : null}
+    onRepairCompletedMap={seriesDetailsBackPage === "tournament" ? repairSeriesMapFromLog : null}
+    onVoidGroupMap={seriesDetailsBackPage === "tournament" ? voidGroupSeriesMapForReplay : null}
+    onUpdateVeto={seriesDetailsBackPage === "tournament" ? updateTournamentSeriesVeto : null}
+    onStartSeries={seriesDetailsBackPage === "tournament" ? (ref) => startTournamentMatch(ref, undefined, false) : null}
+    teamDatabase={teamDatabase}
+    playerDatabase={playerDatabase}
+    botProfileStore={botProfileStore}
+    seasonStore={seasonStore}
+    tournamentHistory={tournamentHistory}
   />
 )}
 
@@ -1702,6 +3655,26 @@ setSummaryBackPage={
       setPlayerDatabase
     }
     setPage={setPage}
+  />
+)}
+
+
+{page === "seasons" && (
+  <SeasonsPage
+    seasonStore={seasonStore}
+    setSeasonStore={setSeasonStore}
+    tournamentHistory={tournamentHistory}
+    tournament={tournament}
+    matchHistory={matchHistory}
+    teamDatabase={teamDatabase}
+    playerDatabase={playerDatabase}
+    backendSync={backendSync}
+    setPage={setPage}
+    setSelectedPlayerName={setSelectedPlayerName}
+    setPlayerProfileBackPage={setPlayerProfileBackPage}
+    setSelectedTeamName={setSelectedTeamName}
+    setTeamProfileBackPage={setTeamProfileBackPage}
+    viewTournamentReplay={viewTournamentReplay}
   />
 )}
 
@@ -1735,11 +3708,12 @@ setSummaryBackPage={
 )}
 
 {page === "tournament-stats" &&
-  tournament && (
+  (tournamentStatsTournament || tournament) && (
     <TournamentStatsPage
-      tournament={tournament}
+      tournament={tournamentStatsTournament || tournament}
       matchHistory={matchHistory}
       setPage={setPage}
+      backPage={tournamentStatsBackPage}
       setSelectedPlayerName={
         setSelectedPlayerName
       }
@@ -1784,9 +3758,82 @@ setSummaryBackPage={
   setTournamentReplayBackPage={
   setTournamentReplayBackPage
   }
+  setSelectedSeries={setSelectedSeries}
+  powerRankingSnapshots={powerRankingSnapshots}
+  seasonStore={seasonStore}
 />
 )}
 
+{page === "compare" && (
+  <ComparisonPage
+    setPage={setPage}
+    matchHistory={matchHistory}
+    playerDatabase={playerDatabase}
+    teamDatabase={teamDatabase}
+  />
+)}
+
+{page === "test-lab" && (
+  <TestLabPage
+    testLab={testLab}
+    teamDatabase={teamDatabase}
+    playerDatabase={playerDatabase}
+    setPage={setPage}
+    startTestSeries={startTestSeries}
+    startNextTestMatch={startNextTestMatch}
+    archiveActiveTestSeries={archiveActiveTestSeries}
+    clearTestLab={clearTestLab}
+    viewTestStats={viewTestStats}
+  />
+)}
+
+{page === "data-center" && (
+  <DataCenterPage
+    setPage={setPage}
+    matchHistory={matchHistory}
+    teamDatabase={teamDatabase}
+    playerDatabase={playerDatabase}
+    tournament={tournament}
+    tournamentHistory={tournamentHistory}
+    onImportMatch={importMatchJson}
+    onImportTournament={importTournamentJson}
+    onCreateTournamentExport={createTournamentExport}
+    onCreateFullBackup={createAppBackup}
+    onRestoreFullBackup={restoreAppBackup}
+    backendSync={backendSync}
+  />
+)}
+
+{page === "bot-profile-center" && (
+  <BotProfileCenterPage
+    setPage={setPage}
+    store={botProfileStore}
+    setStore={setBotProfileStore}
+    playerDatabase={playerDatabase}
+    teamDatabase={teamDatabase}
+    matchHistory={matchHistory}
+    seasonStore={seasonStore}
+    tournamentHistory={tournamentHistory}
+  />
+)}
+
+{page === "power-rankings" && (
+  <PowerRankingsPage
+    setPage={setPage}
+    matchHistory={matchHistory}
+    teamDatabase={teamDatabase}
+    playerDatabase={playerDatabase}
+    snapshots={powerRankingSnapshots}
+    setSelectedTeamName={setSelectedTeamName}
+    setTeamProfileBackPage={setTeamProfileBackPage}
+    setSelectedPlayerName={setSelectedPlayerName}
+    setPlayerProfileBackPage={setPlayerProfileBackPage}
+    seasonStore={seasonStore}
+    tournamentHistory={tournamentHistory}
+    tournament={tournament}
+  />
+)}
+      </div>
     </main>
   );
 }

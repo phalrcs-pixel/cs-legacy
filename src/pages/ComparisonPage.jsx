@@ -1,0 +1,245 @@
+import { useMemo, useState } from "react";
+import {
+  aggregatePlayerCareer,
+  aggregateTeamCareer,
+  getUniquePlayerNames,
+  getUniqueTeamNames,
+  summarizeMatch,
+} from "../utils/comparisonStats";
+import { findPlayerProfile, getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
+
+function comparisonPlayerLabel(name, playerDatabase) {
+  const profile = findPlayerProfile(playerDatabase, name) || { name };
+  const version = getPlayerVersionLabel(profile);
+  return `${getPlayerDisplayName(profile)}${version ? ` · ${version}` : ""}`;
+}
+
+function MetricRow({ label, left, right, higherIsBetter = true, formatter = (v) => v }) {
+  const leftNumber = Number(left) || 0;
+  const rightNumber = Number(right) || 0;
+  const leftLeads = higherIsBetter ? leftNumber > rightNumber : leftNumber < rightNumber;
+  const rightLeads = higherIsBetter ? rightNumber > leftNumber : rightNumber < leftNumber;
+
+  return (
+    <div className="comparison-row">
+      <strong className={leftLeads ? "leader" : ""}>{formatter(left)}</strong>
+      <span>{label}</span>
+      <strong className={rightLeads ? "leader" : ""}>{formatter(right)}</strong>
+    </div>
+  );
+}
+
+const oneDecimal = (value) => Number(value || 0).toFixed(1);
+const twoDecimal = (value) => Number(value || 0).toFixed(2);
+const percent = (value) => `${Number(value || 0).toFixed(1)}%`;
+
+function SelectorPair({ options, left, right, setLeft, setRight, label }) {
+  return (
+    <div className="comparison-selectors">
+      <label>
+        <span>{label} 1</span>
+        <select value={left} onChange={(event) => setLeft(event.target.value)}>
+          <option value="">Choose...</option>
+          {options.map((option) => (
+            <option value={option.value} key={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      <span className="comparison-vs">VS</span>
+      <label>
+        <span>{label} 2</span>
+        <select value={right} onChange={(event) => setRight(event.target.value)}>
+          <option value="">Choose...</option>
+          {options.map((option) => (
+            <option value={option.value} key={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function ComparisonPage({
+  setPage,
+  matchHistory,
+  playerDatabase,
+  teamDatabase,
+}) {
+  const [tab, setTab] = useState("players");
+  const [player1, setPlayer1] = useState("");
+  const [player2, setPlayer2] = useState("");
+  const [team1, setTeam1] = useState("");
+  const [team2, setTeam2] = useState("");
+  const [match1, setMatch1] = useState("");
+  const [match2, setMatch2] = useState("");
+
+  const playerNames = useMemo(
+    () => getUniquePlayerNames(matchHistory, playerDatabase),
+    [matchHistory, playerDatabase]
+  );
+  const teamNames = useMemo(
+    () => getUniqueTeamNames(matchHistory, teamDatabase),
+    [matchHistory, teamDatabase]
+  );
+  const matchOptions = useMemo(
+    () =>
+      matchHistory.map((item) => ({
+        value: item.id,
+        label: `${item.matchName || "Untitled"} · ${item.team1Name} ${item.team1Score}-${item.team2Score} ${item.team2Name}`,
+      })),
+    [matchHistory]
+  );
+
+  const p1 = useMemo(
+    () => (player1 ? aggregatePlayerCareer(matchHistory, player1) : null),
+    [matchHistory, player1]
+  );
+  const p2 = useMemo(
+    () => (player2 ? aggregatePlayerCareer(matchHistory, player2) : null),
+    [matchHistory, player2]
+  );
+  const t1 = useMemo(
+    () => (team1 ? aggregateTeamCareer(matchHistory, team1) : null),
+    [matchHistory, team1]
+  );
+  const t2 = useMemo(
+    () => (team2 ? aggregateTeamCareer(matchHistory, team2) : null),
+    [matchHistory, team2]
+  );
+  const m1 = useMemo(
+    () => summarizeMatch(matchHistory.find((item) => item.id === match1)),
+    [matchHistory, match1]
+  );
+  const m2 = useMemo(
+    () => summarizeMatch(matchHistory.find((item) => item.id === match2)),
+    [matchHistory, match2]
+  );
+
+  return (
+    <section className="comparison-page">
+      <div className="comparison-top-bar">
+        <button type="button" onClick={() => setPage("home")}>← Home</button>
+      </div>
+
+      <header className="comparison-hero">
+        <span>HEAD TO HEAD</span>
+        <h1>Compare</h1>
+        <p>Compare careers, team performance, or two saved matches without changing your existing leaderboards.</p>
+      </header>
+
+      <div className="comparison-tabs">
+        <button className={tab === "players" ? "active" : ""} onClick={() => setTab("players")}>Players</button>
+        <button className={tab === "teams" ? "active" : ""} onClick={() => setTab("teams")}>Teams</button>
+        <button className={tab === "matches" ? "active" : ""} onClick={() => setTab("matches")}>Matches</button>
+      </div>
+
+      {tab === "players" && (
+        <>
+          <SelectorPair
+            options={playerNames.map((name) => ({ value: name, label: comparisonPlayerLabel(name, playerDatabase) }))}
+            left={player1}
+            right={player2}
+            setLeft={setPlayer1}
+            setRight={setPlayer2}
+            label="Player"
+          />
+          {p1 && p2 ? (
+            <section className="comparison-card">
+              <div className="comparison-names"><strong>{comparisonPlayerLabel(p1.name, playerDatabase)}</strong><span>CAREER</span><strong>{comparisonPlayerLabel(p2.name, playerDatabase)}</strong></div>
+              <MetricRow label="Matches" left={p1.matches} right={p2.matches} />
+              <MetricRow label="Rating" left={p1.rating} right={p2.rating} formatter={twoDecimal} />
+              <MetricRow label="K/D" left={p1.kd} right={p2.kd} formatter={twoDecimal} />
+              <MetricRow label="ADR" left={p1.adr} right={p2.adr} formatter={oneDecimal} />
+              <MetricRow label="KAST" left={p1.kast} right={p2.kast} formatter={percent} />
+              <MetricRow label="Kills" left={p1.kills} right={p2.kills} />
+              <MetricRow label="Opening Kills" left={p1.openingKills} right={p2.openingKills} />
+              <MetricRow label="Opening Success" left={p1.openingSuccess} right={p2.openingSuccess} formatter={percent} />
+              <MetricRow label="Win After Opening" left={p1.openingConversion} right={p2.openingConversion} formatter={percent} />
+              <MetricRow label="Trade Kills" left={p1.tradeKills} right={p2.tradeKills} />
+              <MetricRow label="Clutches" left={p1.clutches} right={p2.clutches} />
+              <MetricRow label="Clutch Win %" left={p1.clutchRate} right={p2.clutchRate} formatter={percent} />
+              <MetricRow label="Aces" left={p1.aces} right={p2.aces} />
+              <MetricRow label="4Ks" left={p1.fourKs} right={p2.fourKs} />
+              <MetricRow label="CT ADR" left={p1.ctAdr} right={p2.ctAdr} formatter={oneDecimal} />
+              <MetricRow label="T ADR" left={p1.tAdr} right={p2.tAdr} formatter={oneDecimal} />
+              <MetricRow label="Plants" left={p1.plants} right={p2.plants} />
+              <MetricRow label="Defuses" left={p1.defuses} right={p2.defuses} />
+            </section>
+          ) : (
+            <div className="comparison-empty">Choose two players to compare.</div>
+          )}
+        </>
+      )}
+
+      {tab === "teams" && (
+        <>
+          <SelectorPair
+            options={teamNames.map((name) => ({ value: name, label: name }))}
+            left={team1}
+            right={team2}
+            setLeft={setTeam1}
+            setRight={setTeam2}
+            label="Team"
+          />
+          {t1 && t2 ? (
+            <section className="comparison-card">
+              <div className="comparison-names"><strong>{t1.name}</strong><span>CAREER</span><strong>{t2.name}</strong></div>
+              <MetricRow label="Matches" left={t1.matches} right={t2.matches} />
+              <MetricRow label="Wins" left={t1.wins} right={t2.wins} />
+              <MetricRow label="Win Rate" left={t1.winRate} right={t2.winRate} formatter={percent} />
+              <MetricRow label="Round Win %" left={t1.roundWinRate} right={t2.roundWinRate} formatter={percent} />
+              <MetricRow label="Team K/D" left={t1.kd} right={t2.kd} formatter={twoDecimal} />
+              <MetricRow label="Team ADR" left={t1.adr} right={t2.adr} formatter={oneDecimal} />
+              <MetricRow label="Team KAST" left={t1.kast} right={t2.kast} formatter={percent} />
+              <MetricRow label="Opening Success" left={t1.openingSuccess} right={t2.openingSuccess} formatter={percent} />
+              <MetricRow label="Trade Kills" left={t1.trades} right={t2.trades} />
+              <MetricRow label="Clutches" left={t1.clutches} right={t2.clutches} />
+              <MetricRow label="Pistol Win %" left={t1.pistolWinRate} right={t2.pistolWinRate} formatter={percent} />
+              <MetricRow label="Post-Plant %" left={t1.postPlantConversion} right={t2.postPlantConversion} formatter={percent} />
+              <MetricRow label="CT Round Wins" left={t1.ctWins} right={t2.ctWins} />
+              <MetricRow label="T Round Wins" left={t1.tWins} right={t2.tWins} />
+            </section>
+          ) : (
+            <div className="comparison-empty">Choose two teams to compare.</div>
+          )}
+        </>
+      )}
+
+      {tab === "matches" && (
+        <>
+          <SelectorPair
+            options={matchOptions}
+            left={match1}
+            right={match2}
+            setLeft={setMatch1}
+            setRight={setMatch2}
+            label="Match"
+          />
+          {m1 && m2 ? (
+            <section className="comparison-card">
+              <div className="comparison-names comparison-match-names">
+                <div><strong>{m1.name}</strong><small>{m1.teams} · {m1.score}</small></div>
+                <span>MATCH</span>
+                <div><strong>{m2.name}</strong><small>{m2.teams} · {m2.score}</small></div>
+              </div>
+              <MetricRow label="Rounds" left={m1.rounds} right={m2.rounds} />
+              <MetricRow label="Combined Kills" left={m1.kills} right={m2.kills} />
+              <MetricRow label="Avg Rating" left={m1.rating} right={m2.rating} formatter={twoDecimal} />
+              <MetricRow label="Avg ADR" left={m1.adr} right={m2.adr} formatter={oneDecimal} />
+              <MetricRow label="Avg KAST" left={m1.kast} right={m2.kast} formatter={percent} />
+              <MetricRow label="Opening Kills" left={m1.openingKills} right={m2.openingKills} />
+              <MetricRow label="Trade Kills" left={m1.trades} right={m2.trades} />
+              <MetricRow label="Clutches" left={m1.clutches} right={m2.clutches} />
+              <MetricRow label="Aces" left={m1.aces} right={m2.aces} />
+              <MetricRow label="Plants" left={m1.plants} right={m2.plants} />
+            </section>
+          ) : (
+            <div className="comparison-empty">Choose two saved matches to compare.</div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export default ComparisonPage;

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CS Match Tracker Companion</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div>
+        <p class="eyebrow">CS MATCH TRACKER</p>
+        <h1>Desktop Companion</h1>
+        <p class="sub">Reads your CS:GO Legacy log locally and sends it securely to your hosted tracker.</p>
+      </div>
+      <span id="cloudBadge" class="badge neutral">Checking…</span>
+    </header>
+
+    <p id="startupError" class="startup-error hidden"></p>
+
+    <section class="card status-grid">
+      <div><span>Cloud relay</span><strong id="cloudState">Checking…</strong></div>
+      <div><span>Log tracking</span><strong id="logState">Checking…</strong></div>
+      <div><span>Current log</span><strong id="logFile">—</strong></div>
+      <div><span>Last cloud update</span><strong id="lastCloud">—</strong></div>
+      <div><span>Stat engine</span><strong id="parserState">Waiting for match</strong></div>
+      <div><span>Last parsed update</span><strong id="lastParsed">—</strong></div>
+      <div><span>Offline queue</span><strong id="queueState">Empty</strong></div>
+      <div><span>Log freshness</span><strong id="logFreshness">—</strong></div>
+      <div><span>Recovery</span><strong id="recoveryState">Ready</strong></div>
+    </section>
+
+    <section class="card">
+      <div class="section-title">
+        <div>
+          <p class="eyebrow">HOSTED TRACKER</p>
+          <h2>Cloud connection</h2>
+        </div>
+        <button id="openAdmin" class="button secondary">Open Admin</button>
+      </div>
+      <label>Railway / hosted URL
+        <input id="backendUrl" type="url" placeholder="https://your-site.up.railway.app" autocomplete="off" />
+      </label>
+      <label>Sync token
+        <input id="syncToken" type="password" placeholder="Leave blank to keep the saved token" autocomplete="new-password" />
+      </label>
+      <div id="tokenHint" class="hint"></div>
+      <div class="actions">
+        <button id="saveCloud" class="button primary">Save & Connect</button>
+      </div>
+      <p id="cloudError" class="error hidden"></p>
+    </section>
+
+    <section class="card">
+      <div class="section-title">
+        <div>
+          <p class="eyebrow">CS:GO LEGACY</p>
+          <h2>Log folder</h2>
+        </div>
+        <span id="pathSource" class="mini-badge">—</span>
+      </div>
+      <code id="logFolder">Searching automatically…</code>
+      <div class="actions">
+        <button id="chooseFolder" class="button secondary">Choose Folder</button>
+        <button id="clearFolder" class="button ghost">Use Automatic Detection</button>
+      </div>
+    </section>
+
+    <section class="card compact">
+      <label class="toggle-row">
+        <span><strong>Start with Windows</strong><small>Keep the companion available without opening Command Prompt.</small></span>
+        <input id="autoStart" type="checkbox" />
+      </label>
+    </section>
+
+    <footer>
+      <span>Closing this window keeps the companion running in the system tray.</span>
+      <button id="quit" class="text-button">Quit Companion</button>
+    </footer>
+  </main>
+  <script src="./renderer.js"></script>
+</body>
+</html>

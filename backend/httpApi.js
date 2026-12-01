@@ -1,0 +1,1186 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import { once } from "node:events";
+import path from "node:path";
+import { URL } from "node:url";
+import { createAdminAuth } from "./auth.js";
+import {
+  CSGO_COMPANION_PROTOCOL_VERSION,
+  CSGO_ENDPOINTS,
+  CSGO_SERVICE_MODES,
+  CSGO_STATUS_EVENT,
+  withCompanionMetadata,
+} from "../shared/csgoProtocol.js";
+import { sameLiveMatchIdentity } from "../shared/statEngine/liveMatchIdentity.js";
+import {
+  bindCompanionLiveMatchToActiveSession,
+  canonicalizeLivePayload,
+} from "../shared/statEngine/liveSessionBinding.js";
+
+const API_PREFIX = "/api/v1";
+const MAX_BODY_BYTES = 128 * 1024 * 1024;
+const BACKUP_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
+const MAX_BACKUP_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
+const BACKUP_UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 10;
+
+const CONTENT_TYPES = Object.freeze({
+  ".css": "text/css; charset=utf-8",
+  ".html": "text/html; charset=utf-8",
+  ".ico": "image/x-icon",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".js": "text/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".txt": "text/plain; charset=utf-8",
+  ".webp": "image/webp",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+});
+
+function setCommonHeaders(response) {
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  response.setHeader("X-Frame-Options", "DENY");
+}
+
+function setCors(response) {
+  response.setHeader("Access-Control-Allow-Origin", "*");
+  response.setHeader("Access-Control-Allow-Methods", "GET,PUT,POST,DELETE,OPTIONS");
+  response.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, X-CSMT-Sync-Token, X-CSMT-Admin-Request, Authorization"
+  );
+}
+
+function sendJson(response, statusCode, payload) {
+  setCommonHeaders(response);
+  setCors(response);
+  response.statusCode = statusCode;
+  response.setHeader("Content-Type", "application/json; charset=utf-8");
+  response.setHeader("Cache-Control", "no-store");
+  response.end(JSON.stringify(payload));
+}
+
+function readJsonBody(request) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    let bytes = 0;
+    let tooLarge = false;
+
+    request.setEncoding("utf8");
+    request.on("data", (chunk) => {
+      bytes += Buffer.byteLength(chunk);
+      if (bytes > MAX_BODY_BYTES) {
+        tooLarge = true;
+        body = "";
+        return;
+      }
+      if (!tooLarge) body += chunk;
+    });
+    request.on("end", () => {
+      if (tooLarge) {
+        const error = new Error(`Request body is too large. Maximum is ${Math.floor(MAX_BODY_BYTES / 1024 / 1024)} MB.`);
+        error.statusCode = 413;
+        reject(error);
+        return;
+      }
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch {
+        const error = new Error("Request body must be valid JSON.");
+        error.statusCode = 400;
+        reject(error);
+      }
+    });
+    request.on("error", reject);
+  });
+}
+
+function readBufferBody(request, maxBytes = MAX_BACKUP_UPLOAD_CHUNK_BYTES) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let bytes = 0;
+    let tooLarge = false;
+
+    request.on("data", (chunk) => {
+      bytes += chunk.length;
+      if (bytes > maxBytes) {
+        tooLarge = true;
+        chunks.length = 0;
+        return;
+      }
+      if (!tooLarge) chunks.push(chunk);
+    });
+    request.on("end", () => {
+      if (tooLarge) {
+        const error = new Error(`Upload chunk is too large. Maximum is ${Math.floor(maxBytes / 1024 / 1024)} MB.`);
+        error.statusCode = 413;
+        reject(error);
+        return;
+      }
+      resolve(Buffer.concat(chunks, bytes));
+    });
+    request.on("error", reject);
+  });
+}
+
+function backupUploadRoot(database) {
+  return path.join(path.dirname(database.databasePath), "restore-uploads");
+}
+
+function validUploadId(value) {
+  return /^[a-f0-9-]{20,64}$/i.test(String(value || ""));
+}
+
+function cleanupBackupUploads(root) {
+  fs.mkdirSync(root, { recursive: true });
+  const now = Date.now();
+  for (const name of fs.readdirSync(root)) {
+    const target = path.join(root, name);
+    try {
+      const stat = fs.statSync(target);
+      if (now - stat.mtimeMs <= BACKUP_UPLOAD_MAX_AGE_MS) continue;
+      fs.rmSync(target, { recursive: true, force: true });
+    } catch {
+      // Best-effort cleanup only.
+    }
+  }
+}
+
+async function streamBackupNdjson(response, database) {
+  setCommonHeaders(response);
+  setCors(response);
+  response.statusCode = 200;
+  response.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+  response.setHeader("Cache-Control", "no-store");
+  response.setHeader(
+    "Content-Disposition",
+    `attachment; filename="cs-legacy-backup-${new Date().toISOString().slice(0, 10)}.ndjson"`
+  );
+
+  for (const record of database.iterateBackupStreamRecords()) {
+    const writable = response.write(`${JSON.stringify(record)}\n`);
+    if (!writable) await once(response, "drain");
+  }
+  response.end();
+}
+
+function collectionRoute(pathname) {
+  const match = pathname.match(/^\/api\/v1\/(matches|players|teams|tournaments)(?:\/([^/]+))?$/);
+  if (!match) return null;
+  return { collection: match[1], id: match[2] ? decodeURIComponent(match[2]) : null };
+}
+
+function normalizeToken(value) {
+  return String(value || "").trim();
+}
+
+function requestToken(request) {
+  const direct = normalizeToken(request.headers["x-csmt-sync-token"]);
+  if (direct) return direct;
+
+  const authorization = normalizeToken(request.headers.authorization);
+  if (authorization.toLowerCase().startsWith("bearer ")) {
+    return normalizeToken(authorization.slice(7));
+  }
+
+  return "";
+}
+
+function tokensMatch(expected, received) {
+  const left = Buffer.from(normalizeToken(expected));
+  const right = Buffer.from(normalizeToken(received));
+  if (left.length === 0 || left.length !== right.length) return false;
+  return crypto.timingSafeEqual(left, right);
+}
+
+function publicDatabaseStats(stats) {
+  return {
+    matches: stats.matches,
+    teams: stats.teams,
+    players: stats.players,
+    tournaments: stats.tournaments,
+    hasCurrentMatch: stats.hasCurrentMatch,
+    hasLiveMatch: stats.hasLiveMatch,
+    liveSessions: stats.liveSessions,
+    hasCompanionRelay: stats.hasCompanionRelay,
+    companionUpdatedAt: stats.companionUpdatedAt,
+    lastSyncedAt: stats.lastSyncedAt,
+    liveMatchUpdatedAt: stats.liveMatchUpdatedAt,
+  };
+}
+
+function publicStorageStats(stats) {
+  if (!stats) return null;
+  const { volumeRoot, ...safe } = stats;
+  return safe;
+}
+
+function isInsideDirectory(root, target) {
+  const relative = path.relative(root, target);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+function sendStaticFile(request, response, filePath) {
+  const extension = path.extname(filePath).toLowerCase();
+  const contentType = CONTENT_TYPES[extension] || "application/octet-stream";
+  const isAsset = filePath.includes(`${path.sep}assets${path.sep}`);
+
+  setCommonHeaders(response);
+  response.statusCode = 200;
+  response.setHeader("Content-Type", contentType);
+  response.setHeader(
+    "Cache-Control",
+    isAsset ? "public, max-age=31536000, immutable" : "no-cache"
+  );
+
+  if (request.method === "HEAD") {
+    response.end();
+    return;
+  }
+
+  fs.createReadStream(filePath).pipe(response);
+}
+
+function serveFrontend(request, response, staticDir, pathname) {
+  if (!staticDir || !fs.existsSync(staticDir)) return false;
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch {
+    response.statusCode = 400;
+    response.end("Bad request");
+    return true;
+  }
+
+  const requestedRelative = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
+  const requestedFile = path.resolve(staticDir, requestedRelative);
+
+  if (isInsideDirectory(staticDir, requestedFile)) {
+    try {
+      if (fs.statSync(requestedFile).isFile()) {
+        sendStaticFile(request, response, requestedFile);
+        return true;
+      }
+    } catch {
+      // SPA routes intentionally fall through to index.html below.
+    }
+  }
+
+  if (path.extname(decodedPath)) return false;
+
+  const indexFile = path.join(staticDir, "index.html");
+  if (fs.existsSync(indexFile)) {
+    sendStaticFile(request, response, indexFile);
+    return true;
+  }
+
+  return false;
+}
+
+function remoteAddress(request) {
+  const forwarded = String(request.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return forwarded || request.socket.remoteAddress || "unknown";
+}
+
+function writeSseHeaders(response) {
+  setCors(response);
+  response.statusCode = 200;
+  response.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  response.setHeader("Cache-Control", "no-cache, no-transform");
+  response.setHeader("Connection", "keep-alive");
+  response.flushHeaders?.();
+}
+
+export function createBackendServer({
+  database,
+  host = "127.0.0.1",
+  port = 4180,
+  syncToken = "",
+  staticDir = "",
+  publicSiteUrl = "",
+  adminPassword = "",
+  adminSessionSecret = "",
+  secureCookies = false,
+  backupManager = null,
+}) {
+  const liveClients = new Set();
+  const sessionClients = new Map();
+  const companionClients = new Set();
+  const normalizedSyncToken = normalizeToken(syncToken);
+  const normalizedStaticDir = staticDir ? path.resolve(staticDir) : "";
+  const loginFailures = new Map();
+  const adminAuth = createAdminAuth({
+    password: adminPassword,
+    sessionSecret: adminSessionSecret,
+    secureCookies,
+  });
+  const openLocal = !secureCookies && !normalizedSyncToken && !adminAuth.configured;
+
+  function hasSyncAuthorization(request) {
+    if (!normalizedSyncToken) return false;
+    return tokensMatch(normalizedSyncToken, requestToken(request));
+  }
+
+  function requireSyncAuthorization(request, response) {
+    if (openLocal) return true;
+    if (!normalizedSyncToken) {
+      sendJson(response, 503, {
+        error: "Cloud sync is not configured on this backend.",
+      });
+      return false;
+    }
+    if (hasSyncAuthorization(request)) return true;
+
+    sendJson(response, 401, {
+      error: "This backend requires the tracker sync token for that request.",
+    });
+    return false;
+  }
+
+  function requireAdminOrSync(request, response, { mutation = false } = {}) {
+    if (openLocal) return true;
+    if (hasSyncAuthorization(request)) return true;
+
+    if (adminAuth.isAuthenticated(request)) {
+      if (
+        mutation &&
+        String(request.headers["x-csmt-admin-request"] || "") !== "1"
+      ) {
+        sendJson(response, 403, { error: "Missing admin request header." });
+        return false;
+      }
+      return true;
+    }
+
+    sendJson(response, 401, { error: "Admin login required." });
+    return false;
+  }
+
+  function spectatorConnectionCount() {
+    let count = liveClients.size;
+    for (const clients of sessionClients.values()) count += clients.size;
+    return count;
+  }
+
+  function getSessionClients(sessionId) {
+    if (!sessionClients.has(sessionId)) {
+      sessionClients.set(sessionId, new Set());
+    }
+    return sessionClients.get(sessionId);
+  }
+
+  function broadcastLive(payload) {
+    const message = `event: live-match\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const client of liveClients) client.write(message);
+
+    const sessionId = payload?.liveMatch?.sessionId || payload?.sessionId;
+    if (sessionId && sessionClients.has(sessionId)) {
+      for (const client of sessionClients.get(sessionId)) client.write(message);
+    }
+  }
+
+  function companionStatusPayload() {
+    const { snapshot, updatedAt } = database.getCompanionSnapshot();
+    const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Infinity;
+    const relayOnline = Boolean(snapshot) && Number.isFinite(ageMs) && ageMs < 15000;
+    const status = snapshot?.status || {
+      serviceAvailable: false,
+      logDir: "",
+      pathSource: "cloud",
+      fileName: "",
+      filePath: "",
+      size: 0,
+      modifiedAt: "",
+      watching: false,
+      hasLog: false,
+      message: "Waiting for the desktop companion to connect to the hosted backend.",
+    };
+
+    return withCompanionMetadata(
+      {
+        ...status,
+        serviceAvailable: relayOnline,
+        relayOnline,
+        relayUpdatedAt: updatedAt,
+        message: relayOnline
+          ? status.message
+          : snapshot
+            ? "Desktop companion is offline or has stopped checking in."
+            : status.message,
+      },
+      CSGO_SERVICE_MODES.cloudRelay
+    );
+  }
+
+  function broadcastCompanionStatus() {
+    const payload = companionStatusPayload();
+    const message = `event: ${CSGO_STATUS_EVENT}\ndata: ${JSON.stringify(payload)}\n\n`;
+    for (const client of companionClients) client.write(message);
+  }
+
+  const heartbeat = setInterval(() => {
+    for (const client of liveClients) client.write(": keep-alive\n\n");
+    for (const clients of sessionClients.values()) {
+      for (const client of clients) client.write(": keep-alive\n\n");
+    }
+    for (const client of companionClients) client.write(": keep-alive\n\n");
+  }, 15000);
+
+  const server = http.createServer(async (request, response) => {
+    setCommonHeaders(response);
+    setCors(response);
+
+    if (request.method === "OPTIONS") {
+      response.statusCode = 204;
+      response.end();
+      return;
+    }
+
+    const url = new URL(request.url || "/", `http://${request.headers.host || `${host}:${port}`}`);
+    const pathname = url.pathname;
+
+    try {
+      if (request.method === "GET" && pathname === `${API_PREFIX}/health`) {
+        sendJson(response, 200, {
+          ok: true,
+          service: "cs-match-tracker-backend",
+          apiVersion: 1,
+          publicSiteUrl: publicSiteUrl || null,
+          writeProtection: normalizedSyncToken ? "token" : openLocal ? "open-local" : "missing-token",
+          adminAuth: adminAuth.configured ? "configured" : "not-configured",
+          database: publicDatabaseStats(database.getStats()),
+          backups: (() => {
+            const backup = backupManager?.getStatus?.();
+            return backup ? {
+              enabled: Boolean(backup.enabled),
+              retention: backup.retention,
+              retentionPolicy: backup.retentionPolicy || null,
+              count: backup.count,
+              bytes: backup.bytes || 0,
+              latestBytes: backup.latestBytes || 0,
+              lastBackupAt: backup.lastBackupAt,
+              lastError: backup.lastError,
+              lastPrune: backup.lastPrune || null,
+            } : null;
+          })(),
+          storage: (() => {
+            const storage = database.getStorageStats();
+            const backup = backupManager?.getStatus?.();
+            return publicStorageStats({
+              ...storage,
+              backupBytes: backup?.bytes || 0,
+              backupRetention: backup?.retention || 0,
+              trackedBytes: (storage.sqliteFilesBytes || 0) + (backup?.bytes || 0),
+            });
+          })(),
+          spectators: { connections: spectatorConnectionCount() },
+          companion: (() => {
+            const status = companionStatusPayload();
+            const updatedAt = status?.relayUpdatedAt || null;
+            const ageMs = updatedAt ? Math.max(0, Date.now() - new Date(updatedAt).getTime()) : null;
+            return {
+              online: Boolean(status?.relayOnline),
+              updatedAt,
+              ageMs,
+              hasLog: Boolean(status?.hasLog),
+              fileName: status?.fileName || "",
+              modifiedAt: status?.modifiedAt || "",
+              watching: Boolean(status?.watching),
+              message: status?.message || "",
+            };
+          })(),
+        });
+        return;
+      }
+
+      if (request.method === "GET" && pathname === `${API_PREFIX}/auth/me`) {
+        sendJson(response, 200, {
+          authenticated: adminAuth.isAuthenticated(request),
+          adminEnabled: adminAuth.configured,
+        });
+        return;
+      }
+
+      if (request.method === "POST" && pathname === `${API_PREFIX}/auth/login`) {
+        if (!adminAuth.configured) {
+          sendJson(response, 503, {
+            error: "Admin login is not configured on the server yet.",
+          });
+          return;
+        }
+
+        const address = remoteAddress(request);
+        const current = loginFailures.get(address);
+        if (current && Date.now() - current.startedAt < LOGIN_WINDOW_MS && current.count >= LOGIN_MAX_FAILURES) {
+          sendJson(response, 429, { error: "Too many failed login attempts. Try again later." });
+          return;
+        }
+
+        const body = await readJsonBody(request);
+        if (!adminAuth.passwordMatches(body?.password)) {
+          const active = current && Date.now() - current.startedAt < LOGIN_WINDOW_MS
+            ? current
+            : { count: 0, startedAt: Date.now() };
+          loginFailures.set(address, { ...active, count: active.count + 1 });
+          sendJson(response, 401, { error: "Incorrect admin password." });
+          return;
+        }
+
+        loginFailures.delete(address);
+        adminAuth.setSessionCookie(response);
+        sendJson(response, 200, { ok: true, authenticated: true });
+        return;
+      }
+
+      if (request.method === "POST" && pathname === `${API_PREFIX}/auth/logout`) {
+        adminAuth.clearSessionCookie(response);
+        sendJson(response, 200, { ok: true, authenticated: false });
+        return;
+      }
+
+      if (request.method === "GET" && pathname === `${API_PREFIX}/companion/match-config`) {
+        if (!requireSyncAuthorization(request, response)) return;
+
+        // Prefer the current live-broadcast payload for the desktop parser.
+        // The browser publishes this immediately when Start Match is pressed,
+        // while the durable currentMatch backup may still be one render behind
+        // (or may not contain the newly-created liveSessionToken yet).
+        const liveConfig = database.getLiveMatch()?.liveMatch || null;
+        const storedCurrentMatch = database.getSingleton("currentMatch");
+        const currentMatch = liveConfig?.match
+          ? {
+              match: liveConfig.match,
+              currentRoundIndex: liveConfig.currentRoundIndex || 0,
+              savedAt: liveConfig.updatedAt || new Date().toISOString(),
+            }
+          : storedCurrentMatch;
+
+        sendJson(response, 200, {
+          currentMatch,
+          activeTournamentMatch: database.getSingleton("activeTournamentMatch"),
+          serverTime: new Date().toISOString(),
+        });
+        return;
+      }
+
+      if (request.method === "PUT" && pathname === `${API_PREFIX}/companion/snapshot`) {
+        if (!requireSyncAuthorization(request, response)) return;
+        const payload = await readJsonBody(request);
+        if (payload?.kind !== "cs-match-tracker-companion-snapshot" || !payload?.status) {
+          sendJson(response, 400, { error: "Expected a desktop companion snapshot payload." });
+          return;
+        }
+        // A companion can briefly still hold the previous match configuration
+        // during a tournament handoff. Never let a parsed snapshot with the
+        // wrong roster overwrite the currently active live match, even when a
+        // stale cached config happens to carry the new session token. Keep the
+        // raw log/status so the Admin browser can safely reparse it instead.
+        const activeLive = database.getLiveMatch()?.liveMatch || null;
+        const incomingParsedLive = payload?.parsedLiveMatch || null;
+        const binding = bindCompanionLiveMatchToActiveSession(activeLive, incomingParsedLive);
+        const boundParsedLive = binding.liveMatch;
+
+        const storedPayload = binding.accepted
+          ? {
+              ...payload,
+              parsedLiveMatch: boundParsedLive,
+              sessionBinding: {
+                accepted: true,
+                rebound: binding.rebound,
+                reason: binding.reason,
+                sessionId: boundParsedLive.sessionId,
+              },
+            }
+          : {
+              ...payload,
+              parsedSnapshot: null,
+              parsedLiveMatch: null,
+              sessionBinding: {
+                accepted: false,
+                rebound: false,
+                reason: binding.reason,
+                sessionId: String(activeLive?.sessionId || ""),
+              },
+            };
+        const result = database.setCompanionSnapshot(storedPayload);
+
+        let liveResult = null;
+        if (binding.accepted) {
+          liveResult = database.setLiveMatch(boundParsedLive);
+          database.setCurrentMatch({
+            match: boundParsedLive.match,
+            currentRoundIndex: boundParsedLive.currentRoundIndex || 0,
+            savedAt: boundParsedLive.updatedAt || new Date().toISOString(),
+          });
+          if (boundParsedLive.status === "completed") {
+            database.archiveCompletedLiveMatch(boundParsedLive);
+            if (boundParsedLive.match?.testMode || boundParsedLive.match?.ratingProtected) {
+              database.setCurrentMatch(null);
+            }
+          }
+          broadcastLive(liveResult);
+          backupManager?.requestBackup?.(boundParsedLive.status === "completed" ? "match-completed" : "live-match");
+        }
+
+        broadcastCompanionStatus();
+        sendJson(response, 200, {
+          ok: true,
+          updatedAt: result.updatedAt,
+          parsedLiveAt: liveResult?.updatedAt || null,
+        });
+        return;
+      }
+
+      if (request.method === "GET" && pathname === CSGO_ENDPOINTS.status) {
+        if (!requireAdminOrSync(request, response)) return;
+        sendJson(response, 200, companionStatusPayload());
+        return;
+      }
+
+      if (request.method === "GET" && pathname === CSGO_ENDPOINTS.log) {
+        if (!requireAdminOrSync(request, response)) return;
+        const { snapshot, updatedAt } = database.getCompanionSnapshot();
+        const ageMs = updatedAt ? Date.now() - new Date(updatedAt).getTime() : Infinity;
+        if (Number.isFinite(ageMs) && ageMs >= 15000) {
+          sendJson(response, 503, {
+            error: "The desktop companion is offline or has stopped checking in.",
+          });
+          return;
+        }
+        if (!snapshot?.status?.hasLog || typeof snapshot?.text !== "string") {
+          sendJson(response, 404, {
+            error: "The cloud companion has not uploaded a readable CS:GO log yet.",
+          });
+          return;
+        }
+        const currentLiveSessionId = String(
+          database.getLiveMatch()?.liveMatch?.sessionId || ""
+        ).trim();
+        const snapshotSessionId = String(
+          snapshot?.parsedLiveMatch?.sessionId || ""
+        ).trim();
+        const currentLiveMatch = database.getLiveMatch()?.liveMatch || null;
+        const parsedSnapshotIsCurrent = Boolean(
+          currentLiveSessionId &&
+          snapshotSessionId &&
+          currentLiveSessionId === snapshotSessionId &&
+          snapshot?.parsedLiveMatch?.match &&
+          currentLiveMatch?.match &&
+          sameLiveMatchIdentity(snapshot.parsedLiveMatch.match, currentLiveMatch.match)
+        );
+
+        sendJson(
+          response,
+          200,
+          withCompanionMetadata(
+            {
+              ...snapshot.status,
+              text: snapshot.text,
+              // Never leak a parsed snapshot from the previous live session
+              // into a newly-started match. Until the desktop parser publishes
+              // the new session, the Admin browser safely falls back to parsing
+              // the current raw log with its own current roster.
+              parsedSnapshot: parsedSnapshotIsCurrent
+                ? snapshot.parsedSnapshot || null
+                : null,
+              parsedLiveMatch: parsedSnapshotIsCurrent
+                ? snapshot.parsedLiveMatch || null
+                : null,
+              relayUpdatedAt: updatedAt,
+            },
+            CSGO_SERVICE_MODES.cloudRelay
+          )
+        );
+        return;
+      }
+
+      if (request.method === "GET" && pathname === CSGO_ENDPOINTS.events) {
+        if (!requireAdminOrSync(request, response)) return;
+        writeSseHeaders(response);
+        companionClients.add(response);
+        response.write(`event: ${CSGO_STATUS_EVENT}\ndata: ${JSON.stringify(companionStatusPayload())}\n\n`);
+        request.on("close", () => companionClients.delete(response));
+        return;
+      }
+
+      if (
+        pathname === CSGO_ENDPOINTS.config &&
+        ["POST", "DELETE"].includes(request.method)
+      ) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        sendJson(response, 409, {
+          error: "The hosted admin cannot change a folder on your PC. Configure the desktop companion on the gaming computer instead.",
+        });
+        return;
+      }
+
+      if (request.method === "GET" && pathname === `${API_PREFIX}/public-data`) {
+        sendJson(response, 200, database.createPublicData());
+        return;
+      }
+
+      if (request.method === "GET" && pathname === `${API_PREFIX}/stats`) {
+        if (!requireAdminOrSync(request, response)) return;
+        sendJson(response, 200, database.getStats());
+        return;
+      }
+
+      if (request.method === "POST" && pathname === `${API_PREFIX}/maintenance/cleanup`) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        const beforeStorage = database.getStorageStats();
+        const beforeBackupStatus = backupManager?.getStatus?.() || null;
+        const backupCleanup = backupManager?.cleanup?.() || {
+          removedCount: 0,
+          freedBytes: 0,
+          removed: [],
+        };
+        const databaseCleanup = database.runStorageMaintenance({ keepRecentSessions: 12 });
+        const backupStatus = backupManager?.getStatus?.() || null;
+        const afterStorage = database.getStorageStats();
+        sendJson(response, 200, {
+          ok: true,
+          at: new Date().toISOString(),
+          before: publicStorageStats({
+            ...beforeStorage,
+            backupBytes: beforeBackupStatus?.bytes || 0,
+          }),
+          after: publicStorageStats({
+            ...afterStorage,
+            backupBytes: backupStatus?.bytes || 0,
+          }),
+          backups: backupCleanup,
+          liveSessions: databaseCleanup.liveSessions,
+          checkpoint: databaseCleanup.checkpoint,
+          retainedBackups: backupStatus?.count || 0,
+          backupRetention: backupStatus?.retention || 0,
+        });
+        return;
+      }
+
+      if (request.method === "PUT" && pathname === `${API_PREFIX}/state-delta`) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        const payload = await readJsonBody(request);
+        if (payload?.kind !== "cs-match-tracker-state-delta" || !payload?.data) {
+          sendJson(response, 400, { error: "Expected a CS Match Tracker state-delta payload." });
+          return;
+        }
+
+        const baseRevision = Number(payload.baseRevision);
+        const currentRevision = database.getStateRevision();
+        if (!Number.isInteger(baseRevision) || baseRevision < 0) {
+          sendJson(response, 400, { error: "Incremental sync requires a valid baseRevision." });
+          return;
+        }
+        if (baseRevision !== currentRevision) {
+          sendJson(response, 409, {
+            error: "Database changed in another session. Reload Admin before syncing this state.",
+            currentRevision,
+          });
+          return;
+        }
+
+        const result = database.applyStateDelta(payload.data);
+        backupManager?.requestBackup?.("state-delta");
+        sendJson(response, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (request.method === "PUT" && pathname === `${API_PREFIX}/tournament-state`) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        const payload = await readJsonBody(request);
+        if (payload?.kind !== "cs-match-tracker-tournament-state" || !payload?.data) {
+          sendJson(response, 400, { error: "Expected a CS Match Tracker tournament-state payload." });
+          return;
+        }
+        const result = database.replaceActiveTournamentState({
+          tournament: payload.data.tournament || null,
+          activeTournamentMatch: payload.data.activeTournamentMatch || null,
+          seasonStore: payload.data.seasonStore,
+        });
+        backupManager?.requestBackup?.("tournament-state");
+        sendJson(response, 200, { ok: true, ...result, stats: database.getStats() });
+        return;
+      }
+
+      if (request.method === "GET" && pathname === `${API_PREFIX}/backup`) {
+        if (!requireAdminOrSync(request, response)) return;
+        const shouldRecover = url.searchParams.get("recover") !== "0";
+        let recovery = {
+          skipped: true,
+          reason: "startup-recovery-already-ran",
+          totalRepaired: 0,
+        };
+
+        if (shouldRecover) {
+          const recoverySnapshots = backupManager?.readBackupPayloads?.() || [];
+          const backupRecovery = database.recoverMissingTournamentMatchesFromBackups(
+            recoverySnapshots
+          );
+          const liveRecovery = database.recoverMissingTournamentMatchesFromLiveSessions();
+          const duplicateResumeRepair = database.repairDuplicateResumedTournamentMaps();
+          const duplicateArchiveRepair = database.repairDuplicateArchivedMatchFingerprints();
+          const futureEventTournamentRecovery = database.recoverActiveTournamentFromFutureEventSessions(recoverySnapshots);
+          const activeTournamentRecovery = database.recoverActiveTournamentFromBackups(
+            recoverySnapshots
+          );
+          const effectiveActiveTournamentRecovery = futureEventTournamentRecovery.recovered > 0
+            ? futureEventTournamentRecovery
+            : activeTournamentRecovery;
+          recovery = {
+            duplicateResume: duplicateResumeRepair,
+            duplicateArchive: duplicateArchiveRepair,
+            fromBackups: backupRecovery,
+            fromLiveSessions: liveRecovery,
+            activeTournamentFromFutureEvent: futureEventTournamentRecovery,
+            activeTournament: effectiveActiveTournamentRecovery,
+            totalRepaired:
+              duplicateResumeRepair.totalRepaired +
+              duplicateArchiveRepair.totalRepaired +
+              backupRecovery.totalRepaired +
+              liveRecovery.totalRepaired +
+              futureEventTournamentRecovery.totalRepaired +
+              activeTournamentRecovery.totalRepaired,
+          };
+          if (recovery.totalRepaired > 0) {
+            backupManager?.requestBackup?.("match-recovery");
+            database.bumpStateRevision();
+          }
+        }
+
+        const backup = url.searchParams.get("compact") === "1"
+          ? database.createAdminBootstrap()
+          : database.createBackup();
+        backup.recovery = recovery;
+        backup.serverRevision = database.getStateRevision();
+        sendJson(response, 200, backup);
+        return;
+      }
+
+      if (request.method === "GET" && pathname === `${API_PREFIX}/backup-stream`) {
+        if (!requireAdminOrSync(request, response)) return;
+        await streamBackupNdjson(response, database);
+        return;
+      }
+
+      if (request.method === "POST" && pathname === `${API_PREFIX}/backup-upload/start`) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        const root = backupUploadRoot(database);
+        cleanupBackupUploads(root);
+        const uploadId = crypto.randomUUID();
+        const directory = path.join(root, uploadId);
+        fs.mkdirSync(directory, { recursive: true });
+        fs.writeFileSync(
+          path.join(directory, "upload.json"),
+          JSON.stringify({ uploadId, createdAt: new Date().toISOString() })
+        );
+        sendJson(response, 200, {
+          ok: true,
+          uploadId,
+          chunkSize: BACKUP_UPLOAD_CHUNK_BYTES,
+          format: "cs-legacy-backup-stream-v1",
+        });
+        return;
+      }
+
+      const backupChunkRoute = pathname.match(/^\/api\/v1\/backup-upload\/([a-f0-9-]+)\/chunks\/(\d+)$/i);
+      if (request.method === "PUT" && backupChunkRoute) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        const uploadId = backupChunkRoute[1];
+        const chunkIndex = Number(backupChunkRoute[2]);
+        if (!validUploadId(uploadId) || !Number.isInteger(chunkIndex) || chunkIndex < 0) {
+          sendJson(response, 400, { error: "Invalid backup upload chunk path." });
+          return;
+        }
+        const directory = path.join(backupUploadRoot(database), uploadId);
+        if (!fs.existsSync(path.join(directory, "upload.json"))) {
+          sendJson(response, 404, { error: "Backup upload session was not found or has expired." });
+          return;
+        }
+        const body = await readBufferBody(request);
+        fs.writeFileSync(path.join(directory, `chunk-${String(chunkIndex).padStart(8, "0")}.part`), body);
+        sendJson(response, 200, { ok: true, uploadId, chunkIndex, bytes: body.length });
+        return;
+      }
+
+      const backupFinishRoute = pathname.match(/^\/api\/v1\/backup-upload\/([a-f0-9-]+)\/finish$/i);
+      if (request.method === "POST" && backupFinishRoute) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        const uploadId = backupFinishRoute[1];
+        if (!validUploadId(uploadId)) {
+          sendJson(response, 400, { error: "Invalid backup upload session." });
+          return;
+        }
+        const payload = await readJsonBody(request);
+        const totalChunks = Number(payload?.totalChunks);
+        const expectedBytes = Number(payload?.totalBytes);
+        if (!Number.isInteger(totalChunks) || totalChunks <= 0 || totalChunks > 1000000) {
+          sendJson(response, 400, { error: "Backup upload is missing a valid totalChunks value." });
+          return;
+        }
+
+        const directory = path.join(backupUploadRoot(database), uploadId);
+        if (!fs.existsSync(path.join(directory, "upload.json"))) {
+          sendJson(response, 404, { error: "Backup upload session was not found or has expired." });
+          return;
+        }
+
+        const assembledPath = path.join(directory, "assembled.ndjson");
+        const output = fs.openSync(assembledPath, "w");
+        let actualBytes = 0;
+        try {
+          for (let index = 0; index < totalChunks; index += 1) {
+            const chunkPath = path.join(directory, `chunk-${String(index).padStart(8, "0")}.part`);
+            if (!fs.existsSync(chunkPath)) {
+              const error = new Error(`Backup upload is missing chunk ${index}.`);
+              error.statusCode = 400;
+              throw error;
+            }
+            const chunk = fs.readFileSync(chunkPath);
+            fs.writeSync(output, chunk);
+            actualBytes += chunk.length;
+          }
+        } finally {
+          fs.closeSync(output);
+        }
+
+        if (Number.isFinite(expectedBytes) && expectedBytes >= 0 && actualBytes !== expectedBytes) {
+          fs.rmSync(directory, { recursive: true, force: true });
+          sendJson(response, 400, {
+            error: `Backup upload byte count mismatch (${actualBytes} received, ${expectedBytes} expected).`,
+          });
+          return;
+        }
+
+        try {
+          const result = await database.replaceBackupStream(assembledPath);
+          database.repairLegacyStateReferences();
+          backupManager?.createBackup?.("stream-restore");
+          sendJson(response, 200, { ok: true, ...result });
+        } finally {
+          fs.rmSync(directory, { recursive: true, force: true });
+        }
+        return;
+      }
+
+      if (request.method === "PUT" && pathname === `${API_PREFIX}/backup`) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        const payload = await readJsonBody(request);
+        if (payload?.kind !== "cs-legacy-backup" || !payload?.data) {
+          sendJson(response, 400, { error: "Expected a CS Match Tracker full backup payload." });
+          return;
+        }
+        database.replaceBackup(payload);
+        database.repairLegacyStateReferences();
+        const recoverySnapshots = backupManager?.readBackupPayloads?.() || [];
+        const backupRecovery = database.recoverMissingTournamentMatchesFromBackups(recoverySnapshots);
+        const liveRecovery = database.recoverMissingTournamentMatchesFromLiveSessions();
+        const duplicateResumeRepair = database.repairDuplicateResumedTournamentMaps();
+        const duplicateArchiveRepair = database.repairDuplicateArchivedMatchFingerprints();
+        const futureEventTournamentRecovery = database.recoverActiveTournamentFromFutureEventSessions(recoverySnapshots);
+        const activeTournamentRecovery = database.recoverActiveTournamentFromBackups(recoverySnapshots);
+        const effectiveActiveTournamentRecovery = futureEventTournamentRecovery.recovered > 0
+          ? futureEventTournamentRecovery
+          : activeTournamentRecovery;
+        const recovery = {
+          duplicateResume: duplicateResumeRepair,
+          duplicateArchive: duplicateArchiveRepair,
+          fromBackups: backupRecovery,
+          fromLiveSessions: liveRecovery,
+          activeTournamentFromFutureEvent: futureEventTournamentRecovery,
+          activeTournament: effectiveActiveTournamentRecovery,
+          totalRepaired: duplicateResumeRepair.totalRepaired + duplicateArchiveRepair.totalRepaired + backupRecovery.totalRepaired + liveRecovery.totalRepaired + futureEventTournamentRecovery.totalRepaired + activeTournamentRecovery.totalRepaired,
+        };
+        if (recovery.totalRepaired > 0) database.bumpStateRevision();
+        backupManager?.requestBackup?.(recovery.totalRepaired > 0 ? "replace-backup-recovery" : "replace-backup");
+        sendJson(response, 200, { ok: true, stats: database.getStats(), recovery, revision: database.getStateRevision() });
+        return;
+      }
+
+      if (request.method === "PUT" && pathname === `${API_PREFIX}/sync`) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        const payload = await readJsonBody(request);
+        if (payload?.kind !== "cs-legacy-backup" || !payload?.data) {
+          sendJson(response, 400, { error: "Expected a CS Match Tracker full backup payload." });
+          return;
+        }
+        database.mergeBackup(payload);
+        database.repairLegacyStateReferences();
+        const recoverySnapshots = backupManager?.readBackupPayloads?.() || [];
+        const backupRecovery = database.recoverMissingTournamentMatchesFromBackups(recoverySnapshots);
+        const liveRecovery = database.recoverMissingTournamentMatchesFromLiveSessions();
+        const duplicateResumeRepair = database.repairDuplicateResumedTournamentMaps();
+        const duplicateArchiveRepair = database.repairDuplicateArchivedMatchFingerprints();
+        const futureEventTournamentRecovery = database.recoverActiveTournamentFromFutureEventSessions(recoverySnapshots);
+        const activeTournamentRecovery = database.recoverActiveTournamentFromBackups(recoverySnapshots);
+        const effectiveActiveTournamentRecovery = futureEventTournamentRecovery.recovered > 0
+          ? futureEventTournamentRecovery
+          : activeTournamentRecovery;
+        const recovery = {
+          duplicateResume: duplicateResumeRepair,
+          duplicateArchive: duplicateArchiveRepair,
+          fromBackups: backupRecovery,
+          fromLiveSessions: liveRecovery,
+          activeTournamentFromFutureEvent: futureEventTournamentRecovery,
+          activeTournament: effectiveActiveTournamentRecovery,
+          totalRepaired: duplicateResumeRepair.totalRepaired + duplicateArchiveRepair.totalRepaired + backupRecovery.totalRepaired + liveRecovery.totalRepaired + futureEventTournamentRecovery.totalRepaired + activeTournamentRecovery.totalRepaired,
+        };
+        if (recovery.totalRepaired > 0) database.bumpStateRevision();
+        backupManager?.requestBackup?.(recovery.totalRepaired > 0 ? "sync-recovery" : "sync");
+        sendJson(response, 200, { ok: true, stats: database.getStats(), recovery, revision: database.getStateRevision() });
+        return;
+      }
+
+      if (request.method === "GET" && pathname === `${API_PREFIX}/live-match`) {
+        sendJson(response, 200, database.getLiveMatch());
+        return;
+      }
+
+      const sessionMatch = pathname.match(/^\/api\/v1\/live-matches\/([^/]+)$/);
+      if (request.method === "GET" && sessionMatch) {
+        const sessionId = decodeURIComponent(sessionMatch[1]);
+        const result = database.getLiveMatch(sessionId);
+        if (!result.liveMatch) {
+          sendJson(response, 404, { error: "Live match session not found." });
+          return;
+        }
+        sendJson(response, 200, result);
+        return;
+      }
+
+      const sessionEvents = pathname.match(/^\/api\/v1\/live-events\/([^/]+)$/);
+      if (request.method === "GET" && sessionEvents) {
+        const sessionId = decodeURIComponent(sessionEvents[1]);
+        const initial = database.getLiveMatch(sessionId);
+        if (!initial.liveMatch) {
+          sendJson(response, 404, { error: "Live match session not found." });
+          return;
+        }
+
+        writeSseHeaders(response);
+        const clients = getSessionClients(sessionId);
+        clients.add(response);
+        response.write(`event: live-match\ndata: ${JSON.stringify(initial)}\n\n`);
+        request.on("close", () => {
+          clients.delete(response);
+          if (clients.size === 0) sessionClients.delete(sessionId);
+        });
+        return;
+      }
+
+      if (request.method === "PUT" && pathname === `${API_PREFIX}/live-match`) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        const rawPayload = await readJsonBody(request);
+        if (rawPayload?.kind !== "cs-match-tracker-live-match" || !rawPayload?.match) {
+          sendJson(response, 400, { error: "Expected a live match payload." });
+          return;
+        }
+        const payload = canonicalizeLivePayload(rawPayload);
+        const result = database.setLiveMatch(payload);
+
+        // Keep the durable current-match singleton in lockstep with the live
+        // payload. This removes a circular dependency where the desktop
+        // companion needed currentMatch before it could parse, but currentMatch
+        // was only refreshed after the companion had already parsed.
+        database.setCurrentMatch({
+          match: payload.match,
+          currentRoundIndex: payload.currentRoundIndex || 0,
+          savedAt: payload.updatedAt || new Date().toISOString(),
+        });
+        if (payload.status === "completed") {
+          database.archiveCompletedLiveMatch(payload);
+          if (payload.match?.testMode || payload.match?.ratingProtected) {
+            database.setCurrentMatch(null);
+          }
+        }
+
+        broadcastLive(result);
+        backupManager?.requestBackup?.(payload.status === "completed" ? "match-completed" : "live-match");
+        sendJson(response, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (request.method === "DELETE" && pathname === `${API_PREFIX}/live-match`) {
+        if (!requireAdminOrSync(request, response, { mutation: true })) return;
+        const result = database.clearLiveMatch();
+        broadcastLive(result);
+        sendJson(response, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (request.method === "GET" && pathname === `${API_PREFIX}/live-events`) {
+        writeSseHeaders(response);
+        liveClients.add(response);
+        response.write(`event: live-match\ndata: ${JSON.stringify(database.getLiveMatch())}\n\n`);
+        request.on("close", () => liveClients.delete(response));
+        return;
+      }
+
+      const route = collectionRoute(pathname);
+      if (request.method === "GET" && route) {
+        if (!requireAdminOrSync(request, response)) return;
+        if (route.id) {
+          const item = database.getItem(route.collection, route.id);
+          if (!item) {
+            sendJson(response, 404, { error: "Not found." });
+            return;
+          }
+          sendJson(response, 200, item);
+          return;
+        }
+
+        const items = route.collection === "tournaments"
+          ? database.getTournaments()
+          : database.getCollection(route.collection);
+        sendJson(response, 200, { items, count: items.length });
+        return;
+      }
+
+      if (pathname.startsWith(`${API_PREFIX}/`) || pathname.startsWith("/api/csgo/")) {
+        sendJson(response, 404, { error: "Unknown API route." });
+        return;
+      }
+
+      if (serveFrontend(request, response, normalizedStaticDir, pathname)) return;
+
+      sendJson(response, 404, { error: "Not found." });
+    } catch (error) {
+      const statusCode = Number(error?.statusCode) || 500;
+      sendJson(response, statusCode, {
+        error: error?.message || "Backend request failed.",
+      });
+    }
+  });
+
+  return {
+    server,
+    listen() {
+      return new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, host, () => {
+          server.off("error", reject);
+          resolve({ host, port });
+        });
+      });
+    },
+    close() {
+      clearInterval(heartbeat);
+      for (const client of liveClients) client.end();
+      liveClients.clear();
+      for (const clients of sessionClients.values()) {
+        for (const client of clients) client.end();
+      }
+      sessionClients.clear();
+      for (const client of companionClients) client.end();
+      companionClients.clear();
+      return new Promise((resolve) => server.close(resolve));
+    },
+  };
+}

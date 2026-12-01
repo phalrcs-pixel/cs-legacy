@@ -1,0 +1,278 @@
+import { makeUniqueInternalPlayerName } from "../utils/playerIdentity.js";
+
+export const ROSTER_CATALOG_VERSION = 2214;
+
+const current = (name, era, players, aliases = [], shortName = name.replace(/\s+\d{4}$/, "")) => ({
+  name, era: String(era), players, aliases, shortName, preserveNames: true,
+});
+
+const expansion = (name, era, players, shortName = name.replace(/\s+\d{4}$/, "")) => ({
+  name, era: String(era), players, aliases: [], shortName, preserveNames: false,
+});
+
+export const ERA_ROSTER_CATALOG = [
+  current("Legacy 2026", 2026, ["try", "n1ssim", "latto", "dumau", "arT"], ["Legacy"]),
+  current("M80 2026", 2026, ["Lake", "JBa", "s1n", "Swisher", "slaxz-"], ["M80"]),
+  current("fnatic 2026", 2026, ["mazay", "cairne", "jackasmo", "jambo", "fEAR"]),
+  current("MIBR 2026", 2026, ["venomzera", "insani", "tomaszin", "nqz", "LNZ"], ["MIBR"]),
+  current("Envy 2026", 2026, ["Graviti", "Kursy", "misutaaa", "Lucky", "Maka"], ["3DMAX", "3DMAX 2026"]),
+  current("B8 2026", 2026, ["s1zzi", "esenthial", "kensizor", "npl", "alex666"], ["B8"]),
+  current("paiN 2026", 2026, ["snow", "saffee", "Rkzinho", "biguzera", "Tatu"], ["paiN"]),
+  current("GamerLegion 2023", 2023, [{ displayName: "siuhy", internalName: "siuhy_2023" }, "isak", "Keoz", "acoR", "iM"], ["GamerLegion Legacy"]),
+  current("Eternal Fire 2024", 2024, [{ displayName: "XANTARES", internalName: "XANTARES_2024" }, "Calyx", "Wicadia", "MAJ3R", "woxic"], ["Eternal Fire Legacy"]),
+  current("Outsiders 2022", 2022, ["Qikert", "n0rb3r7", "fame", "FL1T", "Jame"]),
+  current("Luminosity 2016", 2016, [{ displayName: "FalleN", internalName: "FalleN_2016" }, "fnx", "TACO", "fer", "coldzera"], ["SK Gaming Legacy", "SK Gaming 2016"], "Luminosity"),
+  current("North 2018", 2018, ["mertz", "Kjaerbye", "valde", "aizy", "MSL"], ["North Legacy"]),
+  current("Renegades 2019", 2019, ["jkaem", "Gratisfaction", "Liazz", "AZR", "jks"]),
+  current("The MongolZ 2026", 2026, ["910", { displayName: "nin9", internalName: "nin9_2026" }, { displayName: "cobrazera", internalName: "cobrazera_2026" }, "Techno", "bLitz"], ["The MongolZ"]),
+  current("BIG 2020", 2020, ["k1to", "tiziaN", "XANTARES", "syrsoN", "tabseN"]),
+  current("Heroic 2021", 2021, ["refrezh", { displayName: "TeSeS", internalName: "TeSeS_2021" }, "sjuush", "stavn", "cadiaN"]),
+  current("G2 2026", 2026, ["MATYS", "HeavyGod", "r1nkle", "NertZ", "huNter-"], ["G2"]),
+  current("MOUZ 2024", 2024, ["xertioN", "Brollan", "Jimpphat", "torzsi", "siuhy"]),
+  current("EnVyUs 2015", 2015, [{ displayName: "apEX", internalName: "apEX_2015" }, "kioShiMa", "NBK-", "kennyS", "Happy"], ["EnVyUs Legacy"]),
+  current("Gambit 2017", 2017, ["Hobbit", "mou", "AdreN", "Dosia", "Zeus"]),
+  current("ENCE 2019", 2019, ["xseveN", "Aerial", "sergej", "allu", "Aleksib"]),
+  current("Virtus.pro 2014", 2014, ["byali", "Snax", "TaZ", "NEO", "pashaBiceps"]),
+  current("Fnatic 2015", 2015, ["KRIMZ", "JW", "flusha", "olofmeister", "pronax"]),
+  current("NiP 2014", 2014, ["friberg", "Fifflaren", "Xizt", "GeT_RiGhT", "f0rest"]),
+  current("Spirit 2026", 2026, ["donk", "zont1x", "tN1R", "magixx", "sh1ro"], ["Spirit"]),
+  current("Vitality 2026", 2026, ["mezii", "flameZ", "ZywOo", "ropz", "apEX"], ["Vitality"]),
+  current("Falcons 2026", 2026, ["kyousuke", "m0NESY", "TeSeS", "NiKo", "karrigan"], ["Falcons"]),
+  current("FURIA 2026", 2026, ["YEKINDAR", "molodoy", "FalleN", "KSCERATO", "yuurih"], ["FURIA"]),
+  current("NAVI 2021", 2021, ["b1t", "Boombl4", "Perfecto", "electronic", "s1mple"]),
+  current("Astralis 2018", 2018, ["Magisk", "gla1ve", "Xyp9x", "dupreeh", "device"], ["Astralis Prime"]),
+  current("Liquid 2019", 2019, [{ displayName: "Stewie2K", internalName: "Stewie2K_2019" }, "NAF", "Twistzz", "EliGE", "nitr0"], ["Liquid 2019 Alt"]),
+  current("Cloud9 2018", 2018, ["Skadoodle", "RUSH", "autimatic", "Stewie2K", "tarik"]),
+
+  expansion("FaZe 2022", 2022, ["karrigan", "Twistzz", "broky", "ropz", "rain"]),
+  expansion("G2 2023", 2023, ["HooXi", "huNter-", "NiKo", "jks", "m0NESY"]),
+  expansion("FUT 2026", 2026, ["xfl0ud", "dem0n", "Krabeni", { displayName: "SunPayus", internalName: "SunPayus_2026" }, "dziugss"]),
+  expansion("9z 2026", 2026, ["max", "dgt", "meyern", "luchov", "HUASOPEEK"]),
+  expansion("FaZe 2026", 2026, ["frozen", "Twistzz", "Neityu", "jcobbb", "JBOEN"]),
+  expansion("Astralis 2026", 2026, [{ displayName: "siuhy", internalName: "siuhy_2026" }, "phzy", { displayName: "cmtry", internalName: "cmtry_2026_astralis" }, "Staehr", "ryu"]),
+  expansion("BETBOOM 2026", 2026, ["Boombl4", "zorte", "S1ren", "d1Ledez", "Magnojez"]),
+  expansion("PARIVISION 2026", 2026, ["FL1T", "Jame", "xiELO", "zweih", "HObbit"]),
+  expansion("GamerLegion 2026", 2026, [{ displayName: "shalfey", internalName: "shalfey_2026" }, "REZ", "Tauson", "FL4MUS", "hypex"]),
+  expansion("Liquid 2026", 2026, ["NAF", "EliGE", "malbsMd", "JT", "Jorko"]),
+  expansion("BIG 2026", 2026, ["tabseN", "JDC", "faveN", "blameF", "gr1ks"]),
+  expansion("HEROIC 2026", 2026, ["Brollan", "nilo", "susp", "MartinezSa", "Chr1zN"]),
+  expansion("NiP 2026", 2026, ["stavn", "sjuush", "adamb", "xKacpersky", "Krimbo"]),
+  expansion("100 Thieves 2026", 2026, ["device", "rain", "Gizmy", "sirah", "poiii"]),
+  expansion("BC.Game 2026", 2026, ["s1mple", "asap", "Magisk", "Senzu", "mzinho"], "BC.Game"),
+  expansion("AVANGAR 2019", 2019, ["Jame", "buster", "qikert", "SANJI", "AdreN"]),
+  expansion("Apeks 2023", 2023, ["jkaem", "jL", "nawwk", "STYKO", "kyxsan"]),
+  expansion("Into the Breach 2023", 2023, ["Thomas", "CYPHER", "volt", "rallen", "CRUC1AL"]),
+  expansion("Copenhagen Flames 2021", 2021, ["HooXi", "nicoodoz", "roeJ", "jabbi", "Zyphon"]),
+  expansion("Bad News Eagles 2022", 2022, ["SENER1", "gxx-", "juanflatroo", "sinnopsyy", "rigoN"]),
+  expansion("CR4ZY 2019", 2019, ["huNter-", "nexa", "ottoNd", "EspiranTo", "LETN1"]),
+  expansion("Immortals 2017", 2017, ["HEN1", "LUCAS1", "kNgV-", "boltz", "steel"]),
+  expansion("NRG 2019", 2019, ["stanislaw", "tarik", "Brehze", "Ethan", "CeRq"]),
+  expansion("Complexity 2020", 2020, ["blameF", "k0nfig", "poizon", "RUSH", "oBo"]),
+  expansion("Lynn Vision 2026", 2026, ["Westmelon", "z4KR", "Starry", "EmiliaQAQ", "C4LLM3SU3"]),
+  expansion("TYLOO 2026", 2026, ["JamYoung", "Jee", "Mercury", "Moseyuh", "Zero"]),
+  expansion("JiJieHao 2026", 2026, ["m1N1", "sinnopsyy", "Bibu", "CacaNito", "0SAMAS"]),
+  expansion("HOTU 2026", 2026, ["n0rb3r7", "kade0", "mizu", "dwushka", "frontales"]),
+  expansion("Inner Circle 2026", 2026, ["cptkurtka023", "headtr1ck", "zeRRoFIX", "onic", "Dawy"]),
+  expansion("magic 2026", 2026, ["MaSvAl", "sFade8", "AW", { displayName: "lattykk", internalName: "lattykk_2026" }, "tenzy"]),
+  expansion("SAW 2026", 2026, ["MUTiRiS", "NOPEEj", "story", "ewjerkz", "krazy"]),
+  expansion("Nemiga 2026", 2026, ["KaiR0N-", "Xant3r", "robo", "khaN", "syph0"]),
+];
+
+const TEAM_NAME_MIGRATIONS = new Map(
+  ERA_ROSTER_CATALOG.flatMap((entry) =>
+    (entry.aliases || []).map((alias) => [norm(alias), entry.name])
+  )
+);
+
+function norm(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function slug(value) {
+  return norm(value).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+function playerSpec(value) {
+  return typeof value === "string" ? { displayName: value } : value;
+}
+
+export function renameCatalogTeamName(value) {
+  return TEAM_NAME_MIGRATIONS.get(norm(value)) || value;
+}
+
+export function migrateSavedMatchTeamNames(savedMatch) {
+  const migrated = structuredClone(savedMatch);
+  const match = migrated?.match || migrated;
+  (match?.teams || []).forEach((team) => {
+    team.name = renameCatalogTeamName(team.name);
+  });
+  ["team1Name", "team2Name", "winnerTeamName", "loserTeamName"].forEach((key) => {
+    if (typeof migrated?.[key] === "string") migrated[key] = renameCatalogTeamName(migrated[key]);
+  });
+  return migrated;
+}
+
+export function migrateMatchHistoryTeamNames(matchHistory = []) {
+  return (Array.isArray(matchHistory) ? matchHistory : []).map(migrateSavedMatchTeamNames);
+}
+
+const TEAM_OBJECT_KEYS = new Set(["team", "team1", "team2", "winner", "loser", "champion", "opponent"]);
+const TEAM_ARRAY_KEYS = new Set(["teams", "participants", "seededTeams"]);
+
+function migrateTeamReferences(value, context = "root") {
+  if (Array.isArray(value)) {
+    return value.map((item) => migrateTeamReferences(item, context === "team-array" ? "team-object" : context));
+  }
+  if (!value || typeof value !== "object") return value;
+
+  const copy = { ...value };
+  if (context === "team-object" && typeof copy.name === "string") {
+    copy.name = renameCatalogTeamName(copy.name);
+  }
+  if (typeof copy.teamName === "string") copy.teamName = renameCatalogTeamName(copy.teamName);
+  if (typeof copy.championName === "string") copy.championName = renameCatalogTeamName(copy.championName);
+
+  Object.entries(copy).forEach(([key, child]) => {
+    if (key === "name" || key === "teamName" || key === "championName") return;
+    const nextContext = TEAM_OBJECT_KEYS.has(key)
+      ? "team-object"
+      : TEAM_ARRAY_KEYS.has(key)
+        ? "team-array"
+        : "nested";
+    copy[key] = migrateTeamReferences(child, nextContext);
+  });
+  return copy;
+}
+
+export function migrateTournamentTeamNames(tournament) {
+  return tournament ? migrateTeamReferences(tournament) : tournament;
+}
+
+export function migrateTournamentHistoryTeamNames(tournamentHistory = []) {
+  return (Array.isArray(tournamentHistory) ? tournamentHistory : []).map(migrateTournamentTeamNames);
+}
+
+export function migrateSeasonStoreTeamNames(seasonStore) {
+  return seasonStore ? migrateTeamReferences(seasonStore) : seasonStore;
+}
+
+export function isEraRosterCatalogCurrent(teamDatabase = []) {
+  const teams = Array.isArray(teamDatabase) ? teamDatabase : [];
+  const currentTeamNames = new Set(
+    teams
+      .filter((team) => Number(team?.catalogVersion || 0) >= ROSTER_CATALOG_VERSION)
+      .map((team) => norm(team?.catalogKey || team?.name))
+  );
+
+  return ERA_ROSTER_CATALOG.every((entry) => currentTeamNames.has(norm(entry.name)));
+}
+
+export function applyEraRosterCatalog(teamDatabase = [], playerDatabase = []) {
+  const teams = structuredClone(Array.isArray(teamDatabase) ? teamDatabase : []);
+  const players = structuredClone(Array.isArray(playerDatabase) ? playerDatabase : []);
+  const usedTeamIds = new Set();
+  const usedNames = new Set(players.map((player) => norm(player.name)));
+
+  ERA_ROSTER_CATALOG.forEach((entry) => {
+    const acceptedNames = [entry.name, ...(entry.aliases || [])].map(norm);
+    let team = teams.find((candidate) => !usedTeamIds.has(candidate.id) &&
+      (acceptedNames.includes(norm(candidate.catalogKey)) || acceptedNames.includes(norm(candidate.name))));
+    if (!team) {
+      team = { id: `era-team-${slug(entry.name)}`, name: entry.name };
+      teams.push(team);
+    }
+    usedTeamIds.add(team.id);
+    team.name = entry.name;
+    team.catalogKey = entry.name;
+    team.era = entry.era;
+    team.catalogVersion = ROSTER_CATALOG_VERSION;
+
+    const priorRoster = players.filter((player) => player.teamId === team.id);
+    const activeIds = new Set();
+
+    entry.players.map(playerSpec).forEach((spec) => {
+      const displayName = String(spec.displayName || "").trim();
+      const requestedInternalName = String(spec.internalName || "").trim();
+
+      // Reuse an existing player on this exact team before generating a new
+      // internal bot name. This matters for catalog-version migrations: the
+      // global used-name set already contains the saved player's own name, so
+      // generating first would manufacture a suffixed duplicate on every
+      // roster refresh (for example FL1T_2026 -> FL1T_2026_parivision).
+      let player = requestedInternalName
+        ? players.find((candidate) => candidate.teamId === team.id && norm(candidate.name) === norm(requestedInternalName))
+        : players.find((candidate) =>
+            candidate.teamId === team.id &&
+            norm(candidate.displayName || candidate.canonicalName || candidate.name) === norm(displayName)
+          );
+
+      if (!player) {
+        player = players.find(candidate => candidate.teamId === team.id &&
+          norm(candidate.canonicalName || candidate.displayName || candidate.name) === norm(displayName));
+      }
+      // Recover an archived stint only for this same team. A name on another
+      // team is a different stint and must never be moved/relabelled in place.
+      if (!player) {
+        player = players.find((candidate) =>
+          candidate.active === false &&
+          norm(candidate.canonicalName || candidate.displayName || candidate.name) === norm(displayName) &&
+          (candidate.statsTeamId === team.id ||
+            acceptedNames.includes(norm(candidate.archivedTeamName)) ||
+            norm(candidate.versionLabel) === norm(`${entry.era} · ${entry.shortName}`))
+        );
+      }
+
+      let internalName = String(player?.name || "").trim() || requestedInternalName;
+      if (!player && internalName && usedNames.has(norm(internalName))) {
+        internalName = makeUniqueInternalPlayerName(displayName, entry.era, entry.shortName, usedNames);
+      }
+      if (!internalName) {
+        internalName = entry.preserveNames
+          ? displayName
+          : makeUniqueInternalPlayerName(displayName, entry.era, entry.shortName, usedNames);
+      }
+
+      if (!player && usedNames.has(norm(internalName))) {
+        internalName = makeUniqueInternalPlayerName(displayName, entry.era, entry.shortName, usedNames);
+      }
+
+      if (player && entry.preserveNames && !requestedInternalName && norm(player.name) !== norm(internalName)) {
+        const ownName = norm(player.name);
+        const nameTakenByAnotherPlayer = players.some((candidate) => candidate.id !== player.id && norm(candidate.name) === norm(internalName));
+        if (!nameTakenByAnotherPlayer) {
+          usedNames.delete(ownName);
+          player.name = internalName;
+        }
+      }
+
+      if (!player) {
+        player = {
+          id: `era-player-${slug(entry.name)}-${slug(internalName)}`,
+          name: internalName,
+          teamId: team.id,
+        };
+        players.push(player);
+      }
+
+      usedNames.add(norm(player.name));
+      player.teamId = team.id;
+      player.statsTeamId = team.id;
+      player.displayName = displayName;
+      player.canonicalName = displayName;
+      player.versionLabel = `${entry.era} · ${entry.shortName}`;
+      player.era = entry.era;
+      player.active = true;
+      player.catalogVersion = ROSTER_CATALOG_VERSION;
+      activeIds.add(player.id);
+    });
+
+    priorRoster.forEach((player) => {
+      if (activeIds.has(player.id)) return;
+      player.teamId = "";
+      player.active = false;
+      player.archivedTeamName = entry.name;
+    });
+  });
+
+  return { teams, players };
+}

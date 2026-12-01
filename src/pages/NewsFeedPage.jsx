@@ -1,6 +1,37 @@
 import {
   calculatePlayerStats,
+  finalizePlayerStats,
 } from "../utils/playerStats";
+import { getCanonicalPlayerKey } from "../utils/playerCareerStats.js";
+import { sortMatchesChronologically } from "../utils/matchOrdering.js";
+import { getMatchHighlights } from "../utils/v19Insights.js";
+import { getPlayerDisplayName, getPlayerIdentityFields, getPlayerVersionLabel } from "../utils/playerIdentity.js";
+import { useEffect, useState } from "react";
+import {
+  buildV25NewsStories,
+  buildCompetitionNewsStories,
+  NEWS_CATEGORIES,
+  dedupeFeaturedStories,
+  newsCategory,
+  selectTopHeadlines,
+  sortNewsStories,
+} from "../utils/newsStories.js";
+
+function newsPlayerLabel(player) {
+  const displayName = getPlayerDisplayName(player);
+  const versionLabel = getPlayerVersionLabel(player, player?.teamName);
+  return versionLabel ? `${displayName} (${versionLabel})` : displayName;
+}
+
+function formatNewsRating(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number.toFixed(2) : "N/A";
+}
+
+function formatNewsCount(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.round(number).toLocaleString() : "0";
+}
 
 const PLAYER_MILESTONES = {
   kills: [
@@ -54,11 +85,23 @@ function NewsFeedPage({
 
   setSelectedTournament,
   setTournamentReplayBackPage,
+  setSelectedSeries,
+  setSeriesDetailsBackPage,
+  powerRankingSnapshots = [],
+  seasonStore = null,
+  publicView = false,
 }) {
   const newsItems = [];
+  const [category, setCategory] = useState("all");
+  const [headlineIndex, setHeadlineIndex] = useState(0);
+  const [showAllStories, setShowAllStories] = useState(false);
+  const [pinnedIds, setPinnedIds] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("csLegacyPinnedNews") || "[]"); }
+    catch { return []; }
+  });
 
 const chronologicalMatches =
-  [...matchHistory].reverse();
+  sortMatchesChronologically(matchHistory);
 
 const playerCareerTotals = {};
 
@@ -74,14 +117,12 @@ chronologicalMatches.forEach(
     completedMatch.players.forEach(
       (player) => {
         const playerKey =
-          player.masterPlayerId ||
-          player.name
-            .trim()
-            .toLowerCase();
+          getCanonicalPlayerKey(player);
 
         if (!playerCareerTotals[playerKey]) {
           playerCareerTotals[playerKey] = {
             name: player.name,
+            ...getPlayerIdentityFields(player),
             kills: 0,
             assists: 0,
             matches: 0,
@@ -146,7 +187,7 @@ chronologicalMatches.forEach(
                   savedMatch.completedAt,
 
                 headline:
-                  `${player.name} reaches ` +
+                  `${newsPlayerLabel(player)} reaches ` +
                   `${milestone.toLocaleString()} ` +
                   `career kills!`,
 
@@ -178,7 +219,7 @@ playerName: player.name,
                   savedMatch.completedAt,
 
                 headline:
-                  `${player.name} reaches ` +
+                  `${newsPlayerLabel(player)} reaches ` +
                   `${milestone.toLocaleString()} ` +
                   `career assists!`,
 
@@ -209,7 +250,7 @@ playerName: player.name,
                   savedMatch.completedAt,
 
                 headline:
-                  `${player.name} plays ` +
+                  `${newsPlayerLabel(player)} plays ` +
                   `career match #${milestone}`,
 
                 description:
@@ -239,7 +280,7 @@ playerName: player.name,
                   savedMatch.completedAt,
 
                 headline:
-                  `${player.name} earns ` +
+                  `${newsPlayerLabel(player)} earns ` +
                   `career MVP #${milestone}!`,
 
                 description:
@@ -374,6 +415,50 @@ teamName,
 );
 
   matchHistory.forEach((savedMatch) => {
+    const completedMatch = savedMatch.match || savedMatch;
+    const team1Name = savedMatch.team1Name || completedMatch?.teams?.[0]?.name || "Team 1";
+    const team2Name = savedMatch.team2Name || completedMatch?.teams?.[1]?.name || "Team 2";
+
+    if (savedMatch.winnerName && savedMatch.winnerName !== "Tie" && Number(savedMatch.seriesBestOf || savedMatch.tournamentMatch?.seriesBestOf || 1) <= 1) {
+      newsItems.push({
+        id: `result-${savedMatch.id}`,
+        type: "result",
+        date: savedMatch.completedAt,
+        headline: `${savedMatch.winnerName} defeats ${
+          savedMatch.winnerName === team1Name ? team2Name : team1Name
+        }`,
+        description:
+          `${savedMatch.team1Score ?? 0}-${savedMatch.team2Score ?? 0} • ` +
+          `${savedMatch.map || completedMatch?.map || "Unknown Map"}` +
+          `${savedMatch.tournamentName ? ` • ${savedMatch.tournamentName}` : ""}`,
+        target: "match",
+        savedMatch,
+      });
+    }
+
+    const notableHighlights = getMatchHighlights(completedMatch)
+      .filter((highlight) =>
+        highlight.type === "ace" ||
+        highlight.type === "clutch" ||
+        highlight.type === "comeback" ||
+        (highlight.type === "multikill" && highlight.badge === "4K")
+      )
+      .slice(0, 2);
+
+    notableHighlights.forEach((highlight) => {
+      newsItems.push({
+        id: `highlight-${savedMatch.id}-${highlight.id}`,
+        type: highlight.type,
+        date: savedMatch.completedAt,
+        headline: highlight.title,
+        description:
+          `${savedMatch.matchName || "Match"} • ${highlight.detail}` +
+          `${savedMatch.map ? ` • ${savedMatch.map}` : ""}`,
+        target: "match",
+        savedMatch,
+      });
+    });
+
     if (savedMatch.isUpset) {
       newsItems.push({
         id: `upset-${savedMatch.id}`,
@@ -389,7 +474,7 @@ teamName,
               : savedMatch.team1Name
           }`,
         description:
-          `${savedMatch.eloDifference} Elo difference • ` +
+          `${savedMatch.eloDifference} rating difference • ` +
           `${savedMatch.team1Score}-${savedMatch.team2Score}`,
 
           target: "match",
@@ -398,18 +483,29 @@ savedMatch,
     }
 
     if (savedMatch.mvpName) {
+      const mvpPlayer = completedMatch?.players?.find(
+        (player) => player.name?.trim().toLowerCase() === savedMatch.mvpName.trim().toLowerCase()
+      );
+      let mvpDescription =
+        `${savedMatch.matchName || "Match"} • ${savedMatch.map || "Unknown Map"}`;
+
+      if (mvpPlayer) {
+        const raw = calculatePlayerStats(completedMatch, mvpPlayer);
+        const finalStats = finalizePlayerStats(raw, Number(mvpPlayer.adr) || 0, 1);
+        const rating = finalStats.playerRating === "N/A" ? "N/A" : Number(finalStats.playerRating).toFixed(2);
+        mvpDescription =
+          `${rating} rating • ${finalStats.totalKills} K • ` +
+          `${Number(finalStats.averageAdr || mvpPlayer.adr || 0).toFixed(1)} ADR`;
+      }
+
       newsItems.push({
         id: `mvp-${savedMatch.id}`,
         type: "mvp",
         date: savedMatch.completedAt,
-        headline:
-          `${savedMatch.mvpName} earns Match MVP`,
-        description:
-          `${savedMatch.matchName || "Match"} • ` +
-          `${savedMatch.map || "Unknown Map"}`,
-
-target: "player",
-playerName: savedMatch.mvpName,
+        headline: `${savedMatch.mvpName} earns Match MVP`,
+        description: mvpDescription,
+        target: "player",
+        playerName: savedMatch.mvpName,
       });
     }
   });
@@ -516,11 +612,11 @@ tournament,
           type: "tournament-mvp",
           date: tournament.completedAt,
           headline:
-            `${tournament.mvp.name} named MVP of ` +
+            `${newsPlayerLabel(tournament.mvp)} named MVP of ` +
             `${tournament.name}`,
           description:
-            `${tournament.mvp.rating} Rating • ` +
-            `${tournament.mvp.kills} Kills`,
+            `${formatNewsRating(tournament.mvp.rating)} Rating • ` +
+            `${formatNewsCount(tournament.mvp.kills)} Kills`,
 target: "tournament",
 tournament,
         });
@@ -531,7 +627,7 @@ tournament,
       ) {
         const names =
           tournament.allStarTeam
-            .map((player) => player.name)
+            .map((player) => newsPlayerLabel(player))
             .join(", ");
 
         newsItems.push({
@@ -548,11 +644,39 @@ tournament,
     }
   );
 
-  const sortedNews = newsItems.sort(
-    (itemA, itemB) =>
-      new Date(itemB.date || 0) -
-      new Date(itemA.date || 0)
-  );
+  buildV25NewsStories(matchHistory).forEach((story) => {
+    if (!newsItems.some((item) => item.id === story.id)) newsItems.push(story);
+  });
+  let rosterStories = [];
+  try { rosterStories = JSON.parse(localStorage.getItem("csLegacyRosterNews") || "[]"); } catch { rosterStories = []; }
+  buildCompetitionNewsStories(powerRankingSnapshots, seasonStore, rosterStories).forEach((story) => {
+    if (!newsItems.some((item) => item.id === story.id)) newsItems.push(story);
+  });
+
+  const sortedNews = sortNewsStories(newsItems);
+  const filteredNews = category === "all"
+    ? sortedNews
+    : sortedNews.filter((item) => newsCategory(item) === category);
+  const featuredNews = dedupeFeaturedStories(sortedNews);
+  const pinnedHeadlines = featuredNews.filter((item) => pinnedIds.includes(item.id));
+  const topHeadlines = [...pinnedHeadlines, ...selectTopHeadlines(featuredNews.filter((item) => !pinnedIds.includes(item.id)), 5)]
+    .filter((item, index, rows) => rows.findIndex((candidate) => candidate.id === item.id) === index)
+    .slice(0, 5);
+  const topHeadline = topHeadlines[headlineIndex % Math.max(1, topHeadlines.length)] || sortedNews[0];
+
+  useEffect(() => {
+    if (topHeadlines.length <= 1) return undefined;
+    const timer = window.setInterval(() => setHeadlineIndex((current) => (current + 1) % topHeadlines.length), 7000);
+    return () => window.clearInterval(timer);
+  }, [topHeadlines.length]);
+
+  function togglePinned(id) {
+    setPinnedIds((current) => {
+      const next = current.includes(id) ? current.filter((value) => value !== id) : [...current, id];
+      localStorage.setItem("csLegacyPinnedNews", JSON.stringify(next));
+      return next;
+    });
+  }
 
 function getNewsIcon(type) {
   if (type === "championship") {
@@ -570,6 +694,13 @@ function getNewsIcon(type) {
   if (type === "upset") {
     return "😱";
   }
+
+  if (type === "record-breaker" || type === "career-leader") return "📚";
+  if (type === "series-result" || type === "series-mvp") return "🏅";
+  if (type === "qualification") return "🎟️";
+  if (type === "ranking-change") return "📈";
+  if (type === "roster-change") return "👥";
+  if (type === "season-award") return "👑";
 
   if (type === "mvp") {
     return "🔥";
@@ -591,10 +722,36 @@ function getNewsIcon(type) {
     return "🏆";
   }
 
+  if (type === "result") {
+    return "⚔️";
+  }
+
+  if (type === "ace") {
+    return "5️⃣";
+  }
+
+  if (type === "clutch") {
+    return "🧠";
+  }
+
+  if (type === "comeback") {
+    return "📈";
+  }
+
+  if (type === "multikill") {
+    return "🔥";
+  }
+
   return "📰";
 }
 
 function openNewsItem(news) {
+  if (news.target === "series" && news.series) {
+    setSelectedSeries?.(structuredClone(news.series));
+    setSeriesDetailsBackPage?.("news-feed");
+    setPage("series-details");
+    return;
+  }
   if (news.target === "player") {
     setSelectedPlayerName(
       news.playerName
@@ -682,8 +839,8 @@ return (
       <h1>📰 News Feed</h1>
 
       <p>
-        Latest results, records, milestones,
-        awards, and tournament stories.
+        Latest results, standout performances, clutches, aces,
+        records, milestones, awards, and tournament stories.
       </p>
     </header>
 
@@ -702,50 +859,46 @@ return (
       <>
         <section className="news-feed-featured-section">
           <div className="news-feed-section-heading">
-            <span>LATEST STORY</span>
-            <h2>Top Headline</h2>
+            <span>FEATURED STORIES</span>
+            <h2>Top Headlines</h2>
           </div>
 
           <button
             type="button"
-            className={`news-featured-card news-${sortedNews[0].type}`}
-            onClick={() =>
-              openNewsItem(
-                sortedNews[0]
-              )
-            }
+            className={`news-featured-card news-${topHeadline.type}`}
+            onClick={() => openNewsItem(topHeadline)}
           >
             <div className="news-featured-icon">
               {getNewsIcon(
-                sortedNews[0].type
+                topHeadline.type
               )}
             </div>
 
             <div className="news-featured-content">
               <span className="news-featured-type">
-                {sortedNews[0].type
+                {topHeadline.type
                   .replaceAll("-", " ")
                   .toUpperCase()}
               </span>
 
               <h2>
                 {
-                  sortedNews[0]
+                  topHeadline
                     .headline
                 }
               </h2>
 
               <p>
                 {
-                  sortedNews[0]
+                  topHeadline
                     .description
                 }
               </p>
 
-              {sortedNews[0].date && (
+              {topHeadline.date && (
                 <small>
                   {
-                    sortedNews[0]
+                    topHeadline
                       .date
                   }
                 </small>
@@ -756,9 +909,23 @@ return (
               ›
             </span>
           </button>
+          <div className="news-headline-controls-v25" aria-label="Top headline controls">
+            {topHeadlines.map((item, index) => (
+              <button type="button" className={index === headlineIndex % topHeadlines.length ? "active" : ""} onClick={() => setHeadlineIndex(index)} key={item.id} aria-label={`Show headline ${index + 1}`} />
+            ))}
+            <button type="button" className="news-pin-v25" onClick={() => togglePinned(topHeadline.id)}>
+              {pinnedIds.includes(topHeadline.id) ? "Unpin headline" : "Pin headline"}
+            </button>
+          </div>
         </section>
 
-        {sortedNews.length > 1 && (
+        <nav className="news-category-filters-v25" aria-label="News categories">
+          {NEWS_CATEGORIES.map(([value, label]) => (
+            <button type="button" className={category === value ? "active" : ""} onClick={() => setCategory(value)} key={value}>{label}</button>
+          ))}
+        </nav>
+
+        {filteredNews.length > 0 && (
           <section className="news-feed-all-section">
             <div className="news-feed-section-heading">
               <span>RECENT STORIES</span>
@@ -766,8 +933,9 @@ return (
             </div>
 
             <div className="news-feed-list">
-              {sortedNews
-                .slice(1)
+              {filteredNews
+                .filter((news) => news.id !== topHeadline.id)
+                .slice(0, publicView && !showAllStories ? 12 : undefined)
                 .map((news) => (
                   <button
                     type="button"
@@ -818,6 +986,11 @@ return (
                   </button>
                 ))}
             </div>
+            {publicView && filteredNews.filter((news) => news.id !== topHeadline.id).length > 12 && (
+              <button type="button" className="public-show-all-v27" onClick={() => setShowAllStories((value) => !value)}>
+                {showAllStories ? "Show latest 12" : "Show all stories"}
+              </button>
+            )}
           </section>
         )}
       </>

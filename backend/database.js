@@ -1,0 +1,2730 @@
+import { repairSavedMatchReferences, findSavedLiveResult, reconcileCompletedLiveMatch } from "../src/utils/stateRepairs.js";
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+import { calculateTeamElo } from "../src/utils/teamElo.js";
+import { qualificationHistory } from "../src/utils/qualificationEngine.js";
+import { defaultTournamentRewards } from "../src/utils/tournamentRewards.js";
+import {
+  applyCompletedMapToTournament,
+  createTournamentStructure,
+  getTournamentSeries,
+  seedTeams,
+} from "../src/utils/tournamentEngine.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const projectRoot = path.resolve(__dirname, "..");
+
+function json(value) {
+  return JSON.stringify(value ?? null);
+}
+
+function parseJson(value, fallback = null) {
+  if (value == null || value === "") return fallback;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+}
+
+function compactArchivedSavedMatch(savedMatch) {
+  if (!savedMatch || typeof savedMatch !== "object") return savedMatch;
+  const match = savedMatch.match;
+  if (!match || !Array.isArray(match.rounds)) return savedMatch;
+
+  return {
+    ...savedMatch,
+    _archiveCompact: true,
+    match: {
+      ...match,
+      archiveCompact: true,
+      rounds: match.rounds.map((round) => {
+        if (!round || typeof round !== "object") return round;
+        const { killFeed: _killFeed, playerRoundStats: _playerRoundStats, ...summaryRound } = round;
+        return summaryRound;
+      }),
+    },
+  };
+}
+
+function mergeCompactArchivedSavedMatch(existing, incoming) {
+  const isCompact = Boolean(incoming?._archiveCompact || incoming?.match?.archiveCompact);
+  if (!isCompact) return incoming;
+
+  const existingMatch = existing?.match && typeof existing.match === "object"
+    ? existing.match
+    : null;
+  const incomingMatch = incoming?.match && typeof incoming.match === "object"
+    ? incoming.match
+    : null;
+  const merged = { ...(existing || {}), ...(incoming || {}) };
+
+  if (incomingMatch) {
+    merged.match = { ...(existingMatch || {}), ...incomingMatch };
+    if (Array.isArray(existingMatch?.rounds)) {
+      merged.match.rounds = existingMatch.rounds;
+    }
+    delete merged.match.archiveCompact;
+  }
+  delete merged._archiveCompact;
+  return merged;
+}
+
+function makeDatabasePath() {
+  const configured = String(process.env.CSMT_DB_PATH || "").trim();
+  if (configured) return path.resolve(configured);
+
+  const railwayVolume = String(process.env.RAILWAY_VOLUME_MOUNT_PATH || "").trim();
+  if (railwayVolume) {
+    return path.join(path.resolve(railwayVolume), "cs-match-tracker.sqlite");
+  }
+
+  return path.join(projectRoot, "data", "cs-match-tracker.sqlite");
+}
+
+function itemId(item, prefix, index) {
+  const id = String(item?.id || "").trim();
+  return id || `${prefix}-${index + 1}`;
+}
+
+function normalizeText(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+function parseTimestamp(value) {
+  const parsed = Date.parse(String(value || "").trim());
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function getMatchScores(match) {
+  const rounds = Array.isArray(match?.rounds) ? match.rounds : [];
+  return {
+    team1Score: rounds.filter((round) => round?.winnerTeamId === "team-1").length,
+    team2Score: rounds.filter((round) => round?.winnerTeamId === "team-2").length,
+  };
+}
+
+
+function savedMatchDuplicateFingerprint(savedMatch) {
+  const match = savedMatch?.match || savedMatch || {};
+  const derived = getMatchScores(match);
+  const team1Score = Number(savedMatch?.team1Score ?? derived.team1Score);
+  const team2Score = Number(savedMatch?.team2Score ?? derived.team2Score);
+  const teams = Array.isArray(match?.teams) ? match.teams : [];
+  const killSignature = (match?.rounds || []).map((round) =>
+    (round?.killFeed || []).map((kill) => [
+      normalizeText(kill?.killerName),
+      normalizeText(kill?.victimName),
+      normalizeText(kill?.weapon),
+    ].join(">" )).join(",")
+  ).join("|");
+
+  return [
+    normalizeText(savedMatch?.tournamentId),
+    normalizeText(match?.matchName || savedMatch?.matchName),
+    normalizeText(match?.map || savedMatch?.map),
+    normalizeText(teams[0]?.name || savedMatch?.team1Name),
+    normalizeText(teams[1]?.name || savedMatch?.team2Name),
+    team1Score,
+    team2Score,
+    Array.isArray(match?.rounds) ? match.rounds.length : 0,
+    killSignature,
+  ].join("::");
+}
+
+function getTournamentSeriesRefs(tournament) {
+  const refs = [];
+
+  (tournament?.groupStage?.groups || []).forEach((group, groupIndex) => {
+    (group?.matches || []).forEach((series, matchIndex) => {
+      refs.push({
+        series,
+        stageType: "group",
+        stageName: group?.name || `Group ${groupIndex + 1}`,
+        groupId: group?.id || null,
+        groupIndex,
+        roundIndex: null,
+        matchIndex,
+      });
+    });
+  });
+
+  (tournament?.rounds || []).forEach((round, roundIndex) => {
+    (round?.matches || []).forEach((series, matchIndex) => {
+      refs.push({
+        series,
+        stageType: "bracket",
+        stageName: round?.name || series?.bracket || `Round ${roundIndex + 1}`,
+        groupId: null,
+        groupIndex: null,
+        roundIndex,
+        matchIndex,
+      });
+    });
+  });
+
+  return refs;
+}
+
+function getActiveTournamentSeriesRef(tournament, activeRef) {
+  if (!tournament || !activeRef) return null;
+  const refs = getTournamentSeriesRefs(tournament);
+  const matchId = String(activeRef.matchId || "").trim();
+  if (matchId) {
+    return refs.find((ref) => String(ref?.series?.id || "").trim() === matchId) || null;
+  }
+
+  if (activeRef.stageType === "group") {
+    return refs.find((ref) =>
+      ref.stageType === "group" &&
+      (activeRef.groupId
+        ? String(ref.groupId || "") === String(activeRef.groupId)
+        : Number(ref.groupIndex) === Number(activeRef.groupIndex)) &&
+      Number(ref.matchIndex) === Number(activeRef.matchIndex)
+    ) || null;
+  }
+
+  return refs.find((ref) =>
+    ref.stageType === "bracket" &&
+    Number(ref.roundIndex) === Number(activeRef.roundIndex) &&
+    Number(ref.matchIndex) === Number(activeRef.matchIndex)
+  ) || null;
+}
+
+function activeTournamentLinkMatchesMatch(tournament, activeRef, match) {
+  const ref = getActiveTournamentSeriesRef(tournament, activeRef);
+  const series = ref?.series;
+  if (!series?.team1 || !series?.team2 || !match?.teams?.[0] || !match?.teams?.[1]) {
+    return false;
+  }
+
+  const currentTeam1Id = String(match.teams[0]?.databaseTeamId || "").trim();
+  const currentTeam2Id = String(match.teams[1]?.databaseTeamId || "").trim();
+  const expectedTeam1Id = String(series.team1.id || "").trim();
+  const expectedTeam2Id = String(series.team2.id || "").trim();
+  const idsAvailable = Boolean(
+    currentTeam1Id && currentTeam2Id && expectedTeam1Id && expectedTeam2Id
+  );
+
+  const teamsMatch = idsAvailable
+    ? currentTeam1Id === expectedTeam1Id && currentTeam2Id === expectedTeam2Id
+    : normalizeText(match.teams[0]?.name) === normalizeText(series.team1.name) &&
+      normalizeText(match.teams[1]?.name) === normalizeText(series.team2.name);
+  if (!teamsMatch) return false;
+
+  const expectedGameNumber = (series.games || []).length + 1;
+  const linkedGameNumber = Number(activeRef.gameNumber || expectedGameNumber);
+  if (linkedGameNumber !== expectedGameNumber) return false;
+
+  const expectedMap = series.veto?.selectedMaps?.[linkedGameNumber - 1] || "";
+  if (expectedMap && match.map && normalizeText(expectedMap) !== normalizeText(match.map)) {
+    return false;
+  }
+
+  return true;
+}
+
+function buildRecoveredTournamentMatch(livePayload, tournament, ref, game) {
+  const match = livePayload?.match;
+  if (!match) return null;
+
+  const { team1Score, team2Score } = getMatchScores(match);
+  const winnerName = team1Score > team2Score
+    ? match?.teams?.[0]?.name || ref.series?.team1?.name || ""
+    : team2Score > team1Score
+      ? match?.teams?.[1]?.name || ref.series?.team2?.name || ""
+      : game?.winner || "Tie";
+
+  return {
+    tournamentName: tournament?.name || null,
+    tournamentId: tournament?.id || null,
+    id: String(game?.completedMatchId || livePayload?.sessionId || "").trim(),
+    matchName: match?.matchName || "Recovered Match",
+    map: match?.map || game?.map || "",
+    team1Name: match?.teams?.[0]?.name || ref.series?.team1?.name || "Team 1",
+    team2Name: match?.teams?.[1]?.name || ref.series?.team2?.name || "Team 2",
+    team1Score,
+    team2Score,
+    winnerName,
+    mvpName: "",
+    completedAt: livePayload?.updatedAt || new Date().toISOString(),
+    tournamentRound: ref.stageName || null,
+    seriesBestOf: Number(ref.series?.bestOf) || null,
+    tournamentMatch: {
+      stageType: ref.stageType,
+      stageName: ref.stageName,
+      roundIndex: ref.roundIndex,
+      groupIndex: ref.groupIndex,
+      groupId: ref.groupId,
+      matchIndex: ref.matchIndex,
+      matchId: ref.series?.id || null,
+      seriesBestOf: Number(ref.series?.bestOf) || 3,
+      gameNumber: Number(game?.gameNumber) || 1,
+    },
+    recoveredFromLiveSession: true,
+    match,
+  };
+}
+
+function liveSessionMatchesTournamentGame(livePayload, tournament, ref, game) {
+  const match = livePayload?.match;
+  const series = ref?.series;
+  if (!match || !series?.team1 || !series?.team2 || !game) return false;
+
+  const expectedGameNumber = Number(game.gameNumber) || 1;
+  const desiredId = String(game?.completedMatchId || "").trim();
+  const sessionId = String(
+    livePayload?.sessionId || match?.liveSessionToken || ""
+  ).trim();
+
+  const liveTeam1 = normalizeText(match?.teams?.[0]?.name);
+  const liveTeam2 = normalizeText(match?.teams?.[1]?.name);
+  const expectedTeam1 = normalizeText(series.team1.name);
+  const expectedTeam2 = normalizeText(series.team2.name);
+  const directTeams = liveTeam1 === expectedTeam1 && liveTeam2 === expectedTeam2;
+  const reversedTeams = liveTeam1 === expectedTeam2 && liveTeam2 === expectedTeam1;
+  if (!directTeams && !reversedTeams) return false;
+
+  // If the tournament already points at this exact durable live session, that
+  // identifier is stronger than historical display-name/stage formatting.
+  // Still verify teams, map, and score below so a corrupted ID cannot attach
+  // unrelated stats.
+  const exactSession = Boolean(desiredId && sessionId && desiredId === sessionId);
+
+  const liveMap = normalizeText(match?.map);
+  const expectedMap = normalizeText(game?.map);
+  if (liveMap && expectedMap && liveMap !== expectedMap) return false;
+
+  const scores = getMatchScores(match);
+  const scoreMatches = directTeams
+    ? scores.team1Score === Number(game.team1Score || 0) &&
+      scores.team2Score === Number(game.team2Score || 0)
+    : scores.team1Score === Number(game.team2Score || 0) &&
+      scores.team2Score === Number(game.team1Score || 0);
+  if (!scoreMatches) return false;
+
+  const parsedMapNumber = extractMapNumberFromName(match?.matchName || "");
+  if (Number.isFinite(parsedMapNumber) && parsedMapNumber !== expectedGameNumber) {
+    return false;
+  }
+
+  if (exactSession) return true;
+
+  const expectedName = [
+    tournament?.name,
+    ref.stageName,
+    `${series.team1.name} vs ${series.team2.name}`,
+    `Map ${expectedGameNumber}`,
+  ].filter(Boolean).join(" - ");
+
+  // Prefer the original exact label when it survives, but tolerate older
+  // tournament/stage naming formats. Team pair + map + score + map number are
+  // sufficient to recover a missing map without depending on cosmetic text.
+  if (normalizeText(match.matchName) === normalizeText(expectedName)) return true;
+
+  return true;
+}
+
+function savedMatchMatchesTournamentGame(savedMatch, tournament, ref, game) {
+  const series = ref?.series;
+  const match = savedMatch?.match;
+  if (!savedMatch || !series?.team1 || !series?.team2 || !game) return false;
+
+  if (savedMatch?.tournamentId && tournament?.id && String(savedMatch.tournamentId) !== String(tournament.id)) {
+    return false;
+  }
+
+  const storedSeriesId = String(savedMatch?.tournamentMatch?.matchId || "").trim();
+  const expectedSeriesId = String(series?.id || "").trim();
+  const storedGameNumber = Number(savedMatch?.tournamentMatch?.gameNumber);
+  const expectedGameNumber = Number(game?.gameNumber) || 1;
+  const exactSeriesLink = Boolean(
+    storedSeriesId && expectedSeriesId && storedSeriesId === expectedSeriesId
+  );
+  if (
+    exactSeriesLink &&
+    Number.isFinite(storedGameNumber) &&
+    storedGameNumber > 0 &&
+    storedGameNumber !== expectedGameNumber
+  ) {
+    return false;
+  }
+
+  // v21.3: even a stable series ID must never override a roster mismatch.
+  // This is the condition that allowed an unrelated resumed match to be
+  // recovered as Heroic vs Fnatic in v21.2.
+  const team1Name = savedMatch?.team1Name || match?.teams?.[0]?.name || "";
+  const team2Name = savedMatch?.team2Name || match?.teams?.[1]?.name || "";
+  if (normalizeText(team1Name) !== normalizeText(series.team1.name)) return false;
+  if (normalizeText(team2Name) !== normalizeText(series.team2.name)) return false;
+
+  const savedMap = savedMatch?.map || match?.map || "";
+  if (savedMap && game?.map && normalizeText(savedMap) !== normalizeText(game.map)) return false;
+
+  const embeddedScores = match ? getMatchScores(match) : { team1Score: 0, team2Score: 0 };
+  const savedTeam1Score = Number.isFinite(Number(savedMatch?.team1Score))
+    ? Number(savedMatch.team1Score)
+    : embeddedScores.team1Score;
+  const savedTeam2Score = Number.isFinite(Number(savedMatch?.team2Score))
+    ? Number(savedMatch.team2Score)
+    : embeddedScores.team2Score;
+
+  if (savedTeam1Score !== Number(game.team1Score || 0) || savedTeam2Score !== Number(game.team2Score || 0)) {
+    return false;
+  }
+
+  const savedStage = savedMatch?.tournamentRound || savedMatch?.tournamentMatch?.stageName || "";
+  if (savedStage && ref.stageName && normalizeText(savedStage) !== normalizeText(ref.stageName)) return false;
+
+  if (exactSeriesLink) return true;
+
+  const expectedName = [
+    tournament?.name,
+    ref.stageName,
+    `${series.team1.name} vs ${series.team2.name}`,
+    `Map ${expectedGameNumber}`,
+  ].filter(Boolean).join(" - ");
+
+  const savedName = savedMatch?.matchName || match?.matchName || "";
+  if (savedName && normalizeText(savedName) === normalizeText(expectedName)) return true;
+
+  // Team pair + map + score + stage were all verified above, so older records
+  // that predate stable IDs can still be recovered safely.
+  return true;
+}
+
+function relinkSavedTournamentMatch(savedMatch, desiredId, tournament, ref, game) {
+  return {
+    ...savedMatch,
+    id: desiredId,
+    tournamentName: savedMatch?.tournamentName || tournament?.name || null,
+    tournamentId: savedMatch?.tournamentId || tournament?.id || null,
+    tournamentRound: savedMatch?.tournamentRound || ref.stageName || null,
+    seriesBestOf: Number(savedMatch?.seriesBestOf || ref.series?.bestOf) || null,
+    tournamentMatch: {
+      ...(savedMatch?.tournamentMatch || {}),
+      stageType: ref.stageType,
+      stageName: ref.stageName,
+      roundIndex: ref.roundIndex,
+      groupIndex: ref.groupIndex,
+      groupId: ref.groupId,
+      matchIndex: ref.matchIndex,
+      matchId: ref.series?.id || savedMatch?.tournamentMatch?.matchId || null,
+      seriesBestOf: Number(ref.series?.bestOf) || Number(savedMatch?.seriesBestOf) || 3,
+      gameNumber: Number(game?.gameNumber) || Number(savedMatch?.tournamentMatch?.gameNumber) || 1,
+    },
+    recoveredTournamentLink: true,
+  };
+}
+
+
+function extractMapNumberFromName(value) {
+  const match = String(value || "").match(/\bMap\s+(\d+)\b/i);
+  return match ? Number(match[1]) : null;
+}
+
+function hasDetailedMatchStats(savedMatch) {
+  const match = savedMatch?.match;
+  return Boolean(
+    match &&
+    Array.isArray(match.players) &&
+    match.players.length >= 2 &&
+    Array.isArray(match.rounds) &&
+    match.rounds.length >= 1
+  );
+}
+
+function recomputeSeriesFromGames(series) {
+  series.team1SeriesWins = 0;
+  series.team2SeriesWins = 0;
+
+  (series.games || []).forEach((game) => {
+    const team1Score = Number(game?.team1Score) || 0;
+    const team2Score = Number(game?.team2Score) || 0;
+    if (team1Score > team2Score) series.team1SeriesWins += 1;
+    else if (team2Score > team1Score) series.team2SeriesWins += 1;
+  });
+
+  const requiredWins = Math.floor((Number(series.bestOf) || 3) / 2) + 1;
+  if (series.team1SeriesWins >= requiredWins) {
+    series.winner = series.team1 || null;
+    series.status = "Completed";
+  } else if (series.team2SeriesWins >= requiredWins) {
+    series.winner = series.team2 || null;
+    series.status = "Completed";
+  } else {
+    series.winner = null;
+    series.status = (series.games || []).length > 0 ? "In Progress" : (series.team1 && series.team2 ? "Pending" : "Waiting");
+  }
+}
+
+function hasStartedDependentSeries(tournament, sourceSeriesId) {
+  return getTournamentSeriesRefs(tournament).some((ref) => {
+    const series = ref.series;
+    if (!series || series.id === sourceSeriesId) return false;
+    const depends = series.team1Source?.matchId === sourceSeriesId || series.team2Source?.matchId === sourceSeriesId;
+    if (!depends) return false;
+    return (series.games || []).length > 0 || Boolean(series.winner);
+  });
+}
+
+function clearUnplayedDependents(tournament, sourceSeriesId) {
+  let changed = true;
+  let guard = 0;
+  while (changed && guard < 20) {
+    changed = false;
+    guard += 1;
+    getTournamentSeriesRefs(tournament).forEach((ref) => {
+      const series = ref.series;
+      if (!series || (series.games || []).length > 0 || series.winner) return;
+
+      if (series.team1Source?.matchId === sourceSeriesId && series.team1) {
+        series.team1 = null;
+        changed = true;
+      }
+      if (series.team2Source?.matchId === sourceSeriesId && series.team2) {
+        series.team2 = null;
+        changed = true;
+      }
+
+      series.status = series.team1 && series.team2 ? "Pending" : "Waiting";
+    });
+  }
+}
+export class TrackerDatabase {
+  constructor(databasePath = makeDatabasePath()) {
+    this.databasePath = databasePath;
+    fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+    this.db = new DatabaseSync(databasePath);
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA foreign_keys = ON;
+      PRAGMA synchronous = NORMAL;
+      PRAGMA wal_autocheckpoint = 250;
+      PRAGMA journal_size_limit = 16777216;
+      PRAGMA busy_timeout = 5000;
+    `);
+    this.migrate();
+  }
+
+  migrate() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS app_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS matches (
+        id TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS teams (
+        id TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS players (
+        id TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS tournaments (
+        id TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        is_active INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS singletons (
+        key TEXT PRIMARY KEY,
+        payload TEXT,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS live_sessions (
+        session_id TEXT PRIMARY KEY,
+        payload TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'live',
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_matches_live_token
+        ON matches(json_extract(payload, '$.match.liveSessionToken'));
+      CREATE INDEX IF NOT EXISTS idx_matches_full_name
+        ON matches(json_extract(payload, '$.match.matchName'));
+      CREATE INDEX IF NOT EXISTS idx_tournaments_active
+        ON tournaments(is_active);
+
+      CREATE INDEX IF NOT EXISTS idx_live_sessions_updated
+        ON live_sessions(updated_at DESC);
+    `);
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  getMeta(key, fallback = null) {
+    const row = this.db.prepare("SELECT value FROM app_meta WHERE key = ?").get(key);
+    return row ? parseJson(row.value, fallback) : fallback;
+  }
+
+  setMeta(key, value, now = new Date().toISOString()) {
+    this.db.prepare(`
+      INSERT INTO app_meta(key, value, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    `).run(key, json(value), now);
+  }
+
+  getStateRevision() {
+    return Math.max(0, Number(this.getMeta("stateRevision", 0)) || 0);
+  }
+
+  bumpStateRevision(now = new Date().toISOString()) {
+    const nextRevision = this.getStateRevision() + 1;
+    this.setMeta("stateRevision", nextRevision, now);
+    return nextRevision;
+  }
+
+  replaceBackup(backup) {
+    if (!backup?.data) {
+      throw new Error("Backup payload is missing data.");
+    }
+
+    const data = backup.data;
+    const now = new Date().toISOString();
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec(`
+        DELETE FROM matches;
+        DELETE FROM teams;
+        DELETE FROM players;
+        DELETE FROM tournaments;
+        DELETE FROM singletons WHERE key IN ('currentMatch', 'activeTournamentMatch');
+      `);
+
+      const insertMatch = this.db.prepare(
+        "INSERT INTO matches(id, payload, updated_at) VALUES (?, ?, ?)"
+      );
+      (data.matchHistory || []).forEach((item, index) => {
+        insertMatch.run(itemId(item, "match", index), json(item), now);
+      });
+
+      const insertTeam = this.db.prepare(
+        "INSERT INTO teams(id, payload, updated_at) VALUES (?, ?, ?)"
+      );
+      (data.teamDatabase || []).forEach((item, index) => {
+        insertTeam.run(itemId(item, "team", index), json(item), now);
+      });
+
+      const insertPlayer = this.db.prepare(
+        "INSERT INTO players(id, payload, updated_at) VALUES (?, ?, ?)"
+      );
+      (data.playerDatabase || []).forEach((item, index) => {
+        insertPlayer.run(itemId(item, "player", index), json(item), now);
+      });
+
+      const insertTournament = this.db.prepare(`
+        INSERT INTO tournaments(id, payload, is_active, updated_at)
+        VALUES (?, ?, ?, ?)
+      `);
+
+      const activeTournamentId = data.tournament?.id || null;
+      const tournamentIds = new Set();
+      (data.tournamentHistory || []).forEach((item, index) => {
+        const id = itemId(item, "tournament", index);
+        tournamentIds.add(id);
+        insertTournament.run(id, json(item), id === activeTournamentId ? 1 : 0, now);
+      });
+
+      if (data.tournament) {
+        const activeId = itemId(data.tournament, "tournament-active", 0);
+        if (tournamentIds.has(activeId)) {
+          this.db.prepare(`
+            UPDATE tournaments SET payload = ?, is_active = 1, updated_at = ? WHERE id = ?
+          `).run(json(data.tournament), now, activeId);
+        } else {
+          insertTournament.run(activeId, json(data.tournament), 1, now);
+        }
+      }
+
+      const insertSingleton = this.db.prepare(`
+        INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
+      `);
+      insertSingleton.run("currentMatch", json(data.currentMatch), now);
+      insertSingleton.run(
+        "activeTournamentMatch",
+        json(data.activeTournamentMatch),
+        now
+      );
+
+      const knownKeys = new Set([
+        "currentMatch",
+        "matchHistory",
+        "teamDatabase",
+        "playerDatabase",
+        "tournament",
+        "tournamentHistory",
+        "activeTournamentMatch",
+      ]);
+      const extraBackupData = Object.fromEntries(
+        Object.entries(data).filter(([key]) => !knownKeys.has(key))
+      );
+
+      this.setMeta("extraBackupData", extraBackupData, now);
+      this.setMeta("formatVersion", Number(backup.version || 1), now);
+      this.setMeta("lastSyncedAt", now, now);
+      this.setMeta("lastExportedAt", backup.exportedAt || null, now);
+      this.bumpStateRevision(now);
+
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+
+    return this.getStats();
+  }
+
+  replaceActiveTournamentState({ tournament = null, activeTournamentMatch = null, seasonStore = undefined } = {}) {
+    const now = new Date().toISOString();
+    const nextId = String(tournament?.id || "").trim();
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const activeRows = this.db.prepare(
+        "SELECT id, payload FROM tournaments WHERE is_active = 1"
+      ).all();
+
+      activeRows.forEach((row) => {
+        const current = parseJson(row.payload, null);
+        const currentId = String(row.id || "").trim();
+        if (nextId && currentId === nextId) return;
+        if (current?.status === "Completed") {
+          this.db.prepare("UPDATE tournaments SET is_active = 0, updated_at = ? WHERE id = ?")
+            .run(now, currentId);
+        } else {
+          this.db.prepare("DELETE FROM tournaments WHERE id = ?").run(currentId);
+        }
+      });
+
+      if (tournament && nextId) {
+        this.db.prepare(`
+          INSERT INTO tournaments(id, payload, is_active, updated_at)
+          VALUES (?, ?, 1, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            payload = excluded.payload,
+            is_active = 1,
+            updated_at = excluded.updated_at
+        `).run(nextId, json(tournament), now);
+      }
+
+      this.db.prepare(`
+        INSERT INTO singletons(key, payload, updated_at)
+        VALUES ('activeTournamentMatch', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `).run(json(activeTournamentMatch), now);
+
+      if (seasonStore !== undefined) {
+        const extra = this.getMeta("extraBackupData", {}) || {};
+        this.setMeta("extraBackupData", { ...extra, seasonStore }, now);
+      }
+
+      this.setMeta("lastSyncedAt", now, now);
+      const revision = this.bumpStateRevision(now);
+      this.db.exec("COMMIT");
+      return { tournament, activeTournamentMatch, updatedAt: now, revision };
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  mergeBackup(backup) {
+    if (!backup?.data) {
+      throw new Error("Backup payload is missing data.");
+    }
+
+    const data = backup.data;
+    const now = new Date().toISOString();
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const upsertMatch = this.db.prepare(`
+        INSERT INTO matches(id, payload, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `);
+      (data.matchHistory || []).forEach((item, index) => {
+        upsertMatch.run(itemId(item, "match", index), json(item), now);
+      });
+
+      const upsertTeam = this.db.prepare(`
+        INSERT INTO teams(id, payload, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `);
+      (data.teamDatabase || []).forEach((item, index) => {
+        upsertTeam.run(itemId(item, "team", index), json(item), now);
+      });
+
+      const upsertPlayer = this.db.prepare(`
+        INSERT INTO players(id, payload, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `);
+      (data.playerDatabase || []).forEach((item, index) => {
+        upsertPlayer.run(itemId(item, "player", index), json(item), now);
+      });
+
+      const upsertTournament = this.db.prepare(`
+        INSERT INTO tournaments(id, payload, is_active, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          payload = excluded.payload,
+          is_active = excluded.is_active,
+          updated_at = excluded.updated_at
+      `);
+
+      const activeTournamentId = data.tournament?.id || null;
+      if (activeTournamentId) {
+        this.db.prepare("UPDATE tournaments SET is_active = 0").run();
+      }
+
+      (data.tournamentHistory || []).forEach((item, index) => {
+        const id = itemId(item, "tournament", index);
+        upsertTournament.run(id, json(item), id === activeTournamentId ? 1 : 0, now);
+      });
+
+      if (data.tournament) {
+        const activeId = itemId(data.tournament, "tournament-active", 0);
+        upsertTournament.run(activeId, json(data.tournament), 1, now);
+      }
+
+      const upsertSingleton = this.db.prepare(`
+        INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `);
+      upsertSingleton.run("currentMatch", json(data.currentMatch), now);
+      upsertSingleton.run("activeTournamentMatch", json(data.activeTournamentMatch), now);
+
+      const knownKeys = new Set([
+        "currentMatch",
+        "matchHistory",
+        "teamDatabase",
+        "playerDatabase",
+        "tournament",
+        "tournamentHistory",
+        "activeTournamentMatch",
+      ]);
+      const extraBackupData = Object.fromEntries(
+        Object.entries(data).filter(([key]) => !knownKeys.has(key))
+      );
+
+      this.setMeta("extraBackupData", extraBackupData, now);
+      this.setMeta("formatVersion", Number(backup.version || 1), now);
+      this.setMeta("lastSyncedAt", now, now);
+      this.setMeta("lastExportedAt", backup.exportedAt || null, now);
+      this.bumpStateRevision(now);
+
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+
+    return this.getStats();
+  }
+
+
+  applyStateDelta(delta = {}) {
+    const now = new Date().toISOString();
+    const collections = delta?.collections || {};
+    const activeTournamentId = String(delta?.activeTournamentId || "").trim();
+    const hasActiveTournamentId = Object.prototype.hasOwnProperty.call(delta || {}, "activeTournamentId");
+    const hasActiveTournamentMatch = Object.prototype.hasOwnProperty.call(delta || {}, "activeTournamentMatch");
+    const hasCurrentMatch = Object.prototype.hasOwnProperty.call(delta || {}, "currentMatch");
+    const extras = delta?.extras && typeof delta.extras === "object" ? delta.extras : null;
+    const replaceCollections = new Set(
+      (Array.isArray(delta?.replaceCollections) ? delta.replaceCollections : [])
+        .map((name) => String(name || "").trim())
+        .filter(Boolean)
+    );
+
+    const tableSpecs = [
+      ["matches", "match"],
+      ["teams", "team"],
+      ["players", "player"],
+      ["tournaments", "tournament"],
+    ];
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const [table, prefix] of tableSpecs) {
+        const change = collections?.[table] || {};
+        const removeIds = Array.isArray(change.delete) ? change.delete : [];
+        const upserts = Array.isArray(change.upsert) ? change.upsert : [];
+
+        if (replaceCollections.has(table)) {
+          this.db.prepare(`DELETE FROM ${table}`).run();
+        }
+
+        const remove = this.db.prepare(`DELETE FROM ${table} WHERE id = ?`);
+        [...new Set(removeIds.map((id) => String(id || "").trim()).filter(Boolean))]
+          .forEach((id) => remove.run(id));
+
+        if (table === "tournaments") {
+          const upsertTournament = this.db.prepare(`
+            INSERT INTO tournaments(id, payload, is_active, updated_at)
+            VALUES (?, ?, 0, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              payload = excluded.payload,
+              updated_at = excluded.updated_at
+          `);
+          upserts.forEach((item, index) => {
+            const id = itemId(item, prefix, index);
+            upsertTournament.run(id, json(item), now);
+          });
+        } else {
+          const upsert = this.db.prepare(`
+            INSERT INTO ${table}(id, payload, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+          `);
+          const getExisting = table === "matches"
+            ? this.db.prepare("SELECT payload FROM matches WHERE id = ?")
+            : null;
+          upserts.forEach((item, index) => {
+            const id = itemId(item, prefix, index);
+            let value = item;
+            if (table === "matches" && (item?._archiveCompact || item?.match?.archiveCompact)) {
+              const row = getExisting.get(id);
+              const existing = row ? parseJson(row.payload, null) : null;
+              value = mergeCompactArchivedSavedMatch(existing, item);
+            }
+            upsert.run(id, json(value), now);
+          });
+        }
+      }
+
+      if (hasActiveTournamentId) {
+        this.db.prepare("UPDATE tournaments SET is_active = 0 WHERE is_active != 0").run();
+        if (activeTournamentId) {
+          const result = this.db.prepare(
+            "UPDATE tournaments SET is_active = 1, updated_at = ? WHERE id = ?"
+          ).run(now, activeTournamentId);
+          if (Number(result?.changes || 0) === 0) {
+            const error = new Error("Active tournament is missing from the incremental update.");
+            error.statusCode = 409;
+            throw error;
+          }
+        }
+      }
+
+      const upsertSingleton = this.db.prepare(`
+        INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `);
+      if (hasActiveTournamentMatch) {
+        upsertSingleton.run("activeTournamentMatch", json(delta.activeTournamentMatch), now);
+      }
+      if (hasCurrentMatch) {
+        upsertSingleton.run("currentMatch", json(delta.currentMatch), now);
+      }
+
+      if (extras) {
+        const previousExtras = this.getMeta("extraBackupData", {}) || {};
+        this.setMeta("extraBackupData", { ...previousExtras, ...extras }, now);
+      }
+
+      this.setMeta("lastSyncedAt", now, now);
+      const revision = this.bumpStateRevision(now);
+      this.db.exec("COMMIT");
+      return { updatedAt: now, revision, stats: this.getStats() };
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+
+  setCurrentMatch(currentMatch) {
+    if (currentMatch?.match) {
+      const reconciled = this.reconcileLivePayload({ match: currentMatch.match });
+      if (reconciled?.status === "completed") currentMatch = null;
+    }
+    const now = new Date().toISOString();
+    this.db.prepare(`
+      INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `).run("currentMatch", json(currentMatch), now);
+    return { currentMatch, updatedAt: now };
+  }
+
+  createPublicData() {
+    const backup = this.createBackup();
+    const sanitizeMatch = (item) => {
+      if (!item || typeof item !== "object") return item;
+      const { notes, favorite, ...rest } = item;
+      return rest;
+    };
+    return {
+      kind: "cs-match-tracker-public-data",
+      version: 1,
+      updatedAt: this.getMeta("lastSyncedAt", null),
+      data: {
+        matchHistory: (backup.data.matchHistory || []).map(sanitizeMatch),
+        teamDatabase: backup.data.teamDatabase || [],
+        playerDatabase: backup.data.playerDatabase || [],
+        tournament: backup.data.tournament || null,
+        tournamentHistory: backup.data.tournamentHistory || [],
+        seasonStore: backup.data.seasonStore || { version: 22, activeSeasonId: null, seasons: [] },
+        powerRankingSnapshots: backup.data.powerRankingSnapshots || [],
+        lineupProfiles: (backup.data.botProfileStore?.profiles || []).map((profile) => ({
+          name: profile.name,
+          tier: profile.tier,
+          role: profile.role,
+        })),
+      },
+    };
+  }
+
+  setLiveMatch(payload) {
+    payload = this.reconcileLivePayload(payload);
+    const now = new Date().toISOString();
+    const sessionId = String(payload?.sessionId || "").trim();
+    if (!sessionId) {
+      throw new Error("Live match payload is missing sessionId.");
+    }
+
+    this.db.prepare(`
+      INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `).run("liveMatch", json(payload), now);
+
+    this.db.prepare(`
+      INSERT INTO live_sessions(session_id, payload, status, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET
+        payload = excluded.payload,
+        status = excluded.status,
+        updated_at = excluded.updated_at
+    `).run(sessionId, json(payload), String(payload?.status || "live"), now);
+
+    this.setMeta("liveMatchUpdatedAt", now, now);
+    return { liveMatch: payload, sessionId, updatedAt: now };
+  }
+
+  reconcileLivePayload(payload) {
+    if (!payload?.match) return payload;
+    const token = String(payload.sessionId || payload.match.liveSessionToken || "");
+    let rows;
+    if (token) {
+      const exact = this.db.prepare("SELECT payload FROM matches WHERE id = ?").get(token);
+      rows = exact ? [exact] : this.db.prepare(
+        "SELECT payload FROM matches WHERE json_extract(payload, '$.match.liveSessionToken') = ?"
+      ).all(token);
+    } else {
+      rows = this.db.prepare(
+        "SELECT payload FROM matches WHERE json_extract(payload, '$.match.matchName') = ?"
+      ).all(String(payload.match.matchName || ""));
+    }
+    return reconcileCompletedLiveMatch(payload, rows.map(row => parseJson(row.payload, null)).filter(Boolean));
+  }
+
+  repairLegacyStateReferences() {
+    const read = (table) => this.db.prepare(`SELECT payload FROM ${table}`).all()
+      .map((row) => parseJson(row.payload, null)).filter(Boolean);
+    const teams = read("teams"), players = read("players"), matches = read("matches");
+    const now = new Date().toISOString();
+    let repairedMatches = 0, clearedCurrentMatch = false;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const update = this.db.prepare("UPDATE matches SET payload = ?, updated_at = ? WHERE id = ?");
+      for (const saved of matches) {
+        const repaired = repairSavedMatchReferences(saved, teams, players);
+        if (repaired !== saved) { update.run(json(repaired), now, saved.id); repairedMatches++; }
+      }
+      const current = this.getSingleton("currentMatch");
+      if (current?.match && findSavedLiveResult({ match: current.match }, matches)) {
+        this.db.prepare("UPDATE singletons SET payload = 'null', updated_at = ? WHERE key = 'currentMatch'").run(now);
+        clearedCurrentMatch = true;
+      }
+      if (repairedMatches || clearedCurrentMatch) this.bumpStateRevision(now);
+      this.db.exec("COMMIT");
+    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+    return { repairedMatches, clearedCurrentMatch };
+  }
+
+  getLiveMatch(sessionId = null) {
+    if (sessionId) {
+      const row = this.db.prepare(
+        "SELECT payload, updated_at FROM live_sessions WHERE session_id = ?"
+      ).get(String(sessionId));
+      return {
+        liveMatch: this.reconcileLivePayload(row ? parseJson(row.payload, null) : null),
+        updatedAt: row?.updated_at || null,
+      };
+    }
+
+    return {
+      liveMatch: this.reconcileLivePayload(this.getSingleton("liveMatch")),
+      updatedAt: this.getMeta("liveMatchUpdatedAt", null),
+    };
+  }
+
+  getCompletedLiveSessions() {
+    return this.db.prepare(
+      "SELECT session_id, payload, updated_at FROM live_sessions WHERE status = 'completed' ORDER BY updated_at ASC"
+    ).all().map((row) => ({
+      sessionId: String(row.session_id || ""),
+      liveMatch: parseJson(row.payload, null),
+      updatedAt: row.updated_at || null,
+    })).filter((row) => row.liveMatch?.match);
+  }
+
+  getRecoverableLiveSessions() {
+    // A network interruption can leave the durable session row marked `live`
+    // even though the tournament result was already committed in the browser.
+    // Recovery verifies teams/map/score against a completed tournament game, so
+    // it is safe to inspect every retained session instead of completed rows only.
+    return this.db.prepare(
+      "SELECT session_id, payload, status, updated_at FROM live_sessions ORDER BY updated_at ASC"
+    ).all().map((row) => ({
+      sessionId: String(row.session_id || ""),
+      liveMatch: parseJson(row.payload, null),
+      status: String(row.status || ""),
+      updatedAt: row.updated_at || null,
+    })).filter((row) => row.liveMatch?.match);
+  }
+
+  archiveCompletedLiveMatch(livePayload) {
+    if (!livePayload?.match || String(livePayload?.status || "") !== "completed") {
+      return { archived: false, reason: "not-completed" };
+    }
+
+    const match = livePayload.match;
+
+    // Test Lab sessions are intentionally durable only through the `testLab`
+    // backup payload. Never insert them into competitive Match History, because
+    // every rating/record/career calculation consumes the matches table.
+    if (match?.testMode || match?.ratingProtected) {
+      return { archived: false, reason: "test-mode" };
+    }
+
+    const sessionId = String(
+      livePayload?.sessionId || match?.liveSessionToken || ""
+    ).trim();
+    if (!sessionId) return { archived: false, reason: "missing-session" };
+
+    const existing = this.getCollection("matches");
+    const alreadyStored = existing.some((savedMatch) =>
+      String(savedMatch?.id || "").trim() === sessionId ||
+      String(savedMatch?.match?.liveSessionToken || "").trim() === sessionId
+    );
+    if (alreadyStored) return { archived: false, reason: "already-stored", id: sessionId };
+
+    const { team1Score, team2Score } = getMatchScores(match);
+    const winnerName = team1Score > team2Score
+      ? match?.teams?.[0]?.name || "Team 1"
+      : team2Score > team1Score
+        ? match?.teams?.[1]?.name || "Team 2"
+        : "Tie";
+
+    let activeTournamentMatch = this.getSingleton("activeTournamentMatch");
+    let activeTournament = this.getTournaments({ activeOnly: true })[0] || null;
+
+    // A stale singleton used to be enough for the backend to label an unrelated
+    // completed session as a tournament map before the browser even pressed
+    // End Match. Require the exact roster/map/game link here too.
+    if (
+      activeTournamentMatch &&
+      !activeTournamentLinkMatchesMatch(activeTournament, activeTournamentMatch, match)
+    ) {
+      activeTournamentMatch = null;
+      activeTournament = null;
+      this.db.prepare("DELETE FROM singletons WHERE key = ?").run("activeTournamentMatch");
+    }
+
+    const savedMatch = {
+      tournamentName: activeTournamentMatch ? activeTournament?.name || null : null,
+      tournamentId: activeTournamentMatch ? activeTournament?.id || null : null,
+      id: sessionId,
+      matchName: match?.matchName || "Completed Match",
+      map: match?.map || "",
+      team1Name: match?.teams?.[0]?.name || "Team 1",
+      team2Name: match?.teams?.[1]?.name || "Team 2",
+      team1Score,
+      team2Score,
+      winnerName,
+      mvpName: "",
+      completedAt: livePayload?.updatedAt || new Date().toISOString(),
+      tournamentRound: activeTournamentMatch?.stageName || null,
+      seriesBestOf: activeTournamentMatch?.seriesBestOf || null,
+      tournamentMatch: activeTournamentMatch || null,
+      archivedByBackend: true,
+      match,
+    };
+
+    const now = new Date().toISOString();
+    this.db.prepare(`
+      INSERT INTO matches(id, payload, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `).run(sessionId, json(savedMatch), now);
+    this.setMeta("lastSyncedAt", now, now);
+    return { archived: true, id: sessionId };
+  }
+
+
+  repairDuplicateArchivedMatchFingerprints() {
+    const matches = this.getCollection("matches");
+    const tournaments = this.getTournaments();
+    const referencedMatchIds = new Set();
+
+    tournaments.forEach((tournament) => {
+      getTournamentSeriesRefs(tournament).forEach((ref) => {
+        (ref?.series?.games || []).forEach((game) => {
+          const id = String(game?.completedMatchId || "").trim();
+          if (id) referencedMatchIds.add(id);
+        });
+      });
+    });
+
+    const groups = new Map();
+    matches.forEach((savedMatch) => {
+      const key = savedMatchDuplicateFingerprint(savedMatch);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(savedMatch);
+    });
+
+    const deleteMatch = this.db.prepare("DELETE FROM matches WHERE id = ?");
+    const repaired = [];
+
+    groups.forEach((group) => {
+      if (group.length < 2) return;
+      const archived = group.filter((item) => item?.archivedByBackend === true);
+      const browserSaved = group.filter((item) => item?.archivedByBackend !== true);
+      if (archived.length === 0 || browserSaved.length === 0) return;
+
+      const referenced = group.filter((item) => referencedMatchIds.has(String(item?.id || "").trim()));
+      let keep = referenced.find((item) => item?.archivedByBackend !== true) || referenced[0] || browserSaved[0];
+      const keepId = String(keep?.id || "").trim();
+      if (!keepId) return;
+
+      archived.forEach((item) => {
+        const removeId = String(item?.id || "").trim();
+        if (!removeId || removeId === keepId || referencedMatchIds.has(removeId)) return;
+        deleteMatch.run(removeId);
+        repaired.push({
+          removedMatchId: removeId,
+          keptMatchId: keepId,
+          tournamentId: item?.tournamentId || keep?.tournamentId || null,
+          matchName: item?.matchName || item?.match?.matchName || keep?.matchName || "",
+          reason: "duplicate-backend-archive",
+        });
+      });
+    });
+
+    if (repaired.length > 0) {
+      const now = new Date().toISOString();
+      this.setMeta("lastSyncedAt", now, now);
+    }
+
+    return {
+      repaired: repaired.length,
+      totalRepaired: repaired.length,
+      matches: repaired,
+    };
+  }
+
+  repairDuplicateResumedTournamentMaps() {
+    const tournaments = this.getTournaments();
+    const existingMatches = this.getCollection("matches");
+    const matchById = new Map(
+      existingMatches
+        .map((savedMatch) => [String(savedMatch?.id || "").trim(), savedMatch])
+        .filter(([id]) => Boolean(id))
+    );
+    const now = new Date().toISOString();
+    const upsertMatch = this.db.prepare(`
+      INSERT INTO matches(id, payload, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `);
+    const deleteMatch = this.db.prepare("DELETE FROM matches WHERE id = ?");
+    const updateTournament = this.db.prepare(`
+      UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?
+    `);
+
+    const repaired = [];
+
+    tournaments.forEach((storedTournament) => {
+      let tournament = structuredClone(storedTournament);
+      let tournamentChanged = false;
+
+      getTournamentSeriesRefs(tournament).forEach((ref) => {
+        const series = ref.series;
+        const games = Array.isArray(series?.games) ? series.games : [];
+        if (!series || games.length < 2 || !series.team1 || !series.team2) return;
+
+        for (let laterIndex = games.length - 1; laterIndex >= 1; laterIndex -= 1) {
+          const laterGame = games[laterIndex];
+          const laterId = String(laterGame?.completedMatchId || "").trim();
+          const laterMatch = laterId ? matchById.get(laterId) : null;
+          if (!laterMatch || !hasDetailedMatchStats(laterMatch)) continue;
+
+          const savedName = laterMatch?.matchName || laterMatch?.match?.matchName || "";
+          const savedNameMapNumber = extractMapNumberFromName(savedName);
+          const storedGameNumber = Number(laterMatch?.tournamentMatch?.gameNumber);
+
+          let earlierIndex = -1;
+          if (Number.isFinite(savedNameMapNumber)) {
+            earlierIndex = games.findIndex((game, index) =>
+              index < laterIndex && Number(game?.gameNumber) === savedNameMapNumber
+            );
+          }
+          if (earlierIndex < 0 && Number.isFinite(storedGameNumber)) {
+            earlierIndex = games.findIndex((game, index) =>
+              index < laterIndex && Number(game?.gameNumber) === storedGameNumber
+            );
+          }
+          if (earlierIndex < 0) {
+            earlierIndex = games.findIndex((game, index) => {
+              if (index >= laterIndex) return false;
+              const sameMap = normalizeText(game?.map) && normalizeText(game?.map) === normalizeText(laterGame?.map);
+              const sameScore = Number(game?.team1Score || 0) === Number(laterGame?.team1Score || 0) &&
+                Number(game?.team2Score || 0) === Number(laterGame?.team2Score || 0);
+              return sameMap && sameScore;
+            });
+          }
+          if (earlierIndex < 0) continue;
+
+          const earlierGame = games[earlierIndex];
+          const earlierId = String(earlierGame?.completedMatchId || "").trim();
+          const earlierMatch = earlierId ? matchById.get(earlierId) : null;
+          const earlierHasStats = hasDetailedMatchStats(earlierMatch);
+
+          const duplicateNumberSignal = Number(laterGame?.gameNumber) === Number(earlierGame?.gameNumber);
+          const savedNameSignal = savedNameMapNumber === Number(earlierGame?.gameNumber);
+          const savedMetaSignal = storedGameNumber === Number(earlierGame?.gameNumber);
+          const strongDuplicateSignal = duplicateNumberSignal || savedNameSignal || savedMetaSignal;
+          if (!strongDuplicateSignal) continue;
+
+          if (hasStartedDependentSeries(tournament, series.id)) continue;
+
+          const desiredId = earlierId || laterId;
+          const statsSource = earlierHasStats ? earlierMatch : laterMatch;
+          const repairedMatch = relinkSavedTournamentMatch(
+            statsSource,
+            desiredId,
+            tournament,
+            ref,
+            earlierGame
+          );
+          repairedMatch.recoveredFromDuplicateResume = true;
+          repairedMatch.recoveredDuplicateResumeAt = now;
+          repairedMatch.team1Score = Number(earlierGame?.team1Score) || Number(repairedMatch.team1Score) || 0;
+          repairedMatch.team2Score = Number(earlierGame?.team2Score) || Number(repairedMatch.team2Score) || 0;
+          repairedMatch.map = earlierGame?.map || repairedMatch.map || repairedMatch?.match?.map || "";
+
+          if (repairedMatch.match) {
+            repairedMatch.match = structuredClone(repairedMatch.match);
+            repairedMatch.match.map = repairedMatch.map;
+          }
+
+          if (laterId && laterId !== desiredId) {
+            deleteMatch.run(laterId);
+            matchById.delete(laterId);
+          }
+          upsertMatch.run(desiredId, json(repairedMatch), now);
+          matchById.set(desiredId, repairedMatch);
+
+          series.games = games.filter((_, index) => index !== laterIndex);
+          series.games[earlierIndex] = {
+            ...earlierGame,
+            completedMatchId: desiredId,
+          };
+          recomputeSeriesFromGames(series);
+          clearUnplayedDependents(tournament, series.id);
+
+          if (series.isChampionship && series.status !== "Completed") {
+            tournament.champion = null;
+          }
+          if (series.status !== "Completed") tournament.status = "In Progress";
+
+          repaired.push({
+            tournamentId: tournament.id,
+            seriesId: series.id,
+            team1: series.team1?.name || "",
+            team2: series.team2?.name || "",
+            restoredGameNumber: Number(earlierGame?.gameNumber) || earlierIndex + 1,
+            removedDuplicateGameNumber: Number(laterGame?.gameNumber) || laterIndex + 1,
+            matchId: desiredId,
+            seriesScore: `${series.team1SeriesWins}-${series.team2SeriesWins}`,
+          });
+          tournamentChanged = true;
+          break;
+        }
+      });
+
+      if (tournamentChanged) {
+        updateTournament.run(json(tournament), now, String(tournament.id));
+      }
+    });
+
+    if (repaired.length > 0) {
+      // A completed match should never remain resumable. Clearing these
+      // singletons also prevents a stale tournament map from being ended twice.
+      this.db.prepare(`
+        INSERT INTO singletons(key, payload, updated_at) VALUES ('currentMatch', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `).run(json(null), now);
+      this.db.prepare(`
+        INSERT INTO singletons(key, payload, updated_at) VALUES ('activeTournamentMatch', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `).run(json(null), now);
+      this.setMeta("lastSyncedAt", now, now);
+    }
+
+    return {
+      repaired: repaired.length,
+      totalRepaired: repaired.length,
+      matches: repaired,
+    };
+  }
+
+  recoverActiveTournamentFromFutureEventSessions(backupSnapshots = []) {
+    const activeTournament = this.getTournaments({ activeOnly: true })[0] || null;
+    const activeName = normalizeText(activeTournament?.name);
+    const activeCreatedAt = parseTimestamp(activeTournament?.createdAt);
+    const extra = this.getMeta("extraBackupData", {}) || {};
+    const seasonStore = extra?.seasonStore || null;
+    const currentFutureEvents = Array.isArray(seasonStore?.futureTournaments)
+      ? seasonStore.futureTournaments.filter((event) => event && event.status !== "Cancelled")
+      : [];
+
+    // v26.7.8: the stale hosted snapshot may no longer contain the future-event
+    // record that was consumed when the newer tournament was created locally.
+    // Automatic backups can still retain that announced-event definition even
+    // when no full active-tournament backup ever succeeded. Include those
+    // historical event definitions as recovery candidates, preferring the most
+    // complete copy of an event when several snapshots contain it.
+    const eventSources = currentFutureEvents.map((event) => ({
+      event,
+      source: "current",
+      sourceAt: Number.MAX_SAFE_INTEGER,
+    }));
+    (Array.isArray(backupSnapshots) ? backupSnapshots : []).forEach((snapshot, snapshotIndex) => {
+      const payload = snapshot?.payload || snapshot;
+      const data = payload?.data || {};
+      const historicalEvents = Array.isArray(data?.seasonStore?.futureTournaments)
+        ? data.seasonStore.futureTournaments
+        : [];
+      const sourceAt = parseTimestamp(
+        snapshot?.createdAt || payload?.backupMeta?.createdAt || payload?.exportedAt
+      );
+      historicalEvents.forEach((event) => {
+        if (!event || event.status === "Cancelled") return;
+        eventSources.push({
+          event,
+          source: snapshot?.name || `backup-${snapshotIndex + 1}`,
+          sourceAt,
+        });
+      });
+    });
+
+    if (eventSources.length === 0) {
+      return { recovered: 0, totalRepaired: 0, reason: "no-future-events" };
+    }
+
+    const history = this.getCollection("matches");
+    const historyById = new Map(
+      history.map((item) => [String(item?.id || "").trim(), item]).filter(([id]) => Boolean(id))
+    );
+    const evidence = [];
+
+    history.forEach((savedMatch) => {
+      const match = savedMatch?.match || null;
+      if (!match?.tournamentContext || !match?.matchName) return;
+      evidence.push({
+        id: String(savedMatch?.id || match?.liveSessionToken || "").trim(),
+        match,
+        completedAt: savedMatch?.completedAt || "",
+        updatedAt: savedMatch?.completedAt || "",
+        liveStatus: "completed",
+        savedMatch,
+      });
+    });
+
+    this.getRecoverableLiveSessions().forEach((row) => {
+      const live = row?.liveMatch || null;
+      const match = live?.match || null;
+      if (!match?.tournamentContext || !match?.matchName) return;
+      const id = String(row?.sessionId || match?.liveSessionToken || "").trim();
+      if (id && evidence.some((item) => item.id === id)) return;
+      evidence.push({
+        id,
+        match,
+        completedAt: live?.updatedAt || row?.updatedAt || "",
+        updatedAt: live?.updatedAt || row?.updatedAt || "",
+        liveStatus: live?.status || row?.status || "",
+        savedMatch: id ? historyById.get(id) || null : null,
+      });
+    });
+
+    const sameEventIdentity = (left, right) => {
+      const leftId = String(left?.id || "").trim();
+      const rightId = String(right?.id || "").trim();
+      if (leftId && rightId) return leftId === rightId;
+      return normalizeText(left?.name) === normalizeText(right?.name);
+    };
+    const sameTeamIdentity = (left, right) => {
+      const leftId = String(left?.databaseTeamId || left?.id || "").trim();
+      const rightId = String(right?.databaseTeamId || right?.id || "").trim();
+      if (leftId && rightId && leftId === rightId) return true;
+      const leftName = normalizeText(left?.name);
+      const rightName = normalizeText(right?.name);
+      return Boolean(leftName && rightName && leftName === rightName);
+    };
+
+    // v26.7.9: a consumed future event can survive only as incomplete snapshots
+    // when the final field lock was part of the oversized browser backup that
+    // never reached the hosted database. The played match payloads are durable
+    // and contain the actual participating team identities. Rebuild the field
+    // from actual match evidence first, then fill any still-unseen teams from
+    // the newest retained copies of the same future event. Never guess from the
+    // general team database: recovery proceeds only when exactly fieldSize
+    // unique participant/qualification identities can be established.
+    const recoverFutureEventField = (event, rows) => {
+      const fieldSize = Number(event?.fieldSize || 0);
+      const evidenceTeams = [];
+      const addUnique = (list, team) => {
+        if (!team?.name) return false;
+        if (list.some((existing) => sameTeamIdentity(existing, team))) return false;
+        list.push({
+          id: String(team?.databaseTeamId || team?.id || normalizeText(team?.name)).trim(),
+          name: String(team?.name || "").trim(),
+        });
+        return true;
+      };
+
+      rows.forEach((row) => {
+        (row?.match?.teams || []).forEach((team) => addUnique(evidenceTeams, team));
+      });
+
+      const matchingSources = eventSources
+        .filter((item) => sameEventIdentity(item.event, event))
+        .sort((left, right) => {
+          const leftCurrent = left.source === "current" ? 1 : 0;
+          const rightCurrent = right.source === "current" ? 1 : 0;
+          return rightCurrent - leftCurrent || right.sourceAt - left.sourceAt;
+        });
+
+      const qualifiedTeams = [];
+      matchingSources.forEach((item) => {
+        (item?.event?.slots || []).forEach((slot) => addUnique(qualifiedTeams, slot?.team));
+      });
+
+      const recoveredTeams = [];
+      evidenceTeams.forEach((team) => addUnique(recoveredTeams, team));
+      qualifiedTeams.forEach((team) => {
+        if (recoveredTeams.length < fieldSize) addUnique(recoveredTeams, team);
+      });
+
+      return {
+        fieldSize,
+        evidenceTeams,
+        qualifiedTeams,
+        recoveredTeams,
+        completeField: fieldSize > 0 && evidenceTeams.length <= fieldSize && recoveredTeams.length === fieldSize,
+        overfullEvidence: fieldSize > 0 && evidenceTeams.length > fieldSize,
+      };
+    };
+
+    const candidates = eventSources.map(({ event, source, sourceAt }) => {
+      const eventName = String(event?.name || "").trim();
+      const prefix = `${eventName} - `;
+      const rows = evidence.filter((item) =>
+        eventName && String(item?.match?.matchName || "").startsWith(prefix)
+      );
+      const latestAt = Math.max(0, ...rows.map((item) => parseTimestamp(item.completedAt || item.updatedAt)));
+      const filledSlots = (event?.slots || []).filter((slot) => slot?.team?.name).length;
+      const recoveredField = recoverFutureEventField(event, rows);
+      return {
+        event,
+        rows,
+        latestAt,
+        source,
+        sourceAt,
+        filledSlots,
+        fieldSize: recoveredField.fieldSize,
+        completeField: recoveredField.completeField,
+        recoveredField,
+      };
+    }).filter((candidate) => candidate.rows.length > 0)
+      .sort((left, right) =>
+        right.latestAt - left.latestAt ||
+        Number(right.completeField) - Number(left.completeField) ||
+        right.recoveredField.recoveredTeams.length - left.recoveredField.recoveredTeams.length ||
+        right.filledSlots - left.filledSlots ||
+        right.sourceAt - left.sourceAt
+      );
+
+    const candidate = candidates.find((item) => item.completeField) || candidates[0] || null;
+    if (!candidate) {
+      return { recovered: 0, totalRepaired: 0, reason: "no-future-event-session-evidence" };
+    }
+
+    const event = candidate.event;
+    const eventName = String(event?.name || "").trim();
+    if (normalizeText(eventName) === activeName) {
+      return { recovered: 0, totalRepaired: 0, reason: "already-current-future-event", tournamentName: eventName };
+    }
+    if (activeCreatedAt && candidate.latestAt <= activeCreatedAt) {
+      return { recovered: 0, totalRepaired: 0, reason: "future-event-evidence-not-newer", tournamentName: eventName };
+    }
+
+    const recoveredField = candidate.recoveredField;
+    if (!recoveredField?.completeField) {
+      return {
+        recovered: 0,
+        totalRepaired: 0,
+        reason: recoveredField?.overfullEvidence
+          ? "future-event-field-evidence-overfull"
+          : "future-event-field-incomplete",
+        tournamentName: eventName,
+        fieldSize: Number(event?.fieldSize || 0),
+        filledQualificationTeams: recoveredField?.qualifiedTeams?.length || 0,
+        observedParticipantTeams: recoveredField?.evidenceTeams?.length || 0,
+        recoverableFieldTeams: recoveredField?.recoveredTeams?.length || 0,
+      };
+    }
+
+    const teams = this.getCollection("teams");
+    const selectedTeamRefs = recoveredField.recoveredTeams;
+    const selectedTeams = selectedTeamRefs.map((teamRef) =>
+      teams.find((team) => String(team?.id || "") === String(teamRef?.id || "")) ||
+      teams.find((team) => normalizeText(team?.name) === normalizeText(teamRef?.name)) ||
+      { id: teamRef?.id || normalizeText(teamRef?.name), name: teamRef?.name }
+    );
+    if (selectedTeams.some((team) => !team?.id || !team?.name)) {
+      return { recovered: 0, totalRepaired: 0, reason: "future-event-team-missing", tournamentName: eventName };
+    }
+
+    const evidenceIds = new Set(candidate.rows.map((row) => String(row.id || "").trim()).filter(Boolean));
+    const preEventHistory = history.filter((savedMatch) =>
+      !evidenceIds.has(String(savedMatch?.id || "").trim()) &&
+      !String(savedMatch?.matchName || savedMatch?.match?.matchName || "").startsWith(`${eventName} - `)
+    );
+    const eloByTeam = {};
+    calculateTeamElo(preEventHistory).forEach((team) => {
+      eloByTeam[normalizeText(team.name)] = team.elo;
+    });
+    const seededTeams = seedTeams(selectedTeams, "elo", eloByTeam);
+
+    const groupEvidence = candidate.rows.some((row) => row?.match?.tournamentContext?.stageType === "group");
+    const gslEvidence = candidate.rows.some((row) => {
+      const context = row?.match?.tournamentContext || {};
+      const label = normalizeText(context.stageName);
+      return context.stageType === "group" && (
+        label.includes("opening match") ||
+        label.includes("winners match") ||
+        label.includes("elimination match") ||
+        label.includes("decider match") ||
+        /group-\d+-match-[0-4]$/.test(String(context.matchId || ""))
+      );
+    });
+    const format = groupEvidence ? "groups-playoffs" : (event?.plannedFormat || "single-elimination");
+    const settings = {
+      earlyBestOf: 3,
+      quarterfinalBestOf: 3,
+      semifinalBestOf: 3,
+      finalBestOf: 5,
+      losersBestOf: 3,
+      grandFinalBestOf: 5,
+      groupBestOf: 1,
+      groupOpeningBestOf: 1,
+      groupWinnersBestOf: 1,
+      groupEliminationBestOf: 3,
+      groupDeciderBestOf: 3,
+      groupFormat: gslEvidence ? "gsl" : "round-robin",
+      playoffFormat: "single-elimination",
+      groupSize: 4,
+      advancePerGroup: 2,
+    };
+
+    if (format === "groups-playoffs" && selectedTeams.length % 4 === 0) {
+      const groupCount = selectedTeams.length / 4;
+      const selectedIds = new Set(seededTeams.map((team) => String(team.id)));
+      const defaultGroups = Array.from({ length: groupCount }, () => []);
+      seededTeams.forEach((team, index) => {
+        const rowIndex = Math.floor(index / groupCount);
+        const column = index % groupCount;
+        const groupIndex = rowIndex % 2 === 0 ? column : groupCount - 1 - column;
+        defaultGroups[groupIndex].push(String(team.id));
+      });
+
+      const observed = Array.from({ length: groupCount }, () => new Set());
+      const positionHints = Array.from({ length: groupCount }, () => Array(4).fill(null));
+      const teamIdFor = (team) => {
+        const direct = String(team?.databaseTeamId || "").trim();
+        if (direct && selectedIds.has(direct)) return direct;
+        const found = seededTeams.find((candidateTeam) =>
+          normalizeText(candidateTeam?.name) === normalizeText(team?.name)
+        );
+        return found ? String(found.id) : "";
+      };
+
+      candidate.rows.forEach((row) => {
+        const context = row?.match?.tournamentContext || {};
+        if (context.stageType !== "group") return;
+        let groupIndex = Number.isInteger(Number(context.groupIndex)) ? Number(context.groupIndex) : -1;
+        if (groupIndex < 0) {
+          const match = String(context.groupId || context.matchId || "").match(/group-(\d+)/);
+          if (match) groupIndex = Number(match[1]);
+        }
+        if (groupIndex < 0 || groupIndex >= groupCount) return;
+        const team1Id = teamIdFor(row?.match?.teams?.[0]);
+        const team2Id = teamIdFor(row?.match?.teams?.[1]);
+        if (team1Id) observed[groupIndex].add(team1Id);
+        if (team2Id) observed[groupIndex].add(team2Id);
+
+        const matchIndexMatch = String(context.matchId || "").match(/match-(\d+)$/);
+        const matchIndex = matchIndexMatch ? Number(matchIndexMatch[1]) : Number(context.matchIndex);
+        if (gslEvidence && matchIndex === 0) {
+          if (team1Id) positionHints[groupIndex][0] = team1Id;
+          if (team2Id) positionHints[groupIndex][3] = team2Id;
+        } else if (gslEvidence && matchIndex === 1) {
+          if (team1Id) positionHints[groupIndex][1] = team1Id;
+          if (team2Id) positionHints[groupIndex][2] = team2Id;
+        }
+      });
+
+      const observedReserved = new Set(observed.flatMap((set) => [...set]));
+      const manualGroups = Array.from({ length: groupCount }, () => Array(4).fill(null));
+      const used = new Set();
+
+      observed.forEach((set, groupIndex) => {
+        if (set.size === 0) return;
+        const hints = positionHints[groupIndex];
+        hints.forEach((id, position) => {
+          if (id && set.has(id) && !used.has(id)) {
+            manualGroups[groupIndex][position] = id;
+            used.add(id);
+          }
+        });
+        const remaining = [...set]
+          .filter((id) => !used.has(id))
+          .sort((left, right) => {
+            const leftSeed = seededTeams.find((team) => String(team.id) === left)?.seed || 999;
+            const rightSeed = seededTeams.find((team) => String(team.id) === right)?.seed || 999;
+            return leftSeed - rightSeed;
+          });
+        manualGroups[groupIndex] = manualGroups[groupIndex].map((id) => id || remaining.shift() || null);
+        manualGroups[groupIndex].filter(Boolean).forEach((id) => used.add(id));
+      });
+
+      const allIds = seededTeams.map((team) => String(team.id));
+      manualGroups.forEach((group, groupIndex) => {
+        for (let position = 0; position < group.length; position += 1) {
+          if (group[position]) continue;
+          const preferred = defaultGroups[groupIndex].find((id) =>
+            !used.has(id) && !observedReserved.has(id)
+          );
+          const fallback = allIds.find((id) => !used.has(id) && !observedReserved.has(id));
+          const chosen = preferred || fallback || allIds.find((id) => !used.has(id));
+          if (chosen) {
+            group[position] = chosen;
+            used.add(chosen);
+          }
+        }
+      });
+
+      const flattened = manualGroups.flat();
+      if (flattened.length === selectedTeams.length && new Set(flattened).size === selectedTeams.length && flattened.every(Boolean)) {
+        settings.manualGroupIds = manualGroups;
+      }
+    }
+
+    const evidenceTimes = candidate.rows
+      .map((row) => parseTimestamp(row.completedAt || row.updatedAt))
+      .filter(Boolean);
+    const recoveredCreatedAt = new Date(
+      evidenceTimes.length > 0 ? Math.min(...evidenceTimes) : (candidate.latestAt || Date.now())
+    ).toISOString();
+
+    let recoveredTournament = createTournamentStructure({
+      id: `recovered-${event.id}`,
+      name: eventName,
+      seededTeams,
+      format,
+      seedingMode: "elo",
+      settings,
+      tier: event?.tier || "B",
+      createdAt: recoveredCreatedAt,
+      rewardDefinition: defaultTournamentRewards(event?.tier || "B"),
+    });
+    recoveredTournament.futureEventId = event.id;
+    recoveredTournament.seasonId = event?.seasonId || null;
+
+    const matchingEventSources = eventSources
+      .filter((item) => sameEventIdentity(item.event, event))
+      .sort((left, right) => {
+        const leftCurrent = left.source === "current" ? 1 : 0;
+        const rightCurrent = right.source === "current" ? 1 : 0;
+        return rightCurrent - leftCurrent || right.sourceAt - left.sourceAt;
+      });
+    const qualificationSlots = selectedTeamRefs.map((teamRef, index) => {
+      let sourceSlot = null;
+      for (const item of matchingEventSources) {
+        sourceSlot = (item?.event?.slots || []).find((slot) => sameTeamIdentity(slot?.team, teamRef)) || null;
+        if (sourceSlot) break;
+      }
+      return {
+        ...(sourceSlot || {}),
+        id: sourceSlot?.id || `recovered-slot-${index + 1}`,
+        position: index + 1,
+        team: { id: teamRef.id, name: teamRef.name },
+        method: sourceSlot?.method || "Wildcard",
+        source: sourceSlot?.source || "Recovered from played tournament evidence",
+        earnedAt: sourceSlot?.earnedAt || null,
+        note: sourceSlot?.note || (sourceSlot ? "" : "Recovered from durable tournament match evidence."),
+        frozen: true,
+      };
+    });
+    recoveredTournament.qualificationHistory = qualificationHistory({
+      ...event,
+      slots: qualificationSlots,
+    });
+    recoveredTournament.recoveredFromFutureEvent = true;
+
+    const rows = [...candidate.rows].sort((left, right) =>
+      parseTimestamp(left.completedAt || left.updatedAt) - parseTimestamp(right.completedAt || right.updatedAt)
+    );
+    const relinkedMatches = [];
+    let latestContext = null;
+
+    for (const row of rows) {
+      const match = row.match;
+      const context = match?.tournamentContext || null;
+      if (!context) continue;
+      const located = getTournamentSeries(recoveredTournament, context);
+      if (!located?.series?.team1 || !located?.series?.team2) {
+        return { recovered: 0, totalRepaired: 0, reason: "future-event-reconstruction-mismatch", tournamentName: eventName };
+      }
+      const team1Score = (match.rounds || []).filter((round) => round?.winnerTeamId === "team-1").length;
+      const team2Score = (match.rounds || []).filter((round) => round?.winnerTeamId === "team-2").length;
+      const winnerName = team1Score > team2Score
+        ? match?.teams?.[0]?.name || located.series.team1.name
+        : team2Score > team1Score
+          ? match?.teams?.[1]?.name || located.series.team2.name
+          : "Tie";
+      const beforeGames = (located.series.games || []).length;
+      const completedMatchId = String(row.id || match?.liveSessionToken || "").trim();
+      const nextTournament = applyCompletedMapToTournament(recoveredTournament, context, {
+        winnerName,
+        team1Score,
+        team2Score,
+        completedMatchId,
+        mapName: match?.map || "",
+        team1Name: match?.teams?.[0]?.name || "",
+        team2Name: match?.teams?.[1]?.name || "",
+        team1Id: match?.teams?.[0]?.databaseTeamId || "",
+        team2Id: match?.teams?.[1]?.databaseTeamId || "",
+        gameNumber: Number(context?.gameNumber) || beforeGames + 1,
+      });
+      const after = getTournamentSeries(nextTournament, context);
+      if ((after?.series?.games || []).length !== beforeGames + 1) {
+        return { recovered: 0, totalRepaired: 0, reason: "future-event-reconstruction-mismatch", tournamentName: eventName };
+      }
+      recoveredTournament = nextTournament;
+      latestContext = structuredClone(context);
+
+      const existing = row.savedMatch || (completedMatchId ? historyById.get(completedMatchId) : null) || {};
+      relinkedMatches.push({
+        ...existing,
+        id: completedMatchId,
+        tournamentName: eventName,
+        tournamentId: recoveredTournament.id,
+        matchName: existing.matchName || match?.matchName || "Recovered Match",
+        map: existing.map || match?.map || "",
+        team1Name: existing.team1Name || match?.teams?.[0]?.name || located.series.team1.name,
+        team2Name: existing.team2Name || match?.teams?.[1]?.name || located.series.team2.name,
+        team1Score,
+        team2Score,
+        winnerName,
+        mvpName: existing.mvpName || "",
+        completedAt: existing.completedAt || row.completedAt || row.updatedAt || new Date().toISOString(),
+        tournamentRound: context.stageName || located.stageName || null,
+        seriesBestOf: Number(context.seriesBestOf || located.series.bestOf) || null,
+        tournamentMatch: structuredClone(context),
+        recoveredFromFutureEvent: true,
+        match,
+      });
+    }
+
+    const nextSeasonStore = {
+      ...seasonStore,
+      futureTournaments: currentFutureEvents.filter((item) => String(item?.id || "") !== String(event.id || "")),
+    };
+    const now = new Date().toISOString();
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const currentActives = this.db.prepare("SELECT id, payload FROM tournaments WHERE is_active = 1").all();
+      currentActives.forEach((row) => {
+        const current = parseJson(row.payload, null);
+        if (current?.status === "Completed") {
+          this.db.prepare("UPDATE tournaments SET is_active = 0, updated_at = ? WHERE id = ?").run(now, row.id);
+        } else {
+          this.db.prepare("DELETE FROM tournaments WHERE id = ?").run(row.id);
+        }
+      });
+      this.db.prepare(`
+        INSERT INTO tournaments(id, payload, is_active, updated_at)
+        VALUES (?, ?, 1, ?)
+        ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, is_active = 1, updated_at = excluded.updated_at
+      `).run(recoveredTournament.id, json(recoveredTournament), now);
+
+      const upsertMatch = this.db.prepare(`
+        INSERT INTO matches(id, payload, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `);
+      relinkedMatches.forEach((savedMatch) => upsertMatch.run(savedMatch.id, json(savedMatch), now));
+
+      this.db.prepare(`
+        INSERT INTO singletons(key, payload, updated_at)
+        VALUES ('activeTournamentMatch', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `).run(json(latestContext), now);
+      this.setMeta("extraBackupData", { ...extra, seasonStore: nextSeasonStore }, now);
+      this.setMeta("lastSyncedAt", now, now);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+
+    return {
+      recovered: 1,
+      totalRepaired: 1 + relinkedMatches.length,
+      fromTournamentId: activeTournament?.id || null,
+      fromTournamentName: activeTournament?.name || null,
+      toTournamentId: recoveredTournament.id,
+      toTournamentName: recoveredTournament.name,
+      relinkedMatches: relinkedMatches.length,
+      evidenceMatches: rows.length,
+      fieldSize: recoveredField.fieldSize,
+      observedParticipantTeams: recoveredField.evidenceTeams.length,
+      qualifiedSnapshotTeams: recoveredField.qualifiedTeams.length,
+      recoveredFieldTeams: recoveredField.recoveredTeams.length,
+      futureEventSource: candidate.source || "current",
+      reason: candidate.source === "current"
+        ? "restored-active-tournament-from-future-event-sessions"
+        : "restored-active-tournament-from-historical-future-event-sessions",
+    };
+  }
+
+  recoverActiveTournamentFromBackups(backupSnapshots = []) {
+    const snapshots = Array.isArray(backupSnapshots) ? backupSnapshots : [];
+    const activeTournament = this.getTournaments({ activeOnly: true })[0] || null;
+    const activeTournamentId = String(activeTournament?.id || "").trim();
+
+    if (!activeTournamentId || snapshots.length === 0) {
+      return {
+        recovered: 0,
+        totalRepaired: 0,
+        fromTournamentId: activeTournamentId || null,
+        toTournamentId: null,
+        reason: snapshots.length === 0 ? "no-backups" : "no-active-tournament",
+      };
+    }
+
+    const activeCreatedAt = parseTimestamp(activeTournament?.createdAt);
+    if (!activeCreatedAt) {
+      return {
+        recovered: 0,
+        totalRepaired: 0,
+        fromTournamentId: activeTournamentId,
+        toTournamentId: null,
+        reason: "active-created-at-unavailable",
+      };
+    }
+
+    const latestTournamentMatch = this.getCollection("matches")
+      .map((savedMatch) => ({
+        savedMatch,
+        tournamentId: String(savedMatch?.tournamentId || "").trim(),
+        completedAt: parseTimestamp(savedMatch?.completedAt),
+      }))
+      .filter((item) => item.tournamentId && item.completedAt > 0)
+      .sort((left, right) => right.completedAt - left.completedAt)[0] || null;
+
+    if (!latestTournamentMatch) {
+      return {
+        recovered: 0,
+        totalRepaired: 0,
+        fromTournamentId: activeTournamentId,
+        toTournamentId: null,
+        reason: "no-tournament-match-evidence",
+      };
+    }
+
+    if (latestTournamentMatch.tournamentId === activeTournamentId) {
+      return {
+        recovered: 0,
+        totalRepaired: 0,
+        fromTournamentId: activeTournamentId,
+        toTournamentId: activeTournamentId,
+        reason: "already-current",
+      };
+    }
+
+    // A legitimately-created new tournament can exist before its first map is
+    // played. Never replace it with the previous event merely because Match
+    // History still ends on the older tournament.
+    if (latestTournamentMatch.completedAt <= activeCreatedAt) {
+      return {
+        recovered: 0,
+        totalRepaired: 0,
+        fromTournamentId: activeTournamentId,
+        toTournamentId: latestTournamentMatch.tournamentId,
+        reason: "active-tournament-is-newer",
+      };
+    }
+
+    const candidates = [];
+
+    snapshots.forEach((snapshot, snapshotIndex) => {
+      const payload = snapshot?.payload || snapshot;
+      const data = payload?.data || {};
+      const backupCreatedAt = parseTimestamp(
+        snapshot?.createdAt ||
+          payload?.backupMeta?.createdAt ||
+          payload?.exportedAt
+      );
+      const sourceTournaments = [
+        { tournament: data.tournament, wasActive: true },
+        ...(Array.isArray(data.tournamentHistory)
+          ? data.tournamentHistory.map((tournament) => ({ tournament, wasActive: false }))
+          : []),
+      ];
+
+      sourceTournaments.forEach(({ tournament, wasActive }) => {
+        if (String(tournament?.id || "").trim() !== latestTournamentMatch.tournamentId) return;
+        if (tournament?.status === "Completed") return;
+
+        const candidateCreatedAt = parseTimestamp(tournament?.createdAt);
+        if (!candidateCreatedAt || candidateCreatedAt <= activeCreatedAt) return;
+
+        candidates.push({
+          tournament,
+          activeTournamentMatch: wasActive ? data.activeTournamentMatch || null : null,
+          backupCreatedAt,
+          backupName: snapshot?.name || `backup-${snapshotIndex + 1}`,
+        });
+      });
+    });
+
+    candidates.sort((left, right) => right.backupCreatedAt - left.backupCreatedAt);
+    const candidate = candidates[0] || null;
+
+    if (!candidate?.tournament) {
+      return {
+        recovered: 0,
+        totalRepaired: 0,
+        fromTournamentId: activeTournamentId,
+        toTournamentId: latestTournamentMatch.tournamentId,
+        reason: "newer-tournament-backup-not-found",
+      };
+    }
+
+    const now = new Date().toISOString();
+    const recoveredTournamentId = String(candidate.tournament.id || "").trim();
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      // Replacing a tournament in the UI deletes the prior active event rather
+      // than archiving it. Mirror that behavior during recovery so the stale
+      // event does not reappear in Tournament History.
+      this.db.prepare("DELETE FROM tournaments WHERE is_active = 1").run();
+
+      this.db.prepare(`
+        INSERT INTO tournaments(id, payload, is_active, updated_at)
+        VALUES (?, ?, 1, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          payload = excluded.payload,
+          is_active = 1,
+          updated_at = excluded.updated_at
+      `).run(recoveredTournamentId, json(candidate.tournament), now);
+
+      this.db.prepare(`
+        INSERT INTO singletons(key, payload, updated_at)
+        VALUES ('activeTournamentMatch', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `).run(json(candidate.activeTournamentMatch), now);
+
+      this.setMeta("lastSyncedAt", now, now);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+
+    return {
+      recovered: 1,
+      totalRepaired: 1,
+      fromTournamentId: activeTournamentId,
+      fromTournamentName: activeTournament?.name || null,
+      toTournamentId: recoveredTournamentId,
+      toTournamentName: candidate.tournament?.name || null,
+      evidenceMatchId: latestTournamentMatch.savedMatch?.id || null,
+      evidenceCompletedAt: latestTournamentMatch.savedMatch?.completedAt || null,
+      backupName: candidate.backupName,
+      reason: "restored-newer-active-tournament",
+    };
+  }
+
+  recoverMissingTournamentMatchesFromBackups(backupSnapshots = []) {
+    const snapshots = Array.isArray(backupSnapshots) ? backupSnapshots : [];
+    if (snapshots.length === 0) {
+      return { recovered: 0, totalRepaired: 0, matches: [], backupsScanned: 0 };
+    }
+
+    const existingMatches = this.getCollection("matches");
+    const existingIds = new Set(existingMatches.map((item) => String(item?.id || "").trim()).filter(Boolean));
+    const tournaments = this.getTournaments();
+    const recovered = [];
+    const now = new Date().toISOString();
+    const upsertMatch = this.db.prepare(`
+      INSERT INTO matches(id, payload, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `);
+
+    const backupRows = snapshots.flatMap((snapshot, snapshotIndex) => {
+      const payload = snapshot?.payload || snapshot;
+      const history = Array.isArray(payload?.data?.matchHistory) ? payload.data.matchHistory : [];
+      return history.map((savedMatch) => ({
+        savedMatch,
+        backupName: snapshot?.name || `backup-${snapshotIndex + 1}`,
+        backupCreatedAt: snapshot?.createdAt || payload?.backupMeta?.createdAt || payload?.exportedAt || null,
+      }));
+    });
+
+    tournaments.forEach((tournament) => {
+      getTournamentSeriesRefs(tournament).forEach((ref) => {
+        (ref.series?.games || []).forEach((game) => {
+          const completedMatchId = String(game?.completedMatchId || "").trim();
+          if (!completedMatchId || existingIds.has(completedMatchId)) return;
+
+          let candidate = backupRows.find(({ savedMatch }) =>
+            String(savedMatch?.id || "").trim() === completedMatchId
+          );
+
+          if (!candidate) {
+            candidate = backupRows.find(({ savedMatch }) =>
+              savedMatchMatchesTournamentGame(savedMatch, tournament, ref, game)
+            );
+          }
+
+          if (!candidate?.savedMatch?.match) return;
+
+          const restored = relinkSavedTournamentMatch(
+            candidate.savedMatch,
+            completedMatchId,
+            tournament,
+            ref,
+            game
+          );
+          restored.recoveredFromBackup = true;
+          restored.recoveredBackupName = candidate.backupName;
+          restored.recoveredBackupCreatedAt = candidate.backupCreatedAt;
+
+          upsertMatch.run(completedMatchId, json(restored), now);
+          existingIds.add(completedMatchId);
+          existingMatches.push(restored);
+          recovered.push({
+            id: completedMatchId,
+            matchName: restored.matchName || restored.match?.matchName || "",
+            backupName: candidate.backupName,
+            backupCreatedAt: candidate.backupCreatedAt,
+          });
+        });
+      });
+    });
+
+    if (recovered.length > 0) this.setMeta("lastSyncedAt", now, now);
+
+    return {
+      recovered: recovered.length,
+      totalRepaired: recovered.length,
+      matches: recovered,
+      backupsScanned: snapshots.length,
+    };
+  }
+
+  recoverMissingTournamentMatchesFromLiveSessions() {
+    const existingMatches = this.getCollection("matches");
+    const existingIds = new Set(existingMatches.map((item) => String(item?.id || "").trim()).filter(Boolean));
+    const sessions = this.getRecoverableLiveSessions();
+    const tournaments = this.getTournaments();
+    const recovered = [];
+    const relinked = [];
+    const now = new Date().toISOString();
+    const upsertMatch = this.db.prepare(`
+      INSERT INTO matches(id, payload, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `);
+    const deleteMatch = this.db.prepare("DELETE FROM matches WHERE id = ?");
+
+    tournaments.forEach((tournament) => {
+      getTournamentSeriesRefs(tournament).forEach((ref) => {
+        (ref.series?.games || []).forEach((game) => {
+          const completedMatchId = String(game?.completedMatchId || "").trim();
+          if (!completedMatchId || existingIds.has(completedMatchId)) return;
+
+          // v18 generated a random completedMatchId while the live relay used a
+          // separate session id. If browser history was later lost, the durable
+          // backend copy could survive under the live-session id. Relink that
+          // existing full-stat record to the tournament's original id instead
+          // of treating the live session as already consumed.
+          const existingCandidateIndex = existingMatches.findIndex((savedMatch) =>
+            savedMatchMatchesTournamentGame(savedMatch, tournament, ref, game)
+          );
+
+          if (existingCandidateIndex >= 0) {
+            const existingCandidate = existingMatches[existingCandidateIndex];
+            const previousId = String(existingCandidate?.id || "").trim();
+            const repairedMatch = relinkSavedTournamentMatch(
+              existingCandidate,
+              completedMatchId,
+              tournament,
+              ref,
+              game
+            );
+
+            if (previousId && previousId !== completedMatchId) {
+              deleteMatch.run(previousId);
+              existingIds.delete(previousId);
+            }
+            upsertMatch.run(completedMatchId, json(repairedMatch), now);
+            existingIds.add(completedMatchId);
+            existingMatches[existingCandidateIndex] = repairedMatch;
+            relinked.push({
+              id: completedMatchId,
+              previousId: previousId || null,
+              matchName: repairedMatch.matchName || repairedMatch.match?.matchName || "",
+            });
+            return;
+          }
+
+          // If no match-history row survived, rebuild it from the durable live
+          // session. Exact match name, teams, map number, and final score make
+          // this safe even when another history row happens to reference the
+          // same session id.
+          const candidate = sessions.find((session) =>
+            liveSessionMatchesTournamentGame(
+              { ...session.liveMatch, sessionId: session.sessionId },
+              tournament,
+              ref,
+              game
+            )
+          );
+          if (!candidate) return;
+
+          const savedMatch = buildRecoveredTournamentMatch(
+            {
+              ...candidate.liveMatch,
+              sessionId: candidate.sessionId,
+              updatedAt: candidate.liveMatch?.updatedAt || candidate.updatedAt,
+            },
+            tournament,
+            ref,
+            game
+          );
+          if (!savedMatch?.id) return;
+
+          // Remove a backend-archived alias under the live session id so Match
+          // History contains one copy and Series Details can use completedMatchId.
+          const sessionAlias = existingMatches.find((item) =>
+            String(item?.id || "").trim() === candidate.sessionId ||
+            String(item?.match?.liveSessionToken || "").trim() === candidate.sessionId
+          );
+          const sessionAliasId = String(sessionAlias?.id || "").trim();
+          if (sessionAliasId && sessionAliasId !== savedMatch.id) {
+            deleteMatch.run(sessionAliasId);
+            existingIds.delete(sessionAliasId);
+          }
+
+          upsertMatch.run(savedMatch.id, json(savedMatch), now);
+          existingIds.add(savedMatch.id);
+          existingMatches.push(savedMatch);
+          recovered.push({
+            id: savedMatch.id,
+            sessionId: candidate.sessionId,
+            replacedAliasId: sessionAliasId && sessionAliasId !== savedMatch.id ? sessionAliasId : null,
+            matchName: savedMatch.matchName,
+          });
+        });
+      });
+    });
+
+    if (recovered.length > 0 || relinked.length > 0) {
+      this.setMeta("lastSyncedAt", now, now);
+    }
+
+    return {
+      recovered: recovered.length,
+      relinked: relinked.length,
+      totalRepaired: recovered.length + relinked.length,
+      matches: recovered,
+      relinkedMatches: relinked,
+    };
+  }
+
+  clearLiveMatch() {
+    this.db.prepare("DELETE FROM singletons WHERE key = ?").run("liveMatch");
+    const now = new Date().toISOString();
+    this.setMeta("liveMatchUpdatedAt", now, now);
+    return { liveMatch: null, updatedAt: now };
+  }
+
+  setCompanionSnapshot(payload) {
+    const now = new Date().toISOString();
+    const previous = this.getSingleton("companionSnapshot") || {};
+    const next = {
+      ...previous,
+      ...payload,
+      status: payload?.status || previous.status || null,
+      text: payload?.text !== undefined ? payload.text : previous.text,
+      receivedAt: now,
+    };
+
+    this.db.prepare(`
+      INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+    `).run("companionSnapshot", json(next), now);
+
+    this.setMeta("companionUpdatedAt", now, now);
+    return { snapshot: next, updatedAt: now };
+  }
+
+  getCompanionSnapshot() {
+    return {
+      snapshot: this.getSingleton("companionSnapshot"),
+      updatedAt: this.getMeta("companionUpdatedAt", null),
+    };
+  }
+
+  getCollection(table) {
+    const allowed = new Set(["matches", "teams", "players"]);
+    if (!allowed.has(table)) throw new Error("Unknown collection.");
+    return this.db
+      .prepare(`SELECT payload FROM ${table} ORDER BY rowid DESC`)
+      .all()
+      .map((row) => parseJson(row.payload, {}));
+  }
+
+  getTournaments({ activeOnly = false } = {}) {
+    const sql = activeOnly
+      ? "SELECT payload FROM tournaments WHERE is_active = 1 ORDER BY rowid DESC"
+      : "SELECT payload FROM tournaments ORDER BY rowid DESC";
+    return this.db.prepare(sql).all().map((row) => parseJson(row.payload, {}));
+  }
+
+  getItem(table, id) {
+    const allowed = new Set(["matches", "teams", "players", "tournaments"]);
+    if (!allowed.has(table)) throw new Error("Unknown collection.");
+    const row = this.db.prepare(`SELECT payload FROM ${table} WHERE id = ?`).get(id);
+    return row ? parseJson(row.payload, null) : null;
+  }
+
+  getSingleton(key) {
+    const row = this.db.prepare("SELECT payload FROM singletons WHERE key = ?").get(key);
+    return row ? parseJson(row.payload, null) : null;
+  }
+
+  createAdminBootstrap() {
+    const active = this.getTournaments({ activeOnly: true })[0] || null;
+    const tournaments = this.getTournaments();
+    const activeId = active?.id || null;
+    const history = tournaments.filter((item) => !activeId || item?.id !== activeId || item?.status === "Completed");
+    const matchHistory = this.db
+      .prepare("SELECT payload FROM matches ORDER BY rowid DESC")
+      .all()
+      .map((row) => compactArchivedSavedMatch(parseJson(row.payload, {})));
+
+    return {
+      kind: "cs-match-tracker-admin-bootstrap",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: {
+        ...(this.getMeta("extraBackupData", {}) || {}),
+        currentMatch: this.getSingleton("currentMatch"),
+        matchHistory,
+        teamDatabase: this.getCollection("teams"),
+        playerDatabase: this.getCollection("players"),
+        tournament: active,
+        tournamentHistory: history,
+        activeTournamentMatch: this.getSingleton("activeTournamentMatch"),
+      },
+    };
+  }
+
+  *iterateBackupStreamRecords() {
+    const exportedAt = new Date().toISOString();
+    yield {
+      type: "header",
+      kind: "cs-legacy-backup-stream",
+      version: 1,
+      backupVersion: Number(this.getMeta("formatVersion", 1)) || 1,
+      exportedAt,
+    };
+    yield {
+      type: "extras",
+      value: this.getMeta("extraBackupData", {}) || {},
+    };
+    yield { type: "singleton", key: "currentMatch", value: this.getSingleton("currentMatch") };
+    yield { type: "singleton", key: "activeTournamentMatch", value: this.getSingleton("activeTournamentMatch") };
+
+    for (const row of this.db.prepare("SELECT payload FROM matches ORDER BY rowid ASC").iterate()) {
+      yield { type: "match", value: parseJson(row.payload, {}) };
+    }
+    for (const row of this.db.prepare("SELECT payload FROM teams ORDER BY rowid ASC").iterate()) {
+      yield { type: "team", value: parseJson(row.payload, {}) };
+    }
+    for (const row of this.db.prepare("SELECT payload FROM players ORDER BY rowid ASC").iterate()) {
+      yield { type: "player", value: parseJson(row.payload, {}) };
+    }
+    for (const row of this.db.prepare("SELECT payload, is_active FROM tournaments ORDER BY rowid ASC").iterate()) {
+      yield {
+        type: "tournament",
+        active: Boolean(row.is_active),
+        value: parseJson(row.payload, {}),
+      };
+    }
+    yield { type: "end", exportedAt };
+  }
+
+  async replaceBackupStream(filePath) {
+    const now = new Date().toISOString();
+    let header = null;
+    let extras = {};
+    let currentMatch = null;
+    let activeTournamentMatch = null;
+    let sawCurrentMatch = false;
+    let sawActiveTournamentMatch = false;
+    let lineNumber = 0;
+    const counts = { matches: 0, teams: 0, players: 0, tournaments: 0 };
+
+    const input = fs.createReadStream(filePath, { encoding: "utf8" });
+    const lines = readline.createInterface({ input, crlfDelay: Infinity });
+
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec(`
+        DELETE FROM matches;
+        DELETE FROM teams;
+        DELETE FROM players;
+        DELETE FROM tournaments;
+        DELETE FROM singletons WHERE key IN ('currentMatch', 'activeTournamentMatch');
+      `);
+
+      const insertMatch = this.db.prepare("INSERT INTO matches(id, payload, updated_at) VALUES (?, ?, ?)");
+      const insertTeam = this.db.prepare("INSERT INTO teams(id, payload, updated_at) VALUES (?, ?, ?)");
+      const insertPlayer = this.db.prepare("INSERT INTO players(id, payload, updated_at) VALUES (?, ?, ?)");
+      const insertTournament = this.db.prepare("INSERT INTO tournaments(id, payload, is_active, updated_at) VALUES (?, ?, ?, ?)");
+
+      for await (const rawLine of lines) {
+        lineNumber += 1;
+        const line = String(rawLine || "").trim();
+        if (!line) continue;
+
+        let record;
+        try {
+          record = JSON.parse(line);
+        } catch {
+          throw new Error(`Backup stream line ${lineNumber} is not valid JSON.`);
+        }
+
+        if (record?.type === "header") {
+          if (record.kind !== "cs-legacy-backup-stream" || Number(record.version) !== 1) {
+            throw new Error("Unsupported streamed backup format.");
+          }
+          header = record;
+          continue;
+        }
+
+        if (!header) {
+          throw new Error("Backup stream is missing its header.");
+        }
+
+        if (record?.type === "extras") {
+          extras = record.value && typeof record.value === "object" ? record.value : {};
+        } else if (record?.type === "singleton") {
+          if (record.key === "currentMatch") {
+            currentMatch = record.value ?? null;
+            sawCurrentMatch = true;
+          } else if (record.key === "activeTournamentMatch") {
+            activeTournamentMatch = record.value ?? null;
+            sawActiveTournamentMatch = true;
+          }
+        } else if (record?.type === "match") {
+          const item = record.value;
+          insertMatch.run(itemId(item, "match", counts.matches), json(item), now);
+          counts.matches += 1;
+        } else if (record?.type === "team") {
+          const item = record.value;
+          insertTeam.run(itemId(item, "team", counts.teams), json(item), now);
+          counts.teams += 1;
+        } else if (record?.type === "player") {
+          const item = record.value;
+          insertPlayer.run(itemId(item, "player", counts.players), json(item), now);
+          counts.players += 1;
+        } else if (record?.type === "tournament") {
+          const item = record.value;
+          insertTournament.run(
+            itemId(item, "tournament", counts.tournaments),
+            json(item),
+            record.active ? 1 : 0,
+            now
+          );
+          counts.tournaments += 1;
+        } else if (record?.type === "end") {
+          // Marker is informational; the transaction is committed after EOF.
+        } else {
+          throw new Error(`Backup stream line ${lineNumber} has an unknown record type.`);
+        }
+      }
+
+      if (!header) throw new Error("Backup stream is empty or missing its header.");
+
+      const insertSingleton = this.db.prepare(`
+        INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+      `);
+      insertSingleton.run("currentMatch", json(sawCurrentMatch ? currentMatch : null), now);
+      insertSingleton.run("activeTournamentMatch", json(sawActiveTournamentMatch ? activeTournamentMatch : null), now);
+
+      this.setMeta("extraBackupData", extras, now);
+      this.setMeta("formatVersion", Number(header.backupVersion || 1), now);
+      this.setMeta("lastSyncedAt", now, now);
+      this.setMeta("lastExportedAt", header.exportedAt || null, now);
+      const revision = this.bumpStateRevision(now);
+      this.db.exec("COMMIT");
+      return {
+        updatedAt: now,
+        revision,
+        counts,
+        stats: this.getStats(),
+      };
+    } catch (error) {
+      try { lines.close(); } catch { /* best effort */ }
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  createBackup() {
+    const active = this.getTournaments({ activeOnly: true })[0] || null;
+    const tournaments = this.getTournaments();
+    const activeId = active?.id || null;
+    const history = tournaments.filter((item) => !activeId || item?.id !== activeId || item?.status === "Completed");
+
+    return {
+      kind: "cs-legacy-backup",
+      version: Number(this.getMeta("formatVersion", 1)) || 1,
+      exportedAt: new Date().toISOString(),
+      data: {
+        ...(this.getMeta("extraBackupData", {}) || {}),
+        currentMatch: this.getSingleton("currentMatch"),
+        matchHistory: this.getCollection("matches"),
+        teamDatabase: this.getCollection("teams"),
+        playerDatabase: this.getCollection("players"),
+        tournament: active,
+        tournamentHistory: history,
+        activeTournamentMatch: this.getSingleton("activeTournamentMatch"),
+      },
+    };
+  }
+
+  checkpointWal({ truncate = false } = {}) {
+    try {
+      const mode = truncate ? "TRUNCATE" : "PASSIVE";
+      const result = this.db.prepare(`PRAGMA wal_checkpoint(${mode})`).get() || {};
+      this.db.exec("PRAGMA optimize;");
+      return { ok: true, mode, ...result };
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error) };
+    }
+  }
+
+  getStorageStats() {
+    const sizeOf = (filePath) => {
+      try { return Number(fs.statSync(filePath).size) || 0; } catch { return 0; }
+    };
+
+    const databaseBytes = sizeOf(this.databasePath);
+    const walBytes = sizeOf(`${this.databasePath}-wal`);
+    const shmBytes = sizeOf(`${this.databasePath}-shm`);
+    const liveRow = this.db.prepare(`
+      SELECT COUNT(*) AS count,
+             COALESCE(SUM(LENGTH(payload)), 0) AS bytes,
+             COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) AS completed,
+             COALESCE(SUM(CASE WHEN status != 'completed' THEN 1 ELSE 0 END), 0) AS live
+      FROM live_sessions
+    `).get() || {};
+    const singletonRow = this.db.prepare(`
+      SELECT COALESCE(SUM(LENGTH(payload)), 0) AS bytes FROM singletons
+    `).get() || {};
+    const matchesRow = this.db.prepare(`
+      SELECT COALESCE(SUM(LENGTH(payload)), 0) AS bytes FROM matches
+    `).get() || {};
+
+    const root = path.dirname(this.databasePath);
+    let volumeTotalBytes = 0;
+    let volumeFreeBytes = 0;
+    try {
+      const statfs = fs.statfsSync(root);
+      volumeTotalBytes = Number(statfs.blocks) * Number(statfs.bsize);
+      volumeFreeBytes = Number(statfs.bavail ?? statfs.bfree) * Number(statfs.bsize);
+    } catch {
+      // Local filesystems without statfs support can still report database sizes.
+    }
+    const volumeUsedBytes = volumeTotalBytes > 0
+      ? Math.max(0, volumeTotalBytes - volumeFreeBytes)
+      : 0;
+    const volumeUsedPercent = volumeTotalBytes > 0
+      ? Math.min(100, (volumeUsedBytes / volumeTotalBytes) * 100)
+      : null;
+    const level = volumeUsedPercent == null
+      ? "unknown"
+      : volumeUsedPercent >= 95
+        ? "critical"
+        : volumeUsedPercent >= 85
+          ? "high"
+          : volumeUsedPercent >= 70
+            ? "warning"
+            : "healthy";
+
+    return {
+      volumeRoot: root,
+      volumeTotalBytes,
+      volumeFreeBytes,
+      volumeUsedBytes,
+      volumeUsedPercent,
+      level,
+      databaseBytes,
+      walBytes,
+      shmBytes,
+      sqliteFilesBytes: databaseBytes + walBytes + shmBytes,
+      matchPayloadBytes: Number(matchesRow.bytes || 0),
+      liveSessionBytes: Number(liveRow.bytes || 0),
+      liveSessionCount: Number(liveRow.count || 0),
+      completedLiveSessions: Number(liveRow.completed || 0),
+      activeOrStaleLiveSessions: Number(liveRow.live || 0),
+      singletonBytes: Number(singletonRow.bytes || 0),
+      lastMaintenance: this.getMeta("lastStorageMaintenance", null),
+    };
+  }
+
+  pruneLiveSessions({ keepRecent = 12 } = {}) {
+    const rows = this.db.prepare(`
+      SELECT session_id, payload, status, updated_at
+      FROM live_sessions
+      ORDER BY updated_at DESC
+    `).all();
+    const currentSessionId = String(this.getSingleton("liveMatch")?.sessionId || "").trim();
+    const currentMatchToken = String(this.getSingleton("currentMatch")?.match?.liveSessionToken || "").trim();
+    const matches = this.getCollection("matches");
+    const safeTokens = new Set();
+    matches.forEach((savedMatch) => {
+      if (!hasDetailedMatchStats(savedMatch)) return;
+      const id = String(savedMatch?.id || "").trim();
+      const token = String(savedMatch?.match?.liveSessionToken || "").trim();
+      if (id) safeTokens.add(id);
+      if (token) safeTokens.add(token);
+    });
+
+    const protectedRecent = new Set(
+      rows.slice(0, Math.max(0, Number(keepRecent) || 0)).map((row) => String(row.session_id || ""))
+    );
+    const deleted = [];
+    const deleteStatement = this.db.prepare("DELETE FROM live_sessions WHERE session_id = ?");
+
+    rows.forEach((row) => {
+      const sessionId = String(row.session_id || "").trim();
+      if (!sessionId) return;
+      if (sessionId === currentSessionId || sessionId === currentMatchToken) return;
+      if (protectedRecent.has(sessionId)) return;
+
+      const livePayload = parseJson(row.payload, null);
+      const isCompletedTestSession =
+        String(row.status || "") === "completed" &&
+        Boolean(livePayload?.match?.testMode || livePayload?.match?.ratingProtected);
+
+      // Competitive sessions still require a verified detailed Match History
+      // copy before deletion. Rating-safe Test Lab sessions intentionally never
+      // enter Match History, so once they fall outside the newest recovery
+      // window they can be pruned directly instead of accumulating forever.
+      if (!safeTokens.has(sessionId) && !isCompletedTestSession) return;
+
+      const bytes = Buffer.byteLength(String(row.payload || ""), "utf8");
+      deleteStatement.run(sessionId);
+      deleted.push({
+        sessionId,
+        status: String(row.status || ""),
+        updatedAt: row.updated_at || null,
+        bytes,
+      });
+    });
+
+    return {
+      deletedCount: deleted.length,
+      freedPayloadBytes: deleted.reduce((sum, item) => sum + item.bytes, 0),
+      keptCount: Math.max(0, rows.length - deleted.length),
+      keepRecent: Number(keepRecent) || 0,
+      deleted,
+    };
+  }
+
+  runStorageMaintenance({ keepRecentSessions = 12 } = {}) {
+    const before = this.getStorageStats();
+    const liveSessions = this.pruneLiveSessions({ keepRecent: keepRecentSessions });
+    const at = new Date().toISOString();
+    this.setMeta("lastStorageMaintenance", {
+      at,
+      liveSessionsDeleted: liveSessions.deletedCount,
+      liveSessionPayloadBytesFreed: liveSessions.freedPayloadBytes,
+    }, at);
+    const checkpoint = this.checkpointWal({ truncate: true });
+    const after = this.getStorageStats();
+    return { at, before, after, liveSessions, checkpoint };
+  }
+
+  getStats() {
+    const count = (table) =>
+      Number(this.db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count) || 0;
+
+    return {
+      matches: count("matches"),
+      teams: count("teams"),
+      players: count("players"),
+      tournaments: count("tournaments"),
+      hasCurrentMatch: Boolean(this.getSingleton("currentMatch")),
+      hasLiveMatch: Boolean(this.getSingleton("liveMatch")),
+      liveSessions: count("live_sessions"),
+      hasCompanionRelay: Boolean(this.getSingleton("companionSnapshot")),
+      companionUpdatedAt: this.getMeta("companionUpdatedAt", null),
+      stateRevision: this.getStateRevision(),
+      lastSyncedAt: this.getMeta("lastSyncedAt", null),
+      liveMatchUpdatedAt: this.getMeta("liveMatchUpdatedAt", null),
+      databasePath: this.databasePath,
+    };
+  }
+}

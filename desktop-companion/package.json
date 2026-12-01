@@ -1,0 +1,56 @@
+{
+  "name": "cs-match-tracker-desktop-companion",
+  "version": "1.0.4",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "sync-core": "node sync-core.js",
+    "dev": "npm run sync-core && electron .",
+    "dist:win": "npm run sync-core && electron-builder --win",
+    "dist:portable": "npm run sync-core && electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^37.2.6",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.csmatchtracker.companion",
+    "productName": "CS Match Tracker Companion",
+    "asar": false,
+    "files": [
+      "main.js",
+      "preload.cjs",
+      "renderer/**/*",
+      "assets/**/*",
+      "core/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CS Match Tracker Companion"
+    }
+  }
+}

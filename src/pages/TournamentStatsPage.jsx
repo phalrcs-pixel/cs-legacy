@@ -1,7 +1,97 @@
+import { useState } from "react";
 import {
   calculatePlayerStats,
   finalizePlayerStats,
 } from "../utils/playerStats";
+import { getCanonicalPlayerKey } from "../utils/playerCareerStats.js";
+import { calculateTournamentSummary } from "../utils/seasonEngine.js";
+import {
+  getPlayerDisplayName,
+  getPlayerIdentityFields,
+  getPlayerVersionLabel,
+} from "../utils/playerIdentity.js";
+import { matchMatchesStageScope } from "../utils/statScopes.js";
+
+function buildTournamentPlayers(matches = []) {
+  const playerTotals = {};
+
+  matches.forEach((savedMatch) => {
+    const match = savedMatch?.match || savedMatch;
+    if (!match?.players || !match?.rounds) return;
+
+    match.players.forEach((player) => {
+      const playerKey = getCanonicalPlayerKey(player);
+      if (!playerKey) return;
+      const teamName = match.teams?.find((team) => team.id === player.teamId)?.name || "";
+
+      if (!playerTotals[playerKey]) {
+        playerTotals[playerKey] = {
+          id: playerKey,
+          name: player.name,
+          ...getPlayerIdentityFields(player),
+          teamName,
+          maps: 0, kills: 0, assists: 0, deaths: 0, totalAdr: 0, totalRating: 0,
+          totalDamage: 0, roundsPlayed: 0, kastRounds: 0, trackedMaps: 0,
+          openingKills: 0, openingDeaths: 0, tradeKills: 0, tradedDeaths: 0,
+          clutchesWon: 0, clutchAttempts: 0, threeKillRounds: 0, fourKillRounds: 0,
+          aces: 0, bombPlants: 0, bombDefuses: 0,
+        };
+      }
+
+      const totals = playerTotals[playerKey];
+      totals.teamName = teamName || totals.teamName;
+      const rawStats = calculatePlayerStats(match, player);
+      const finalStats = finalizePlayerStats(rawStats, Number(player.adr) || 0, 1);
+      const rating = finalStats.playerRating === "N/A" ? 0 : Number(finalStats.playerRating) || 0;
+
+      totals.maps += 1;
+      totals.kills += Number(rawStats.totalKills) || 0;
+      totals.assists += Number(rawStats.totalAssists) || 0;
+      totals.deaths += Number(rawStats.totalDeaths) || 0;
+      totals.totalAdr += Number(player.adr) || 0;
+      totals.totalRating += rating;
+      totals.roundsPlayed += Number(rawStats.roundsPlayed) || 0;
+      totals.kastRounds += Number(rawStats.kasRounds) || 0;
+
+      if (finalStats.isLogTracked) {
+        totals.trackedMaps += 1;
+        totals.totalDamage += Number(player.advancedStats?.totalDamage) || 0;
+        totals.openingKills += finalStats.openingKills || 0;
+        totals.openingDeaths += finalStats.openingDeaths || 0;
+        totals.tradeKills += finalStats.tradeKills || 0;
+        totals.tradedDeaths += finalStats.tradedDeaths || 0;
+        totals.clutchesWon += finalStats.clutchesWon || 0;
+        totals.clutchAttempts += finalStats.clutchAttempts || 0;
+        totals.threeKillRounds += finalStats.threeKillRounds || 0;
+        totals.fourKillRounds += finalStats.fourKillRounds || 0;
+        totals.aces += finalStats.fiveKillRounds || 0;
+        totals.bombPlants += finalStats.bombPlants || 0;
+        totals.bombDefuses += finalStats.bombDefuses || 0;
+      }
+    });
+  });
+
+  return Object.values(playerTotals)
+    .map((player) => {
+      const averageRating = player.maps ? player.totalRating / player.maps : 0;
+      const averageAdr = player.trackedMaps === player.maps && player.roundsPlayed > 0
+        ? player.totalDamage / player.roundsPlayed
+        : player.maps ? player.totalAdr / player.maps : 0;
+      const kast = player.roundsPlayed ? (player.kastRounds / player.roundsPlayed) * 100 : 0;
+      const openingDuels = player.openingKills + player.openingDeaths;
+      const openingSuccess = openingDuels ? (player.openingKills / openingDuels) * 100 : 0;
+      const kd = player.deaths ? player.kills / player.deaths : player.kills;
+      return {
+        ...player,
+        rating: averageRating.toFixed(2),
+        adr: averageAdr.toFixed(1),
+        kd: kd.toFixed(2),
+        kast,
+        openingSuccess,
+      };
+    })
+    .sort((a, b) => Number(b.rating) - Number(a.rating) || b.kills - a.kills);
+}
 
 function TournamentStatsPage({
   tournament,
@@ -9,141 +99,60 @@ function TournamentStatsPage({
   setPage,
   setSelectedPlayerName,
   setPlayerProfileBackPage,
+  backPage = "tournament",
+  profileBackPage = "tournament-stats",
 }) {
-  const tournamentMatches =
-    matchHistory.filter(
-      (savedMatch) =>
-        savedMatch.tournamentId ===
-        tournament.id
-    );
+  const [stageScope, setStageScope] = useState("overall");
+  const [mapFilter, setMapFilter] = useState("all");
+  const [minimumMaps, setMinimumMaps] = useState(1);
 
-  const playerTotals = {};
-
-  tournamentMatches.forEach(
-    (savedMatch) => {
-      const match = savedMatch.match;
-
-      if (!match) {
-        return;
-      }
-
-      match.players.forEach((player) => {
-        const playerKey =
-          player.masterPlayerId ||
-          player.name.toLowerCase();
-
-        const teamName =
-          match.teams.find(
-            (team) =>
-              team.id === player.teamId
-          )?.name || "";
-
-        if (!playerTotals[playerKey]) {
-          playerTotals[playerKey] = {
-            id: playerKey,
-            name: player.name,
-            teamName,
-            maps: 0,
-            kills: 0,
-            assists: 0,
-            deaths: 0,
-            totalAdr: 0,
-            totalRating: 0,
-          };
-        }
-
-        const rawStats =
-          calculatePlayerStats(
-            match,
-            player
-          );
-
-        const finalStats =
-          finalizePlayerStats(
-            rawStats,
-            Number(player.adr) || 0,
-            1
-          );
-
-        const rating =
-          finalStats.playerRating === "N/A"
-            ? 0
-            : Number(
-                finalStats.playerRating
-              );
-
-        playerTotals[playerKey].maps += 1;
-
-        playerTotals[playerKey].kills +=
-          rawStats.totalKills;
-
-        playerTotals[playerKey].assists +=
-          rawStats.totalAssists;
-
-        playerTotals[playerKey].deaths +=
-          rawStats.totalDeaths;
-
-        playerTotals[playerKey].totalAdr +=
-          Number(player.adr) || 0;
-
-        playerTotals[playerKey].totalRating +=
-          rating;
-      });
-    }
+  const tournamentMatches = (matchHistory || []).filter(
+    (savedMatch) => savedMatch.tournamentId === tournament.id
+  );
+  const mapOptions = [...new Set(
+    tournamentMatches
+      .map((savedMatch) => savedMatch?.map || savedMatch?.match?.map || "")
+      .filter(Boolean)
+  )].sort((a, b) => a.localeCompare(b));
+  const filteredTournamentMatches = tournamentMatches.filter((savedMatch) =>
+    matchMatchesStageScope(savedMatch, stageScope) &&
+    (mapFilter === "all" || (savedMatch?.map || savedMatch?.match?.map) === mapFilter)
   );
 
-  const players =
-    Object.values(playerTotals)
-      .map((player) => {
-        const averageRating =
-          player.maps === 0
-            ? 0
-            : player.totalRating /
-              player.maps;
+  const overallPlayers = buildTournamentPlayers(tournamentMatches);
+  const players = buildTournamentPlayers(filteredTournamentMatches)
+    .filter((player) => player.maps >= minimumMaps);
 
-        const averageAdr =
-          player.maps === 0
-            ? 0
-            : player.totalAdr /
-              player.maps;
+  // Resolve the official tournament MVP exactly the same way Tournament
+  // History does: use the archived award when present, otherwise derive the
+  // champion-side MVP from the tournament result. Only the identity comes
+  // from the award; current calculated stats fill the displayed stat card.
+  const derivedTournamentSummary = calculateTournamentSummary(
+    tournament,
+    matchHistory
+  );
+  const officialMvp = tournament?.mvp || derivedTournamentSummary.mvp || null;
+  const officialMvpPlayer = officialMvp
+    ? overallPlayers.find((player) =>
+        (officialMvp.id && (player.id === officialMvp.id || player.masterPlayerId === officialMvp.id)) ||
+        (officialMvp.masterPlayerId && (player.id === officialMvp.masterPlayerId || player.masterPlayerId === officialMvp.masterPlayerId)) ||
+        String(player.name || "").trim().toLowerCase() === String(officialMvp.name || "").trim().toLowerCase()
+      )
+    : null;
 
-        const kd =
-          player.deaths === 0
-            ? player.kills
-            : player.kills /
-              player.deaths;
-
-        return {
-          ...player,
-          rating:
-            averageRating.toFixed(2),
-          adr:
-            averageAdr.toFixed(1),
-          kd: kd.toFixed(2),
-        };
-      })
-      .sort((playerA, playerB) => {
-        if (
-          Number(playerB.rating) !==
-          Number(playerA.rating)
-        ) {
-          return (
-            Number(playerB.rating) -
-            Number(playerA.rating)
-          );
-        }
-
-        return (
-          playerB.kills -
-          playerA.kills
-        );
-      });
-
-  const tournamentMvp =
-    players[0] || null;
+  const tournamentMvp = officialMvp
+    ? { ...officialMvp, ...(officialMvpPlayer || {}) }
+    : null;
 
   const allStarTeam =
-    players.slice(0, 5);
+    overallPlayers.slice(0, 5);
+
+  const advancedLeaders = {
+    openings: [...players].sort((a, b) => b.openingKills - a.openingKills)[0] || null,
+    trades: [...players].sort((a, b) => b.tradeKills - a.tradeKills)[0] || null,
+    clutches: [...players].sort((a, b) => b.clutchesWon - a.clutchesWon)[0] || null,
+    aces: [...players].sort((a, b) => b.aces - a.aces)[0] || null,
+  };
 
   function openPlayer(player) {
     setSelectedPlayerName(
@@ -151,7 +160,7 @@ function TournamentStatsPage({
     );
 
     setPlayerProfileBackPage(
-      "tournament-stats"
+      profileBackPage
     );
 
     setPage("player-profile");
@@ -164,10 +173,10 @@ return (
         type="button"
         className="tournament-stats-back"
         onClick={() =>
-          setPage("tournament")
+          setPage(backPage)
         }
       >
-        ← Tournament
+        ← {backPage === "tournament-history" ? "Tournament History" : "Tournament"}
       </button>
     </div>
 
@@ -183,6 +192,36 @@ return (
         tournament leaders.
       </p>
     </header>
+
+    {tournamentMatches.length > 0 && (
+      <section className="tournament-stats-filter-card v2610-tournament-filters">
+        <div className="leaderboard-control-group">
+          <label htmlFor="tournament-stage-filter">Stage</label>
+          <select id="tournament-stage-filter" className="leaderboard-sort" value={stageScope} onChange={(event) => setStageScope(event.target.value)}>
+            <option value="overall">Overall</option>
+            <option value="groups">Group Stage</option>
+            <option value="playoffs">Playoffs</option>
+          </select>
+        </div>
+        <div className="leaderboard-control-group">
+          <label htmlFor="tournament-map-filter">Map</label>
+          <select id="tournament-map-filter" className="leaderboard-sort" value={mapFilter} onChange={(event) => setMapFilter(event.target.value)}>
+            <option value="all">All maps</option>
+            {mapOptions.map((mapName) => <option key={mapName} value={mapName}>{mapName}</option>)}
+          </select>
+        </div>
+        <div className="leaderboard-control-group">
+          <label htmlFor="tournament-minimum-maps">Minimum maps</label>
+          <select id="tournament-minimum-maps" className="leaderboard-sort" value={minimumMaps} onChange={(event) => setMinimumMaps(Number(event.target.value) || 1)}>
+            {[1, 3, 5, 10].map((count) => <option value={count} key={count}>{count}+</option>)}
+          </select>
+        </div>
+        <div className="v2610-filter-summary">
+          <strong>{filteredTournamentMatches.length}</strong>
+          <span>maps in scope</span>
+        </div>
+      </section>
+    )}
 
     {tournamentMatches.length === 0 ? (
       <div className="tournament-stats-empty">
@@ -210,15 +249,15 @@ return (
                 openPlayer(tournamentMvp)
               }
             >
-              {tournamentMvp.name}
+              {getPlayerDisplayName(tournamentMvp)}
             </button>
 
             <span className="tournament-stats-mvp-team">
-              {tournamentMvp.teamName}
+              {getPlayerVersionLabel(tournamentMvp, tournamentMvp.teamName)}
             </span>
 
             <div className="tournament-stats-mvp-rating">
-              {tournamentMvp.rating}
+              {Number.isFinite(Number(tournamentMvp.rating)) ? Number(tournamentMvp.rating).toFixed(2) : "—"}
             </div>
 
             <span className="tournament-stats-mvp-rating-label">
@@ -284,17 +323,17 @@ return (
 
                   <div className="tournament-all-star-info">
                     <strong>
-                      {player.name}
+                      {getPlayerDisplayName(player)}
                     </strong>
 
                     <span>
-                      {player.teamName}
+                      {getPlayerVersionLabel(player, player.teamName)}
                     </span>
                   </div>
 
                   <div className="tournament-all-star-rating">
                     <strong>
-                      {player.rating}
+                      {Number(player.rating || 0).toFixed(2)}
                     </strong>
 
                     <span>Rating</span>
@@ -311,12 +350,42 @@ return (
 
         <section className="tournament-stats-section">
           <div className="tournament-stats-section-heading">
-            <span>RANKINGS</span>
+            <span>ADVANCED LEADERS</span>
+            <h2>Impact Leaders</h2>
+          </div>
+
+          <div className="tournament-advanced-leaders">
+            {[
+              ["Opening Kills", advancedLeaders.openings, "openingKills"],
+              ["Trade Kills", advancedLeaders.trades, "tradeKills"],
+              ["Clutches", advancedLeaders.clutches, "clutchesWon"],
+              ["Aces", advancedLeaders.aces, "aces"],
+            ].map(([label, player, key]) => (
+              <button
+                type="button"
+                className="tournament-advanced-leader-card"
+                key={label}
+                onClick={() => player && openPlayer(player)}
+                disabled={!player}
+              >
+                <span>{label}</span>
+                <strong>{player ? player[key] : 0}</strong>
+                <small>{player ? getPlayerDisplayName(player) : "N/A"}</small>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="tournament-stats-section">
+          <div className="tournament-stats-section-heading">
+            <span>RANKINGS · FILTERED</span>
             <h2>Player Statistics</h2>
           </div>
 
           <div className="tournament-player-ranking-list">
-            {players.map(
+            {players.length === 0 ? (
+              <div className="tournament-stats-empty v2610-inline-empty">No players meet the selected stage, map, and minimum-map filters.</div>
+            ) : players.map(
               (player, index) => (
                 <button
                   type="button"
@@ -332,11 +401,11 @@ return (
 
                   <div className="tournament-player-main">
                     <strong>
-                      {player.name}
+                      {getPlayerDisplayName(player)}
                     </strong>
 
                     <span>
-                      {player.teamName}
+                      {getPlayerVersionLabel(player, player.teamName)}
                       {" • "}
                       {player.maps} maps
                     </span>
@@ -344,7 +413,7 @@ return (
 
                   <div className="tournament-player-rating">
                     <strong>
-                      {player.rating}
+                      {Number(player.rating || 0).toFixed(2)}
                     </strong>
 
                     <span>Rating</span>
@@ -361,7 +430,7 @@ return (
 
         <section className="tournament-stats-section">
           <div className="tournament-stats-section-heading">
-            <span>FULL STATS</span>
+            <span>FULL STATS · FILTERED</span>
             <h2>Detailed Statistics</h2>
           </div>
 
@@ -378,6 +447,13 @@ return (
                   <th>D</th>
                   <th>K/D</th>
                   <th>ADR</th>
+                  <th>KAST</th>
+                  <th>OP K-D</th>
+                  <th>OP %</th>
+                  <th>Trades</th>
+                  <th>Clutches</th>
+                  <th>4K</th>
+                  <th>Aces</th>
                   <th>Rating</th>
                 </tr>
               </thead>
@@ -398,12 +474,12 @@ return (
                             openPlayer(player)
                           }
                         >
-                          {player.name}
+                          {getPlayerDisplayName(player)}
                         </button>
                       </td>
 
                       <td>
-                        {player.teamName}
+                        {getPlayerVersionLabel(player, player.teamName)}
                       </td>
 
                       <td>
@@ -426,13 +502,18 @@ return (
                         {player.kd}
                       </td>
 
-                      <td>
-                        {player.adr}
-                      </td>
+                      <td>{player.adr}</td>
+                      <td>{player.kast.toFixed(1)}%</td>
+                      <td>{player.openingKills}-{player.openingDeaths}</td>
+                      <td>{player.openingSuccess.toFixed(1)}%</td>
+                      <td>{player.tradeKills}</td>
+                      <td>{player.clutchesWon}</td>
+                      <td>{player.fourKillRounds}</td>
+                      <td>{player.aces}</td>
 
                       <td>
                         <strong>
-                          {player.rating}
+                          {Number(player.rating || 0).toFixed(2)}
                         </strong>
                       </td>
                     </tr>

@@ -29,3 +29,12 @@ button {
   margin: 0 auto;
   padding: 24px 16px;
 }
+/* V22.3 award transparency */
+.season-award-player-detailed { gap: 10px; }
+.season-award-player-main { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; }
+.season-award-player-main > div { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.season-award-breakdown { margin-top:8px; padding-top:8px; border-top:1px solid rgba(148,163,184,.16); display:flex; flex-direction:column; gap:4px; }
+.season-award-breakdown > strong { font-size:12px; color:#f8fafc; }
+.season-award-breakdown > span { font-size:11px; line-height:1.45; color:#aebcd0; }
+.season-award-breakdown > span b { color:#f8fafc; font-weight:800; }
+.season-award-breakdown > small { color:#8294ad; line-height:1.4; }

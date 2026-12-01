@@ -1,179 +1,22 @@
 import { useState } from "react";
+import { getTeamComparison } from "../utils/matchInsights";
 
-export function calculateTeamElo(matchHistory) {
-const teamRatings = {};
-const startingRating = 5000;
-const kFactor = 250;
-const minimumRating = 0;
-const maximumRating = 10000;
-
-  const getTeam = (teamName) => {
-    const key = teamName.trim().toLowerCase();
-
-    if (!teamRatings[key]) {
-      teamRatings[key] = {
-        name: teamName,
-        elo: startingRating,
-        matches: 0,
-        wins: 0,
-        losses: 0,
-        ties: 0,
-        eloChange: 0,
-      };
-    }
-
-    return teamRatings[key];
-  };
-
-[...matchHistory]
-  .reverse()
-  .forEach((savedMatch) => {
-    const completedMatch =
-      savedMatch.match || savedMatch;
-
-    if (
-      !completedMatch?.teams ||
-      completedMatch.teams.length < 2
-    ) {
-      return;
-    }
-
-    const team1Name =
-      completedMatch.teams[0].name;
-
-    const team2Name =
-      completedMatch.teams[1].name;
-
-    const team1Score = Number(
-      savedMatch.team1Score ??
-        completedMatch.team1Score ??
-        0
-    );
-
-    const team2Score = Number(
-      savedMatch.team2Score ??
-        completedMatch.team2Score ??
-        0
-    );
-
-    const team1 = getTeam(team1Name);
-    const team2 = getTeam(team2Name);
-
-    const team1OldElo = team1.elo;
-    const team2OldElo = team2.elo;
-
-    const team1Expected =
-      1 /
-      (1 +
-        Math.pow(
-          10,
-          (team2OldElo - team1OldElo) /
-            400
-        ));
-
-    const team2Expected =
-      1 - team1Expected;
-
-    let team1Result;
-    let team2Result;
-
-    if (team1Score > team2Score) {
-      team1Result = 1;
-      team2Result = 0;
-
-      team1.wins += 1;
-      team2.losses += 1;
-    } else if (team1Score < team2Score) {
-      team1Result = 0;
-      team2Result = 1;
-
-      team1.losses += 1;
-      team2.wins += 1;
-    } else {
-      team1Result = 0.5;
-      team2Result = 0.5;
-
-      team1.ties += 1;
-      team2.ties += 1;
-    }
-
-    team1.matches += 1;
-    team2.matches += 1;
-
-const scoreDifference = Math.abs(
-  team1Score - team2Score
-);
-
-const scoreMultiplier =
-  1 +
-  Math.min(scoreDifference, 10) *
-    0.12;
-
-const team1Change =
-  kFactor *
-  scoreMultiplier *
-  (team1Result - team1Expected);
-
-const team2Change =
-  kFactor *
-  scoreMultiplier *
-  (team2Result - team2Expected);
-
-const team1PreviousElo = team1.elo;
-const team2PreviousElo = team2.elo;
-
-team1.elo = Math.min(
-  maximumRating,
-  Math.max(
-    minimumRating,
-    team1.elo + team1Change
-  )
-);
-
-team2.elo = Math.min(
-  maximumRating,
-  Math.max(
-    minimumRating,
-    team2.elo + team2Change
-  )
-);
-
-team1.eloChange +=
-  team1.elo - team1PreviousElo;
-
-team2.eloChange +=
-  team2.elo - team2PreviousElo;
-  });
-
-  return Object.values(teamRatings)
-    .map((team) => ({
-      ...team,
-      elo: Math.round(team.elo),
-      eloChange: Math.round(team.eloChange),
-      winPercentage:
-        team.matches === 0
-          ? 0
-          : (team.wins /
-              team.matches) *
-            100,
-    }))
-    .sort(
-      (teamA, teamB) =>
-        teamB.elo - teamA.elo
-    );
-}
+import { calculateTeamElo } from "../utils/teamElo.js";
+export { calculateTeamElo } from "../utils/teamElo.js";
 
 function TeamLeaderboardPage({
   matchHistory,
   setPage,
   setSelectedTeamName,
   setTeamProfileBackPage,
+  publicView = false,
 }) {
   const [sortBy, setSortBy] =
   useState("elo");
 
   const [searchTerm, setSearchTerm] =
     useState("");
+  const [showAll, setShowAll] = useState(false);
 
 const eloRankings =
   calculateTeamElo(matchHistory);
@@ -228,6 +71,26 @@ eloRankings.forEach((team) => {
           ties: 0,
           roundsWon: 0,
           roundsLost: 0,
+          trackedMatches: 0,
+          totalDamage: 0,
+          playerRounds: 0,
+          kastRounds: 0,
+          openingKills: 0,
+          openingDeaths: 0,
+          openingRoundWins: 0,
+          tradeKills: 0,
+          clutchesWon: 0,
+          clutchAttempts: 0,
+          aces: 0,
+          pistolWins: 0,
+          pistolRounds: 0,
+          postPlantWins: 0,
+          postPlantRounds: 0,
+          retakeWins: 0,
+          ctWins: 0,
+          tWins: 0,
+          ctRounds: 0,
+          tRounds: 0,
         };
       }
     });
@@ -265,6 +128,56 @@ eloRankings.forEach((team) => {
       teamTotals[team1Key].ties += 1;
       teamTotals[team2Key].ties += 1;
     }
+
+    completedMatch.teams.forEach((team) => {
+      const teamKey = team.name.trim().toLowerCase();
+      const totals = teamTotals[teamKey];
+      const teamPlayers = (completedMatch.players || []).filter(
+        (player) => player.teamId === team.id
+      );
+      const trackedPlayers = teamPlayers.filter(
+        (player) => player.advancedStats?.source === "csgo-log"
+      );
+
+      if (trackedPlayers.length === 0) {
+        return;
+      }
+
+      totals.trackedMatches += 1;
+      trackedPlayers.forEach((player) => {
+        const advanced = player.advancedStats || {};
+        totals.totalDamage += Number(advanced.totalDamage) || 0;
+        totals.playerRounds += Number(advanced.roundsPlayed) || 0;
+        totals.kastRounds += Number(advanced.kastRounds) || 0;
+        totals.openingKills += Number(advanced.openingKills) || 0;
+        totals.openingDeaths += Number(advanced.openingDeaths) || 0;
+        totals.openingRoundWins += Number(advanced.openingRoundWins) || 0;
+        totals.tradeKills += Number(advanced.tradeKills) || 0;
+        totals.clutchesWon += Number(advanced.clutchesWon) || 0;
+        totals.clutchAttempts += Number(advanced.clutchAttempts) || 0;
+        totals.aces += Number(advanced.multiKills?.five) || 0;
+      });
+
+      const comparison = getTeamComparison(completedMatch).find(
+        (entry) => entry.id === team.id
+      );
+
+      if (comparison) {
+        totals.pistolWins += comparison.pistolWins;
+        totals.pistolRounds += comparison.pistolRounds;
+        totals.postPlantWins += comparison.postPlantWins;
+        totals.postPlantRounds += comparison.postPlantRounds;
+        totals.retakeWins += comparison.retakeWins;
+        totals.ctWins += comparison.ctWins;
+        totals.tWins += comparison.tWins;
+      }
+
+      (completedMatch.rounds || []).forEach((round) => {
+        if (!round.winnerTeamId) return;
+        if (round.teamSides?.[team.id] === "CT") totals.ctRounds += 1;
+        if (round.teamSides?.[team.id] === "TERRORIST") totals.tRounds += 1;
+      });
+    });
   });
 
   const teams = Object.values(teamTotals)
@@ -282,13 +195,36 @@ const teamKey = team.name
   .toLowerCase();
 
 const eloStats = eloByTeam[teamKey];
+const adr = team.playerRounds === 0 ? 0 : team.totalDamage / team.playerRounds;
+const kast = team.playerRounds === 0 ? 0 : (team.kastRounds / team.playerRounds) * 100;
+const openingDuels = team.openingKills + team.openingDeaths;
+const openingSuccess = openingDuels === 0 ? 0 : (team.openingKills / openingDuels) * 100;
+const openingConversion = team.openingKills === 0 ? 0 : (team.openingRoundWins / team.openingKills) * 100;
+const postPlantConversion = team.postPlantRounds === 0 ? 0 : (team.postPlantWins / team.postPlantRounds) * 100;
+const pistolPercentage = team.pistolRounds === 0 ? 0 : (team.pistolWins / team.pistolRounds) * 100;
+const ctWinPercentage = team.ctRounds === 0 ? 0 : (team.ctWins / team.ctRounds) * 100;
+const tWinPercentage = team.tRounds === 0 ? 0 : (team.tWins / team.tRounds) * 100;
 
 return {
   ...team,
   winPercentage,
   roundDifference,
-  elo: eloStats?.elo ?? 5000,
+  adr,
+  kast,
+  openingSuccess,
+  openingConversion,
+  postPlantConversion,
+  pistolPercentage,
+  ctWinPercentage,
+  tWinPercentage,
+  elo: eloStats?.elo ?? 50,
   eloChange: eloStats?.eloChange ?? 0,
+  ratingEvents: eloStats?.ratingEvents ?? 0,
+  provisional: eloStats?.provisional ?? true,
+  ratingBand: eloStats?.ratingBand ?? "Average",
+  peakElo: eloStats?.peakElo ?? 50,
+  lowestElo: eloStats?.lowestElo ?? 50,
+  championshipsWon: eloStats?.championshipsWon ?? 0,
 };
     })
     .sort((teamA, teamB) => {
@@ -305,11 +241,17 @@ return {
       }
 
       if (sortBy === "roundDifference") {
-        return (
-          teamB.roundDifference -
-          teamA.roundDifference
-        );
+        return teamB.roundDifference - teamA.roundDifference;
       }
+
+      if (sortBy === "kast") return teamB.kast - teamA.kast;
+      if (sortBy === "openings") return teamB.openingSuccess - teamA.openingSuccess;
+      if (sortBy === "trades") return teamB.tradeKills - teamA.tradeKills;
+      if (sortBy === "clutches") return teamB.clutchesWon - teamA.clutchesWon;
+      if (sortBy === "pistols") return teamB.pistolPercentage - teamA.pistolPercentage;
+      if (sortBy === "postPlant") return teamB.postPlantConversion - teamA.postPlantConversion;
+      if (sortBy === "ct") return teamB.ctWinPercentage - teamA.ctWinPercentage;
+      if (sortBy === "t") return teamB.tWinPercentage - teamA.tWinPercentage;
 
       return (
         teamB.winPercentage -
@@ -323,6 +265,9 @@ return {
         .toLowerCase()
         .includes(searchTerm.toLowerCase())
   );
+  const displayedTeams = publicView && !searchTerm && !showAll
+    ? filteredTeams.slice(0, 20)
+    : filteredTeams;
 
 return (
   <section className="team-leaderboard-page">
@@ -346,8 +291,8 @@ return (
       <h1>Team Leaderboard</h1>
 
       <p>
-        Elo rankings, records, and team
-        performance across your match history.
+        v20 team ratings, records, and team
+        performance across your full match history.
       </p>
     </header>
 
@@ -366,7 +311,7 @@ return (
           }
         >
           <option value="elo">
-            Elo Rating
+            Team Rating
           </option>
 
           <option value="winPercentage">
@@ -381,9 +326,15 @@ return (
             Matches Played
           </option>
 
-          <option value="roundDifference">
-            Round Difference
-          </option>
+          <option value="roundDifference">Round Difference</option>
+          <option value="kast">Team KAST</option>
+          <option value="openings">Opening Success %</option>
+          <option value="trades">Trade Kills</option>
+          <option value="clutches">Clutches</option>
+          <option value="pistols">Pistol Win %</option>
+          <option value="postPlant">Post-Plant %</option>
+          <option value="ct">CT Round Win %</option>
+          <option value="t">T Round Win %</option>
         </select>
       </div>
 
@@ -404,6 +355,16 @@ return (
         />
       </div>
     </div>
+
+    <details className="team-rating-explainer-v266">
+      <summary>How these statistics work <span>⌄</span></summary>
+      <div className="team-rating-system-v20 compact-v266">
+        <div><span>RATING SCALE</span><strong>0–100</strong><small>Every team starts at 50</small></div>
+        <div><span>PROVISIONAL</span><strong>First 5</strong><small>Ratings move faster early</small></div>
+        <div><span>CHAMPIONSHIP</span><strong>1.50×</strong><small>Finals carry extra rating stakes</small></div>
+        <div><span>QUALITY</span><strong>Series + rounds</strong><small>Decisive wins earn more</small></div>
+      </div>
+    </details>
 
     {teams.length === 0 ? (
       <div className="leaderboard-empty">
@@ -427,7 +388,7 @@ return (
             <section className="leaderboard-podium-section">
               <div className="leaderboard-section-heading">
                 <span>TOP TEAMS</span>
-                <h2>Elo Podium</h2>
+                <h2>Rating Podium</h2>
               </div>
 
               <div className="leaderboard-podium">
@@ -469,7 +430,7 @@ return (
                       </span>
 
                       <span className="leaderboard-podium-label">
-                        Elo
+                        {team.ratingBand}{team.provisional ? " · Provisional" : ""}
                       </span>
 
                       <div className="leaderboard-podium-stats">
@@ -505,7 +466,7 @@ return (
                               : ""}
                             {team.eloChange}
                           </strong>
-                          <span>Δ Elo</span>
+                          <span>Δ Rating</span>
                         </div>
                       </div>
                     </button>
@@ -526,7 +487,7 @@ return (
           </div>
 
           <div className="team-ranking-list">
-            {filteredTeams.map(
+            {displayedTeams.map(
               (team, index) => (
                 <button
                   type="button"
@@ -570,7 +531,7 @@ return (
                       {team.elo}
                     </strong>
 
-                    <span>Elo</span>
+                    <span>Rating</span>
                   </div>
 
                   <span className="player-ranking-arrow">
@@ -580,6 +541,11 @@ return (
               )
             )}
           </div>
+          {publicView && !searchTerm && filteredTeams.length > 20 && (
+            <button type="button" className="public-show-all-v27" onClick={() => setShowAll((value) => !value)}>
+              {showAll ? "Show Top 20" : `Show all ${filteredTeams.length} teams`}
+            </button>
+          )}
         </section>
 
         <section className="leaderboard-full-stats">
@@ -594,8 +560,11 @@ return (
                 <tr>
                   <th>Rank</th>
                   <th>Team</th>
-                  <th>Elo</th>
-                  <th>Δ Elo</th>
+                  <th>Rating</th>
+                  <th>Δ Rating</th>
+                  <th>Tier</th>
+                  <th>Rating Events</th>
+                  <th>Titles</th>
                   <th>Matches</th>
                   <th>W</th>
                   <th>L</th>
@@ -604,11 +573,20 @@ return (
                   <th>Rounds Won</th>
                   <th>Rounds Lost</th>
                   <th>Round Diff.</th>
+                  <th>ADR</th>
+                  <th>KAST</th>
+                  <th>OP %</th>
+                  <th>Trades</th>
+                  <th>Clutches</th>
+                  <th>Pistol %</th>
+                  <th>Post-Plant %</th>
+                  <th>CT %</th>
+                  <th>T %</th>
                 </tr>
               </thead>
 
               <tbody>
-                {filteredTeams.map(
+                {displayedTeams.map(
                   (team, index) => (
                     <tr key={team.name}>
                       <td>
@@ -658,6 +636,10 @@ return (
                         {team.eloChange}
                       </td>
 
+                      <td>{team.ratingBand}{team.provisional ? " · Provisional" : ""}</td>
+                      <td>{team.ratingEvents}</td>
+                      <td>{team.championshipsWon}</td>
+
                       <td>
                         {team.matches}
                       </td>
@@ -690,11 +672,17 @@ return (
                       </td>
 
                       <td>
-                        {team.roundDifference > 0
-                          ? "+"
-                          : ""}
-                        {team.roundDifference}
+                        {team.roundDifference > 0 ? "+" : ""}{team.roundDifference}
                       </td>
+                      <td>{team.adr.toFixed(1)}</td>
+                      <td>{team.kast.toFixed(1)}%</td>
+                      <td>{team.openingSuccess.toFixed(1)}%</td>
+                      <td>{team.tradeKills}</td>
+                      <td>{team.clutchesWon}</td>
+                      <td>{team.pistolPercentage.toFixed(1)}%</td>
+                      <td>{team.postPlantConversion.toFixed(1)}%</td>
+                      <td>{team.ctWinPercentage.toFixed(1)}%</td>
+                      <td>{team.tWinPercentage.toFixed(1)}%</td>
                     </tr>
                   )
                 )}

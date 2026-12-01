@@ -1,0 +1,14 @@
+node_modules
+npm-debug.log*
+data
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env.remote.local
+.git
+.gitignore
+*.zip
+
+# Keep required application source data.
+!src/data
+!src/data/**

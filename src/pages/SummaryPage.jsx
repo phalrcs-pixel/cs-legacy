@@ -1,12 +1,116 @@
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 
 import {
   calculatePlayerStats,
   finalizePlayerStats,
 } from "../utils/playerStats";
+import { getPlayerDisplayName } from "../utils/playerIdentity.js";
+import {
+  buildPlayerStatsForSide,
+  getCorrectedWinnerSide,
+} from "../utils/sideStats.js";
+import {
+  createPlayerStatsCsv,
+  getBombOverview,
+  getClutchBreakdown,
+  getMomentumPoints,
+  getPhaseMetadata,
+  getTeamComparison,
+  getWinReasonIcon,
+  getWinReasonLabel,
+  rebuildCumulativeStats,
+  rebuildEditedAdvancedStats,
+} from "../utils/matchInsights";
+
+import { createMatchPackage } from "../../shared/dataContract.js";
+import { getMatchHighlights } from "../utils/v19Insights.js";
+import { buildSeriesPrediction } from "../utils/v21MatchIntelligence.js";
+import { getBotProfileCalibrationMatches } from "../utils/botProfileCenter.js";
+import { calculateMatchSwing, calculatePlayerRoundSwing, summarizePlayerRoundSwingBySide } from "../utils/matchSwing.js";
+
+function MatchSwingChart({ analysis, match, team1Name, team2Name }) {
+  const [view, setView] = useState("probability");
+  const biggestIndex = Math.max(0, analysis?.points?.findIndex((point) => Number(point.round) === Number(analysis?.biggest?.roundNumber)) ?? 0);
+  const [activeIndex, setActiveIndex] = useState(biggestIndex);
+  if (!analysis?.points?.length) return null;
+  const width = 1000;
+  const height = 240;
+  const inset = 22;
+  const maxRound = Math.max(1, ...analysis.points.map((point) => point.round));
+  const pathFor = (key) => analysis.points.map((point, index) => {
+    const x = inset + (point.round / maxRound) * (width - inset * 2);
+    const y = inset + (1 - point[key]) * (height - inset * 2);
+    return `${index ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+  const selectedIndex = Math.min(Math.max(0, activeIndex), analysis.points.length - 1);
+  const activePoint = analysis.points[selectedIndex];
+  const activeSwing = analysis.swings.find((swing) => Number(swing.roundNumber) === Number(activePoint.round));
+  const activeX = inset + (activePoint.round / maxRound) * (width - inset * 2);
+  const activeY = inset + (1 - activePoint.team1Probability) * (height - inset * 2);
+  const selectPointerRound = (event) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+    setActiveIndex(Math.round(ratio * (analysis.points.length - 1)));
+  };
+
+  return (
+    <section className="match-swing-v24">
+      <div className="summary-section-header">
+        <div><span>MATCH FLOW</span><h2>{view === "probability" ? "Win Probability" : "Momentum"}</h2></div>
+        <div className="match-flow-toggle-v245" role="group" aria-label="Match flow chart">
+          <button type="button" className={view === "probability" ? "active" : ""} onClick={() => setView("probability")}>Win Probability</button>
+          <button type="button" className={view === "momentum" ? "active" : ""} onClick={() => setView("momentum")}>Momentum</button>
+        </div>
+      </div>
+      {view === "momentum" ? <MomentumChart match={match} activeRound={activePoint.round} onSelectRound={(round) => setActiveIndex(Math.max(0, analysis.points.findIndex((point) => Number(point.round) === Number(round))))} /> : (
+        <>
+          <div className="match-swing-summary-v245">
+            <span><strong>100% {team1Name}</strong><small>Line tracks {team1Name}</small></span>
+            {analysis.biggest && <b>Biggest swing: R{analysis.biggest.roundNumber} · {analysis.biggest.winnerTeamName} +{(analysis.biggest.winnerSwing * 100).toFixed(1)}%</b>}
+            <small>{analysis.sideEvidenceRounds ? `${analysis.sideEvidenceRounds} rounds of ${match?.map || "map"} side evidence` : "Default map-side baseline"}</small>
+          </div>
+          <div className="match-swing-chart-v24 single-line">
+            <div className="match-swing-y-labels-v245"><span>100%</span><span>50% EVEN</span><span>0%</span></div>
+            <svg className="match-swing-interactive-v246" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${team1Name} map win probability by round. Above 50 percent favors ${team1Name}; below 50 percent favors ${team2Name}.`} onPointerMove={selectPointerRound} onPointerDown={selectPointerRound}>
+              {[0.25, 0.5, 0.75].map((value) => <line className={value === 0.5 ? "even" : ""} key={value} x1={inset} x2={width - inset} y1={inset + (1 - value) * (height - inset * 2)} y2={inset + (1 - value) * (height - inset * 2)} />)}
+              <path className="team-1" d={pathFor("team1Probability")} />
+              <line className="match-swing-guide-v246" x1={activeX} x2={activeX} y1={inset} y2={height - inset} />
+              <circle className="match-swing-active-v246" cx={activeX} cy={activeY} r="8" />
+            </svg>
+          </div>
+          <div className="match-swing-tooltip-v246">
+            <strong>{activePoint.round ? `Round ${activePoint.round}` : "Pre-match"}</strong>
+            <span>{team1Name} {(activePoint.team1Probability * 100).toFixed(1)}%</span>
+            <span>{team2Name} {(activePoint.team2Probability * 100).toFixed(1)}%</span>
+            {activeSwing && <small>{activeSwing.winnerTeamName} won · {activeSwing.score1}-{activeSwing.score2} · +{(activeSwing.winnerSwing * 100).toFixed(1)}% swing</small>}
+          </div>
+          <input className="match-swing-scrubber-v246" type="range" min="0" max={analysis.points.length - 1} value={selectedIndex} onChange={(event) => setActiveIndex(Number(event.target.value))} aria-label="Explore win probability by round" />
+          <div className="match-swing-axis-v24"><span>Pre-match</span><strong>Above 50% favors {team1Name} · below favors {team2Name}</strong><span>Round {maxRound}</span></div>
+        </>
+      )}
+    </section>
+  );
+}
+function downloadTextFile(fileName, text, mimeType) {
+  const blob = new Blob([text], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+function safeFileName(value) {
+  return String(value || "match")
+    .trim()
+    .replace(/[^a-z0-9-_]+/gi, "-")
+    .replace(/^-+|-+$/g, "") || "match";
+}
 
 function TeamStatsTable({
-  teamName,
   players,
   openPlayerId,
   togglePlayerDetails,
@@ -19,171 +123,545 @@ function TeamStatsTable({
   setPlayerProfileBackPage,
   playerProfileBackPage,
   setPage,
-  viewTeamProfile,
+  playerWpaById,
 }) {
   return (
-    <>
+    <div className="table-container">
+      <table className="summary-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>K</th>
+            <th>A</th>
+            <th>D</th>
+            <th>ADR</th>
+            <th>KAST</th>
+            <th>Rating</th>
+            <th>Round Swing</th>
+            <th>Details</th>
+          </tr>
+        </thead>
 
-      <div className="table-container">
-        <table className="summary-table">
-          <thead>
-            <tr>
-              <th>Player</th>
-              <th>K</th>
-              <th>A</th>
-              <th>D</th>
-              <th>ADR</th>
-              <th>KAS</th>
-              <th>Rating</th>
-              <th>Details</th>
-            </tr>
-          </thead>
+        <tbody>
+          {players.map((player) => {
+            const totals = getPlayerTotals(player.id, player.adr);
+            const playerWpaValue = playerWpaById.get(String(player.id))?.wpa || 0;
+            const isOpen = openPlayerId === player.id;
+            const playerIsTracked = totals.isLogTracked;
+            const weaponKills = Object.entries(totals.weaponKills || {})
+              .sort(([, killsA], [, killsB]) => killsB - killsA)
+              .slice(0, 8);
+            const clutchBreakdown = getClutchBreakdown(player);
+            const openingDuels = totals.openingKills + totals.openingDeaths;
+            const openingSuccess =
+              openingDuels === 0
+                ? 0
+                : (totals.openingKills / openingDuels) * 100;
+            const tradedDeathRate =
+              totals.totalDeaths === 0
+                ? 0
+                : (totals.tradedDeaths / totals.totalDeaths) * 100;
+            const tradeKillsPerRound =
+              totals.roundsPlayed === 0
+                ? 0
+                : totals.tradeKills / totals.roundsPlayed;
 
-          <tbody>
-            {players.map((player) => {
-              const totals = getPlayerTotals(
-                player.id,
-                player.adr
-              );
-
-              const isOpen =
-                openPlayerId === player.id;
-
-              return (
-                <Fragment key={player.id}>
-                  <tr>
-                    <td>
-                      <button
-                        type="button"
-                        className="player-link"
-                        onClick={() => {
-                          setSelectedPlayerName(
-                            player.name
-                          );
-
-                          setPlayerProfileBackPage(
-                            playerProfileBackPage
-                          );
-
-                          setPage("player-profile");
-                        }}
-                      >
-                        {player.name}
-                      </button>
-
-                      {player.id === mvpPlayerId && (
-                        <span className="mvp-badge">
-                          MVP
-                        </span>
-                      )}
-                    </td>
-
-                    <td>{totals.totalKills}</td>
-                    <td>{totals.totalAssists}</td>
-                    <td>{totals.totalDeaths}</td>
-
-                    <td>
-                      {readOnly ? (
-                        player.adr || 0
-                      ) : (
-                        <input
-                          className="adr-input"
-                          type="number"
-                          min="0"
-                          max="300"
-                          step="1.0"
-                          value={player.adr || ""}
-                          onChange={(event) => {
-                            const newAdr = Number(
-                              event.target.value
-                            );
-
-                            updatePlayerAdr(
-                              player.id,
-                              Math.min(
-                                300,
-                                Math.max(0, newAdr)
-                              )
-                            );
-                          }}
-                        />
-                      )}
-                    </td>
-
-                    <td>
-                      {totals.kasPercentage}%
-                    </td>
-
-                    <td
-                      className={getRatingClass(
-                        totals.playerRating
-                      )}
+            return (
+              <Fragment key={player.id}>
+                <tr>
+                  <td>
+                    <button
+                      type="button"
+                      className="player-link"
+                      onClick={() => {
+                        setSelectedPlayerName(player.name);
+                        setPlayerProfileBackPage(playerProfileBackPage);
+                        setPage("player-profile");
+                      }}
                     >
-                      {totals.playerRating}
-                    </td>
+                      {getPlayerDisplayName(player)}
+                    </button>
 
-                    <td>
-                      <button
-                        type="button"
-                        className="details-button"
-                        onClick={() =>
-                          togglePlayerDetails(
-                            player.id
-                          )
-                        }
-                      >
-                        {isOpen
-                          ? "Hide ▲"
-                          : "View ▼"}
-                      </button>
+                    {player.id === mvpPlayerId && (
+                      <span className="mvp-badge">MVP</span>
+                    )}
+                  </td>
+
+                  <td>{totals.totalKills}</td>
+                  <td>{totals.totalAssists}</td>
+                  <td>{totals.totalDeaths}</td>
+
+                  <td>
+                    {readOnly || playerIsTracked ? (
+                      Number(totals.averageAdr || 0).toFixed(1)
+                    ) : (
+                      <input
+                        className="adr-input"
+                        type="number"
+                        min="0"
+                        max="300"
+                        step="1.0"
+                        value={player.adr || ""}
+                        onChange={(event) => {
+                          const newAdr = Number(event.target.value);
+                          updatePlayerAdr(
+                            player.id,
+                            Math.min(300, Math.max(0, newAdr))
+                          );
+                        }}
+                      />
+                    )}
+                  </td>
+
+                  <td>{totals.kasPercentage}%</td>
+                  <td className={getRatingClass(totals.playerRating)}>
+                    {totals.playerRating}
+                  </td>
+                  <td className={playerWpaValue >= 0 ? "player-wpa-v245 positive" : "player-wpa-v245 negative"}>
+                    {playerWpaValue >= 0 ? "+" : ""}{(playerWpaValue * 100).toFixed(1)}%
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="details-button"
+                      onClick={() => togglePlayerDetails(player.id)}
+                    >
+                      {isOpen ? "Hide ▲" : "View ▼"}
+                    </button>
+                  </td>
+                </tr>
+
+                {isOpen && (
+                  <tr className="details-row">
+                    <td colSpan="9">
+                      <div className="details-grid summary-expanded-details">
+                        <span>K/D Ratio: {totals.kdRatio}</span>
+                        <span>
+                          KAST Rounds: {totals.kasRounds}/{totals.roundsPlayed}
+                        </span>
+                        <span>2K Rounds: {totals.twoKillRounds}</span>
+                        <span>3K Rounds: {totals.threeKillRounds}</span>
+                        <span>4K Rounds: {totals.fourKillRounds}</span>
+                        <span>ACE Rounds: {totals.fiveKillRounds}</span>
+
+                        {playerIsTracked && (
+                          <>
+                            <span>
+                              Opening Duels: {totals.openingKills}-{totals.openingDeaths}
+                            </span>
+                            <span>
+                              Opening Success: {openingSuccess.toFixed(1)}%
+                            </span>
+                            <span>
+                              Team Win After Opening Kill: {Number(
+                                totals.openingRoundWinPercentage || 0
+                              ).toFixed(1)}%
+                            </span>
+                            <span>Trade Kills: {totals.tradeKills}</span>
+                            <span>
+                              Trade K/R: {tradeKillsPerRound.toFixed(2)}
+                            </span>
+                            <span>
+                              Deaths Traded: {totals.tradedDeaths} ({tradedDeathRate.toFixed(1)}%)
+                            </span>
+                            <span>
+                              Clutches: {totals.clutchesWon}/{totals.clutchAttempts}
+                            </span>
+                            <span>
+                              Clutch Split: {[1, 2, 3, 4, 5]
+                                .map((opponents) => {
+                                  const item = clutchBreakdown[opponents];
+                                  return `1v${opponents} ${item.wins}/${item.attempts}`;
+                                })
+                                .join(" · ")}
+                            </span>
+                            <span>
+                              CT: {totals.ctSplit?.kills || 0}/{totals.ctSplit?.assists || 0}/{totals.ctSplit?.deaths || 0} · {Number(totals.ctSplit?.adr || 0).toFixed(1)} ADR
+                            </span>
+                            <span>
+                              T: {totals.tSplit?.kills || 0}/{totals.tSplit?.assists || 0}/{totals.tSplit?.deaths || 0} · {Number(totals.tSplit?.adr || 0).toFixed(1)} ADR
+                            </span>
+                            <span>
+                              Bomb: {totals.bombPlants || 0} plants · {totals.bombDefuses || 0} defuses
+                            </span>
+                            <span className="summary-weapon-kills">
+                              Weapon Kills: {weaponKills.length === 0
+                                ? "None"
+                                : weaponKills
+                                    .map(([weapon, kills]) => `${weapon} ${kills}`)
+                                    .join(" · ")}
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
+                )}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
-                  {isOpen && (
-                    <tr className="details-row">
-                      <td colSpan="8">
-                        <div className="details-grid">
-                          <span>
-                            K/D Ratio:{" "}
-                            {totals.kdRatio}
-                          </span>
+function MomentumChart({ match, activeRound, onSelectRound }) {
+  const points = getMomentumPoints(match);
 
-                          <span>
-                            KAS Rounds:{" "}
-                            {totals.kasRounds}/
-                            {totals.roundsPlayed}
-                          </span>
+  if (points.length === 0) {
+    return <p className="summary-empty-state">No completed rounds yet.</p>;
+  }
 
-                          <span>
-                            2K Rounds:{" "}
-                            {totals.twoKillRounds}
-                          </span>
+  const width = 920;
+  const height = 260;
+  const padding = 34;
+  const maxAbs = Math.max(
+    1,
+    ...points.map((point) => Math.abs(point.differential))
+  );
+  const usableWidth = width - padding * 2;
+  const usableHeight = height - padding * 2;
+  const xForIndex = (index) =>
+    padding + (points.length <= 1 ? 0 : (index / (points.length - 1)) * usableWidth);
+  const yForValue = (value) =>
+    padding + ((maxAbs - value) / (maxAbs * 2)) * usableHeight;
+  const polyline = points
+    .map((point, index) => `${xForIndex(index)},${yForValue(point.differential)}`)
+    .join(" ");
 
-                          <span>
-                            3K Rounds:{" "}
-                            {totals.threeKillRounds}
-                          </span>
-
-                          <span>
-                            4K Rounds:{" "}
-                            {totals.fourKillRounds}
-                          </span>
-
-                          <span>
-                            5K Rounds:{" "}
-                            {totals.fiveKillRounds}
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
+  return (
+    <div className="summary-momentum-wrap">
+      <div className="summary-momentum-labels">
+        <strong>{match.teams[0].name}</strong>
+        <span>Score differential</span>
+        <strong>{match.teams[1].name}</strong>
       </div>
-    </>
+      <svg
+        className="summary-momentum-chart"
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label="Match momentum by round"
+        onPointerMove={(event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          const ratio = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
+          onSelectRound?.(points[Math.round(ratio * (points.length - 1))]?.round);
+        }}
+      >
+        <line
+          x1={padding}
+          x2={width - padding}
+          y1={yForValue(0)}
+          y2={yForValue(0)}
+          className="momentum-zero-line"
+        />
+        <polyline points={polyline} className="momentum-line" />
+        {points.map((point, index) => (
+          <g key={point.round}>
+            <circle
+              cx={xForIndex(index)}
+              cy={yForValue(point.differential)}
+              r="5"
+              className={(point.differential >= 0 ? "momentum-point team-one" : "momentum-point team-two") + (Number(activeRound) === Number(point.round) ? " active" : "")}
+            />
+            {(index === 0 || index === points.length - 1 || (index + 1) % 5 === 0) && (
+              <text
+                x={xForIndex(index)}
+                y={height - 8}
+                textAnchor="middle"
+                className="momentum-round-label"
+              >
+                R{point.round}
+              </text>
+            )}
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+function TeamComparison({ match }) {
+  const teams = getTeamComparison(match);
+  const [team1, team2] = teams;
+
+  if (!team1 || !team2) {
+    return null;
+  }
+
+  const rows = [
+    ["Rounds", team1.roundsWon, team2.roundsWon],
+    ["Kills", team1.kills, team2.kills],
+    ["Assists", team1.assists, team2.assists],
+    ["Average ADR", team1.adr.toFixed(1), team2.adr.toFixed(1)],
+    ["Team KAST", `${team1.kast.toFixed(1)}%`, `${team2.kast.toFixed(1)}%`],
+    ["Opening Kills", team1.openingKills, team2.openingKills],
+    ["Opening Conversion", `${team1.openingConversion.toFixed(1)}%`, `${team2.openingConversion.toFixed(1)}%`],
+    ["Trade Kills", team1.trades, team2.trades],
+    ["Clutches", team1.clutches, team2.clutches],
+    ["Bomb Plants", team1.plants, team2.plants],
+    ["Defuses", team1.defuses, team2.defuses],
+    ["Post-plant Conversion", `${team1.postPlantConversion.toFixed(1)}%`, `${team2.postPlantConversion.toFixed(1)}%`],
+    ["Retake Wins", team1.retakeWins, team2.retakeWins],
+    ["Pistol Rounds", `${team1.pistolWins}/${team1.pistolRounds}`, `${team2.pistolWins}/${team2.pistolRounds}`],
+    ["CT Wins", team1.ctWins, team2.ctWins],
+    ["T Wins", team1.tWins, team2.tWins],
+    ["CT K-D / ADR", `${team1.ctSplit.kills}-${team1.ctSplit.deaths} / ${team1.ctSplit.adr.toFixed(1)}`, `${team2.ctSplit.kills}-${team2.ctSplit.deaths} / ${team2.ctSplit.adr.toFixed(1)}`],
+    ["T K-D / ADR", `${team1.tSplit.kills}-${team1.tSplit.deaths} / ${team1.tSplit.adr.toFixed(1)}`, `${team2.tSplit.kills}-${team2.tSplit.deaths} / ${team2.tSplit.adr.toFixed(1)}`],
+  ];
+
+  return (
+    <div className="summary-comparison-table">
+      <div className="summary-comparison-row header">
+        <strong>{team1.name}</strong>
+        <span>TEAM COMPARISON</span>
+        <strong>{team2.name}</strong>
+      </div>
+      {rows.map(([label, value1, value2]) => (
+        <div className="summary-comparison-row" key={label}>
+          <strong>{value1}</strong>
+          <span>{label}</span>
+          <strong>{value2}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RoundEditor({ match, round, setMatch, onClose }) {
+  const [draft, setDraft] = useState(() => structuredClone(round));
+
+  function updateKill(index, field, value) {
+    setDraft((previous) => ({
+      ...previous,
+      killFeed: (previous.killFeed || []).map((kill, killIndex) =>
+        killIndex === index ? { ...kill, [field]: value } : kill
+      ),
+    }));
+  }
+
+  function save() {
+    setMatch((previousMatch) => {
+      const override = {
+        winnerTeamId: draft.winnerTeamId || "",
+        winnerSide: draft.winnerSide || "",
+        winReason: draft.winReason || "",
+        killFeed: draft.killFeed || [],
+      };
+      const updatedRounds = previousMatch.rounds.map((currentRound) =>
+        currentRound.number === round.number
+          ? { ...currentRound, ...override }
+          : currentRound
+      );
+      const rebuiltRounds = rebuildCumulativeStats(
+        updatedRounds,
+        previousMatch.players
+      );
+      const updatedPlayers = rebuildEditedAdvancedStats(
+        previousMatch.players,
+        rebuiltRounds
+      );
+
+      return {
+        ...previousMatch,
+        players: updatedPlayers,
+        rounds: rebuiltRounds,
+        manualRoundOverrides: {
+          ...(previousMatch.manualRoundOverrides || {}),
+          [round.number]: override,
+        },
+      };
+    });
+
+    onClose();
+  }
+
+  return (
+    <div className="summary-round-editor">
+      <div className="summary-round-editor-header">
+        <div>
+          <span>MANUAL CORRECTION</span>
+          <h3>Round {round.number}</h3>
+        </div>
+        <button type="button" onClick={onClose}>Close</button>
+      </div>
+
+      <div className="summary-round-editor-controls">
+        <label>
+          Winner
+          <select
+            value={draft.winnerTeamId || ""}
+            onChange={(event) =>
+              setDraft((previous) => ({
+                ...previous,
+                winnerTeamId: event.target.value,
+              }))
+            }
+          >
+            <option value="">No winner</option>
+            {match.teams.map((team) => (
+              <option key={team.id} value={team.id}>{team.name}</option>
+            ))}
+          </select>
+        </label>
+
+        <label>
+          Winning side
+          <select
+            value={draft.winnerSide || ""}
+            onChange={(event) =>
+              setDraft((previous) => ({
+                ...previous,
+                winnerSide: event.target.value,
+              }))
+            }
+          >
+            <option value="">Unknown</option>
+            <option value="CT">CT</option>
+            <option value="TERRORIST">T</option>
+          </select>
+        </label>
+
+        <label>
+          Win reason
+          <select
+            value={draft.winReason || ""}
+            onChange={(event) =>
+              setDraft((previous) => ({
+                ...previous,
+                winReason: event.target.value,
+              }))
+            }
+          >
+            <option value="">Unknown</option>
+            <option value="elimination">Elimination</option>
+            <option value="bomb_exploded">Bomb exploded</option>
+            <option value="bomb_defused">Bomb defused</option>
+            <option value="time">Time expired</option>
+            <option value="round_win">Round win</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="summary-round-editor-kills">
+        {(draft.killFeed || []).map((kill, index) => (
+          <div className="summary-round-editor-kill" key={`${index}-${kill.killerId}-${kill.victimId}`}>
+            <select
+              value={kill.killerId || ""}
+              onChange={(event) => {
+                const player = match.players.find((item) => item.id === event.target.value);
+                updateKill(index, "killerId", event.target.value);
+                updateKill(index, "killerName", player?.name || "");
+              }}
+            >
+              <option value="">Killer</option>
+              {match.players.map((player) => (
+                <option key={player.id} value={player.id}>{getPlayerDisplayName(player)}</option>
+              ))}
+            </select>
+
+            <input
+              type="text"
+              value={kill.weapon || ""}
+              placeholder="weapon"
+              onChange={(event) => updateKill(index, "weapon", event.target.value)}
+            />
+
+            <select
+              value={kill.victimId || ""}
+              onChange={(event) => {
+                const player = match.players.find((item) => item.id === event.target.value);
+                updateKill(index, "victimId", event.target.value);
+                updateKill(index, "victimName", player?.name || "");
+              }}
+            >
+              <option value="">Victim</option>
+              {match.players.map((player) => (
+                <option key={player.id} value={player.id}>{getPlayerDisplayName(player)}</option>
+              ))}
+            </select>
+
+            <select
+              value={kill.assistId || ""}
+              onChange={(event) => {
+                const player = match.players.find((item) => item.id === event.target.value);
+                updateKill(index, "assistId", event.target.value);
+                updateKill(index, "assistName", player?.name || "");
+              }}
+            >
+              <option value="">No assist</option>
+              {match.players.map((player) => (
+                <option key={player.id} value={player.id}>{getPlayerDisplayName(player)}</option>
+              ))}
+            </select>
+
+            <label className="summary-round-editor-check">
+              <input
+                type="checkbox"
+                checked={Boolean(kill.opening)}
+                onChange={(event) => updateKill(index, "opening", event.target.checked)}
+              />
+              OPEN
+            </label>
+            <label className="summary-round-editor-check">
+              <input
+                type="checkbox"
+                checked={Boolean(kill.trade)}
+                onChange={(event) => updateKill(index, "trade", event.target.checked)}
+              />
+              TRADE
+            </label>
+            <button
+              type="button"
+              className="summary-round-editor-delete"
+              onClick={() =>
+                setDraft((previous) => ({
+                  ...previous,
+                  killFeed: previous.killFeed.filter((_, killIndex) => killIndex !== index),
+                }))
+              }
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className="summary-round-editor-footer">
+        <button
+          type="button"
+          onClick={() =>
+            setDraft((previous) => ({
+              ...previous,
+              killFeed: [
+                ...(previous.killFeed || []),
+                {
+                  time: "",
+                  killerId: "",
+                  killerName: "",
+                  victimId: "",
+                  victimName: "",
+                  weapon: "unknown",
+                  headshot: false,
+                  opening: false,
+                  trade: false,
+                  assistId: "",
+                  assistName: "",
+                },
+              ],
+            }))
+          }
+        >
+          + Add Kill
+        </button>
+        <small>
+          Manual kill edits recalculate K/A/D and opening/multikill/trade counts. ADR and damage stay log-derived.
+        </small>
+        <button type="button" className="summary-round-editor-save" onClick={save}>
+          Save Correction
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -202,503 +680,662 @@ function SummaryPage({
   setSelectedTeamName,
   setTeamProfileBackPage,
   teamProfileBackPage,
+  matchHistory = [],
+  teamDatabase = [],
+  playerDatabase = [],
+  botProfileStore = null,
+  seasonStore = null,
+  tournamentHistory = [],
 }) {
-
   const [openPlayerId, setOpenPlayerId] = useState(null);
+  const [roundHistoryOpen, setRoundHistoryOpen] = useState(false);
+  const [roundFilter, setRoundFilter] = useState("all");
+  const [playerSideFilter, setPlayerSideFilter] = useState("all");
+  const [selectedRoundNumber, setSelectedRoundNumber] = useState(null);
+  const [editingRoundNumber, setEditingRoundNumber] = useState(null);
 
-function viewTeamProfile(teamName) {
-  setSelectedTeamName(teamName);
-  setTeamProfileBackPage(teamProfileBackPage);
-  setPage("team-profile");
-}
+  function viewTeamProfile(teamName) {
+    setSelectedTeamName(teamName);
+    setTeamProfileBackPage(teamProfileBackPage);
+    setPage("team-profile");
+  }
 
-function togglePlayerDetails(playerId) {
-  setOpenPlayerId((previousId) =>
-    previousId === playerId ? null : playerId
-  );
-}
-  
-  const team1Score = match.rounds.filter(
-  (round) => round.winnerTeamId === "team-1"
-).length;
-
-const team2Score = match.rounds.filter(
-  (round) => round.winnerTeamId === "team-2"
-).length;
-
-let winnerMessage = "The match is tied";
-
-if (team1Score > team2Score) {
-  winnerMessage = `${match.teams[0].name} wins`;
-} else if (team2Score > team1Score) {
-  winnerMessage = `${match.teams[1].name} wins`;
-}
-
-function getPlayerTotals(playerId, playerAdr) {
-  const player = match.players.find(
-    (currentPlayer) =>
-      currentPlayer.id === playerId
-  );
-
-  if (!player) {
-    return finalizePlayerStats(
-      {
-        totalKills: 0,
-        totalAssists: 0,
-        totalDeaths: 0,
-        kasRounds: 0,
-        twoKillRounds: 0,
-        threeKillRounds: 0,
-        fourKillRounds: 0,
-        fiveKillRounds: 0,
-        roundsPlayed: 0,
-      },
-      0,
-      0
+  function togglePlayerDetails(playerId) {
+    setOpenPlayerId((previousId) =>
+      previousId === playerId ? null : playerId
     );
   }
 
-  const rawStats =
-    calculatePlayerStats(match, player);
+  const team1Score = match.rounds.filter(
+    (round) => round.winnerTeamId === "team-1"
+  ).length;
+  const team2Score = match.rounds.filter(
+    (round) => round.winnerTeamId === "team-2"
+  ).length;
 
-  return finalizePlayerStats(
-    rawStats,
-    Number(playerAdr) || 0,
-    1
+  function getPlayerTotals(playerId, playerAdr, sideFilter = playerSideFilter) {
+    const player = match.players.find(
+      (currentPlayer) => currentPlayer.id === playerId
+    );
+
+    if (!player) {
+      return finalizePlayerStats(
+        {
+          totalKills: 0,
+          totalAssists: 0,
+          totalDeaths: 0,
+          kasRounds: 0,
+          twoKillRounds: 0,
+          threeKillRounds: 0,
+          fourKillRounds: 0,
+          fiveKillRounds: 0,
+          roundsPlayed: 0,
+        },
+        0,
+        0
+      );
+    }
+
+    if (sideFilter === "all") {
+      const rawStats = calculatePlayerStats(match, player);
+      return finalizePlayerStats(rawStats, Number(playerAdr) || 0, 1);
+    }
+
+    return buildPlayerStatsForSide(match, player, sideFilter);
+  }
+
+  const team1Players = match.players.filter(
+    (player) => player.teamId === "team-1"
   );
-}
+  const team2Players = match.players.filter(
+    (player) => player.teamId === "team-2"
+  );
 
-const team1Players = match.players.filter(
-  (player) => player.teamId === "team-1"
-);
+  function sortPlayersByRating(players) {
+    return [...players].sort((playerA, playerB) => {
+      const ratingA = getPlayerTotals(playerA.id, playerA.adr).playerRating;
+      const ratingB = getPlayerTotals(playerB.id, playerB.adr).playerRating;
+      if (ratingA === "N/A") return 1;
+      if (ratingB === "N/A") return -1;
+      return Number(ratingB) - Number(ratingA);
+    });
+  }
 
-const team2Players = match.players.filter(
-  (player) => player.teamId === "team-2"
-);
+  const sortedTeam1Players = sortPlayersByRating(team1Players);
+  const sortedTeam2Players = sortPlayersByRating(team2Players);
 
-const sortedTeam1Players = sortPlayersByRating(team1Players);
-const sortedTeam2Players = sortPlayersByRating(team2Players);
+  function getRatingClass(rating) {
+    if (rating === "N/A") return "rating-none";
+    const numberRating = Number(rating);
+    if (numberRating >= 1.2) return "rating-high";
+    if (numberRating >= 1.0) return "rating-average";
+    return "rating-low";
+  }
 
-function sortPlayersByRating(players) {
-  return [...players].sort((playerA, playerB) => {
-    const ratingA = getPlayerTotals(
-      playerA.id,
-      playerA.adr
-    ).playerRating;
+  const allPlayers = [...team1Players, ...team2Players];
+  let mvpPlayerId = null;
+  let highestRating = -Infinity;
 
-    const ratingB = getPlayerTotals(
-      playerB.id,
-      playerB.adr
-    ).playerRating;
-
-    if (ratingA === "N/A") {
-      return 1;
+  allPlayers.forEach((player) => {
+    const totals = getPlayerTotals(player.id, player.adr, "all");
+    if (
+      totals.playerRating !== "N/A" &&
+      Number(totals.playerRating) > highestRating
+    ) {
+      highestRating = Number(totals.playerRating);
+      mvpPlayerId = player.id;
     }
-
-    if (ratingB === "N/A") {
-      return -1;
-    }
-
-    return Number(ratingB) - Number(ratingA);
   });
-}  
 
-function getRatingClass(rating) {
-  if (rating === "N/A") {
-    return "rating-none";
-  }
-
-  const numberRating = Number(rating);
-
-  if (numberRating >= 1.2) {
-    return "rating-high";
-  }
-
-  if (numberRating >= 1.0) {
-    return "rating-average";
-  }
-
-  return "rating-low";
-}
-
-const allPlayers = [...team1Players, ...team2Players];
-
-let mvpPlayerId = null;
-let highestRating = -Infinity;
-
-allPlayers.forEach((player) => {
-  const totals = getPlayerTotals(player.id, player.adr);
-
-  if (
-    totals.playerRating !== "N/A" &&
-    Number(totals.playerRating) > highestRating
-  ) {
-    highestRating = Number(totals.playerRating);
-    mvpPlayerId = player.id;
-  }
-});
-
-const mvpPlayer =
-  allPlayers.find(
-    (player) =>
-      player.id === mvpPlayerId
-  ) || null;
-
-const mvpTotals =
-  mvpPlayer
-    ? getPlayerTotals(
-        mvpPlayer.id,
-        mvpPlayer.adr
-      )
+  const mvpPlayer = allPlayers.find((player) => player.id === mvpPlayerId) || null;
+  const mvpTotals = mvpPlayer
+    ? getPlayerTotals(mvpPlayer.id, mvpPlayer.adr, "all")
     : null;
+  const winningTeamName =
+    team1Score > team2Score
+      ? match.teams[0].name
+      : team2Score > team1Score
+        ? match.teams[1].name
+        : "Tie";
 
-const winningTeamName =
-  team1Score > team2Score
-    ? match.teams[0].name
-    : team2Score > team1Score
-      ? match.teams[1].name
-      : "Tie";
+  const phaseMetadata = useMemo(
+    () => getPhaseMetadata(match.rounds),
+    [match.rounds]
+  );
+  const bombOverview = getBombOverview(match);
+  const automaticHighlights = useMemo(
+    () => getMatchHighlights(match).slice(0, 8),
+    [match]
+  );
+  const predictionHistory = useMemo(() => {
+    const cutoff = Date.parse(match?.completedAt || "");
+    return (matchHistory || []).filter((savedMatch) => {
+      const candidate = savedMatch?.match || savedMatch;
+      if (candidate === match) return false;
+      const completedAt = Date.parse(savedMatch?.completedAt || candidate?.completedAt || "");
+      return Number.isFinite(cutoff) && Number.isFinite(completedAt) ? completedAt < cutoff : candidate?.matchName !== match?.matchName;
+    });
+  }, [match, matchHistory]);
+  const profileHistory = useMemo(
+    () => getBotProfileCalibrationMatches(botProfileStore, seasonStore, tournamentHistory, predictionHistory),
+    [botProfileStore, seasonStore, tournamentHistory, predictionHistory]
+  );
+  const preMatchPrediction = useMemo(() => buildSeriesPrediction({
+    matchHistory: predictionHistory,
+    team1Name: match.teams?.[0]?.name || "Team 1",
+    team2Name: match.teams?.[1]?.name || "Team 2",
+    bestOf: 1,
+    maps: [match.map || "Unknown Map"],
+    teamDatabase,
+    playerDatabase,
+    lineupProfiles: botProfileStore?.profiles || [],
+    profileMatchHistory: profileHistory,
+  }), [predictionHistory, match, teamDatabase, playerDatabase, botProfileStore, profileHistory]);
+  const swingAnalysis = useMemo(() => calculateMatchSwing({
+    match,
+    matchHistory: predictionHistory,
+    initialTeam1Probability: preMatchPrediction.mapPredictions?.[0]?.team1Probability ?? preMatchPrediction.team1SeriesProbability,
+  }), [match, predictionHistory, preMatchPrediction]);
+  const swingByRound = useMemo(
+    () => new Map(swingAnalysis.swings.map((swing) => [swing.roundNumber, swing])),
+    [swingAnalysis]
+  );
+  const playerWpa = useMemo(() => calculatePlayerRoundSwing(match, swingAnalysis), [match, swingAnalysis]);
+  const playerWpaById = useMemo(
+    () => summarizePlayerRoundSwingBySide(match, playerWpa, playerSideFilter),
+    [match, playerWpa, playerSideFilter]
+  );
+  const roundWpaByNumber = useMemo(
+    () => new Map(playerWpa.rounds.map((round) => [round.roundNumber, round])),
+    [playerWpa]
+  );
 
-return (
-  <section className="summary-page">
-    <div className="summary-top-bar">
-      <button
-        type="button"
-        className="summary-back-button"
-        onClick={() => {
-          if (backPage === "tournament") {
-            returnToTournament();
-          } else {
-            setPage(backPage);
-          }
-        }}
-      >
-        ←{" "}
-        {backPage === "tournament"
-          ? "Tournament"
-          : "Back"}
-      </button>
-    </div>
+  const filteredRounds = match.rounds.filter((round, index) => {
+    if (roundFilter === "all") return true;
+    if (roundFilter === "ct") return getCorrectedWinnerSide(match, round) === "CT";
+    if (roundFilter === "t") return getCorrectedWinnerSide(match, round) === "TERRORIST";
+    if (roundFilter === "pistol") return Boolean(phaseMetadata[index]?.isPistol);
+    if (roundFilter === "clutch") return Boolean(round.clutch?.won);
+    if (roundFilter === "multi") {
+      return (round.multiKills || []).some((item) => Number(item.kills) >= 3);
+    }
+    return true;
+  });
 
-    <header className="summary-hero">
-      <span className="summary-label">
-        {readOnly
-          ? "MATCH RESULTS"
-          : "MATCH COMPLETE"}
-      </span>
+  const selectedRound =
+    match.rounds.find((round) => round.number === selectedRoundNumber) || null;
+  const editingRound =
+    match.rounds.find((round) => round.number === editingRoundNumber) || null;
 
-      <h1>
-        {match.matchName ||
-          "Untitled Match"}
-      </h1>
+  function exportJson() {
+    downloadTextFile(
+      `${safeFileName(match.matchName)}.json`,
+      JSON.stringify(createMatchPackage(match), null, 2),
+      "application/json"
+    );
+  }
 
-      <p>
-        {match.map ||
-          "Map not selected"}
-      </p>
-    </header>
+  function exportCsv() {
+    downloadTextFile(
+      `${safeFileName(match.matchName)}-players.csv`,
+      createPlayerStatsCsv(match, getPlayerTotals),
+      "text/csv;charset=utf-8"
+    );
+  }
 
-    <div className="summary-score-card">
-      <button
-        type="button"
-        className="summary-team-button"
-        onClick={() =>
-          viewTeamProfile(
-            match.teams[0].name
-          )
-        }
-      >
-        {match.teams[0].name}
-      </button>
-
-      <div className="summary-final-score">
-        <strong>{team1Score}</strong>
-
-        <span>-</span>
-
-        <strong>{team2Score}</strong>
-      </div>
-
-      <button
-        type="button"
-        className="summary-team-button"
-        onClick={() =>
-          viewTeamProfile(
-            match.teams[1].name
-          )
-        }
-      >
-        {match.teams[1].name}
-      </button>
-    </div>
-
-    <div
-      className={
-        winningTeamName === "Tie"
-          ? "summary-winner-card tie"
-          : "summary-winner-card"
-      }
-    >
-      <span>
-        {winningTeamName === "Tie"
-          ? "FINAL RESULT"
-          : "WINNER"}
-      </span>
-
-      <strong>
-        {winningTeamName === "Tie"
-          ? "Match Tied"
-          : winningTeamName}
-      </strong>
-
-      <small>
-        {match.rounds.length} rounds
-        recorded
-      </small>
-    </div>
-
-    {mvpPlayer && mvpTotals && (
-      <section className="summary-mvp-card">
-        <span className="summary-mvp-label">
-          ⭐ MATCH MVP
-        </span>
-
+  return (
+    <section className="summary-page">
+      <div className="summary-top-bar">
         <button
           type="button"
-          className="summary-mvp-player"
+          className="summary-back-button"
           onClick={() => {
-            setSelectedPlayerName(
-              mvpPlayer.name
-            );
-
-            setPlayerProfileBackPage(
-              playerProfileBackPage
-            );
-
-            setPage("player-profile");
+            if (backPage === "tournament") {
+              returnToTournament();
+            } else {
+              setPage(backPage);
+            }
           }}
         >
-          {mvpPlayer.name}
+          ← {backPage === "tournament" ? "Tournament" : "Back"}
         </button>
 
-        <div className="summary-mvp-stats">
-          <div>
-            <strong>
-              {mvpTotals.playerRating}
-            </strong>
-            <span>Rating</span>
+        <div className="summary-export-actions">
+          <button type="button" onClick={exportCsv}>Export CSV</button>
+          <button type="button" onClick={exportJson}>Export JSON</button>
+        </div>
+      </div>
+
+      <header className="summary-hero">
+        <span className="summary-label">
+          {match.testMode
+            ? readOnly
+              ? "TEST MATCH RESULTS"
+              : "TEST MATCH COMPLETE"
+            : readOnly
+              ? "MATCH RESULTS"
+              : "MATCH COMPLETE"}
+        </span>
+        <h1>{match.matchName || "Untitled Match"}</h1>
+        <p>{match.map || "Map not selected"}</p>
+      </header>
+
+      {match.testMode && (
+        <div className="summary-test-mode-banner">
+          <strong>🧪 Rating-Safe Test Match</strong>
+          <span>
+            This result is stored only in Testing Lab and is excluded from
+            Team Rating, map ratings, records, career stats, Match History,
+            and tournament results.
+          </span>
+        </div>
+      )}
+
+      <div className="summary-score-card">
+        <button
+          type="button"
+          className="summary-team-button"
+          onClick={() => viewTeamProfile(match.teams[0].name)}
+        >
+          {match.teams[0].name}
+        </button>
+        <div className="summary-final-score">
+          <strong>{team1Score}</strong><span>-</span><strong>{team2Score}</strong>
+        </div>
+        <button
+          type="button"
+          className="summary-team-button"
+          onClick={() => viewTeamProfile(match.teams[1].name)}
+        >
+          {match.teams[1].name}
+        </button>
+      </div>
+
+      <div className={winningTeamName === "Tie" ? "summary-winner-card tie" : "summary-winner-card"}>
+        <span>{winningTeamName === "Tie" ? "FINAL RESULT" : "WINNER"}</span>
+        <strong>{winningTeamName === "Tie" ? "Match Tied" : winningTeamName}</strong>
+        <small>{match.rounds.length} rounds recorded</small>
+      </div>
+
+      {mvpPlayer && mvpTotals && (
+        <section className="summary-mvp-card">
+          <span className="summary-mvp-label">MATCH MVP</span>
+          <button
+            type="button"
+            className="summary-mvp-player"
+            onClick={() => {
+              setSelectedPlayerName(mvpPlayer.name);
+              setPlayerProfileBackPage(playerProfileBackPage);
+              setPage("player-profile");
+            }}
+          >
+            {getPlayerDisplayName(mvpPlayer)}
+          </button>
+          <div className="summary-mvp-stats">
+            <div><strong>{mvpTotals.playerRating}</strong><span>Rating</span></div>
+            <div><strong>{mvpTotals.totalKills}</strong><span>Kills</span></div>
+            <div><strong>{mvpPlayer.adr || 0}</strong><span>ADR</span></div>
+          </div>
+        </section>
+      )}
+
+      {automaticHighlights.length > 0 && (
+        <section className="summary-section summary-highlights-v19">
+          <div className="summary-section-header">
+            <div><span>AUTOMATIC</span><h2>Match Highlights</h2></div>
           </div>
 
-          <div>
-            <strong>
-              {mvpTotals.totalKills}
-            </strong>
-            <span>Kills</span>
+          <div className="summary-highlight-grid-v19">
+            {automaticHighlights.map((highlight) => (
+              <button
+                type="button"
+                key={highlight.id}
+                onClick={() => {
+                  if (highlight.round) {
+                    setSelectedRoundNumber(highlight.round);
+                    setRoundHistoryOpen(true);
+                  }
+                }}
+              >
+                <span>{highlight.badge}</span>
+                <div>
+                  <strong>{highlight.title}</strong>
+                  <small>{highlight.detail}</small>
+                </div>
+              </button>
+            ))}
           </div>
+        </section>
+      )}
 
-          <div>
-            <strong>
-              {mvpPlayer.adr || 0}
-            </strong>
-            <span>ADR</span>
-          </div>
+      <section className="summary-section">
+        <div className="summary-section-header">
+          <div><span>HEAD TO HEAD</span><h2>Team Comparison</h2></div>
+        </div>
+        <TeamComparison match={match} />
+      </section>
+
+      <section className="summary-section summary-bomb-section">
+        <div className="summary-section-header">
+          <div><span>OBJECTIVE PLAY</span><h2>Bomb Stats</h2></div>
+        </div>
+        <div className="summary-bomb-overview">
+          <div><strong>{bombOverview.plants}</strong><span>Plants</span></div>
+          <div><strong>{bombOverview.defuses}</strong><span>Defuses</span></div>
+          <div><strong>{bombOverview.explosions}</strong><span>Explosions</span></div>
+          <div><strong>{bombOverview.postPlantRounds}</strong><span>Post-plants</span></div>
         </div>
       </section>
-    )}
 
-    <section className="summary-section">
-      <div className="summary-section-header">
-        <div>
-          <span>ROUND BY ROUND</span>
-          <h2>Round History</h2>
+      <MatchSwingChart analysis={swingAnalysis} match={match} team1Name={match.teams[0].name} team2Name={match.teams[1].name} />
+      <p className="match-wpa-note-v245">
+        Round Swing is the average change a player creates in their team’s round-win probability per round. CT and T splits include only rounds played on that side.
+      </p>
+
+      <section className="summary-section summary-round-history-section">
+        <div className="summary-section-header summary-round-history-header">
+          <div><span>ROUND BY ROUND</span><h2>Round History</h2></div>
+          <button
+            type="button"
+            className="summary-round-history-toggle"
+            onClick={() => setRoundHistoryOpen((isOpen) => !isOpen)}
+            aria-expanded={roundHistoryOpen}
+          >
+            {match.rounds.length} rounds <span>{roundHistoryOpen ? "▲" : "▼"}</span>
+          </button>
         </div>
 
-        <small>
-          {match.rounds.length} rounds
-        </small>
-      </div>
+        <div className="summary-round-side-legend">
+          <span className="ct">CT win</span>
+          <span className="t">T win</span>
+        </div>
 
-      <div className="summary-round-grid">
-        {match.rounds.map((round) => {
-          let winnerName =
-            "No winner";
-
-          let winnerClass =
-            "none";
-
-          if (
-            round.winnerTeamId ===
-            "team-1"
-          ) {
-            winnerName =
-              match.teams[0].name;
-
-            winnerClass =
-              "team-one";
-          } else if (
-            round.winnerTeamId ===
-            "team-2"
-          ) {
-            winnerName =
-              match.teams[1].name;
-
-            winnerClass =
-              "team-two";
-          }
-
-          return (
-            <div
-              className={`summary-round-card ${winnerClass}`}
-              key={round.number}
-            >
-              <span>
-                R{round.number}
-              </span>
-
-              <strong>
-                {winnerName}
-              </strong>
+        {roundHistoryOpen && (
+          <>
+            <div className="summary-round-filters">
+              {[
+                ["all", "All"],
+                ["ct", "CT Wins"],
+                ["t", "T Wins"],
+                ["pistol", "Pistols"],
+                ["clutch", "Clutches"],
+                ["multi", "3K+"],
+              ].map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  className={roundFilter === value ? "active" : ""}
+                  onClick={() => setRoundFilter(value)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-          );
-        })}
-      </div>
-    </section>
 
-    <section className="summary-section">
-      <div className="summary-section-header">
-        <div>
-          <span>PLAYER STATS</span>
-<h2>
-  <button
-    type="button"
-    className="summary-section-team"
-    onClick={() =>
-      viewTeamProfile(
-        match.teams[0].name
-      )
-    }
-  >
-    {match.teams[0].name}
-  </button>
-</h2>
+            {selectedRound && (
+              <div className="summary-round-inspector">
+                <div className="summary-round-inspector-header">
+                  <div>
+                    <span>ROUND {selectedRound.number}</span>
+                    <h3>
+                      {selectedRound.winnerTeamId
+                        ? match.teams.find((team) => team.id === selectedRound.winnerTeamId)?.name
+                        : "No winner"}
+                    </h3>
+                  </div>
+                  <div className="summary-round-inspector-actions">
+                    {!readOnly && (
+                      <button type="button" onClick={() => setEditingRoundNumber(selectedRound.number)}>
+                        Edit Round
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setSelectedRoundNumber(null)}>Close</button>
+                  </div>
+                </div>
+                <div className="summary-round-inspector-meta">
+                  <span>{getCorrectedWinnerSide(match, selectedRound) === "CT" ? "CT" : getCorrectedWinnerSide(match, selectedRound) === "TERRORIST" ? "T" : "Side ?"}</span>
+                  <span>{getWinReasonLabel(selectedRound.winReason)}</span>
+                  {selectedRound.bomb?.planted && (
+                    <span>Plant: {selectedRound.bomb.planterName || "Unknown"}</span>
+                  )}
+                  {selectedRound.bomb?.defused && (
+                    <span>Defuse: {selectedRound.bomb.defuserName || "Unknown"}</span>
+                  )}
+                  {selectedRound.clutch?.won && (
+                    <span>CLUTCH: {selectedRound.clutch.playerName} 1v{selectedRound.clutch.opponents}</span>
+                  )}
+                  {(selectedRound.multiKills || []).map((item) => (
+                    <span key={`${item.playerId}-${item.kills}`}>
+                      {item.kills >= 5 ? "ACE" : `${item.kills}K`}: {item.playerName}
+                    </span>
+                  ))}
+                  {(roundWpaByNumber.get(Number(selectedRound.number))?.contributions || []).slice(0, 3).map((entry) => (
+                    <span className="round-player-wpa-v245" key={`wpa-${entry.playerId}`}>
+                      {entry.playerName} {entry.wpa >= 0 ? "+" : ""}{(entry.wpa * 100).toFixed(1)}% Swing
+                    </span>
+                  ))}
+                </div>
+                <div className="summary-round-inspector-feed">
+                  {(selectedRound.killFeed || []).map((kill, killIndex) => (
+                    <div key={`${selectedRound.number}-${killIndex}`}>
+                      <span>{kill.opening ? "OPEN · " : ""}{kill.trade ? "TRADE · " : ""}{kill.killerName}</span>
+                      <small>{kill.weapon}{kill.headshot ? " · HS" : ""}</small>
+                      <span>{kill.victimName}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {editingRound && !readOnly && (
+              <RoundEditor
+                match={match}
+                round={editingRound}
+                setMatch={setMatch}
+                onClose={() => setEditingRoundNumber(null)}
+              />
+            )}
+
+            <div className="summary-round-grid">
+              {filteredRounds.map((round) => {
+                const originalIndex = match.rounds.findIndex(
+                  (item) => item.number === round.number
+                );
+                const phase = phaseMetadata[originalIndex] || {};
+                const roundSwing = swingByRound.get(Number(round.number));
+                const roundWpa = roundWpaByNumber.get(Number(round.number));
+                let winnerName = "No winner";
+                let winnerClass = "none";
+                let winnerSideLabel = "";
+
+                if (round.winnerTeamId === "team-1") winnerName = match.teams[0].name;
+                if (round.winnerTeamId === "team-2") winnerName = match.teams[1].name;
+
+                const winnerSide = getCorrectedWinnerSide(match, round);
+                if (winnerSide === "CT") {
+                  winnerClass = "ct-win";
+                  winnerSideLabel = "CT";
+                } else if (winnerSide === "TERRORIST") {
+                  winnerClass = "t-win";
+                  winnerSideLabel = "T";
+                } else if (round.winnerTeamId) {
+                  winnerClass = "side-unknown";
+                }
+
+                return (
+                  <Fragment key={round.number}>
+                    {phase.marker && (
+                      <div className="summary-phase-divider">{phase.marker}</div>
+                    )}
+                    <button
+                      type="button"
+                      className={`summary-round-card ${winnerClass} ${selectedRoundNumber === round.number ? "selected" : ""}`}
+                      onClick={() => setSelectedRoundNumber(round.number)}
+                    >
+                      <div className="summary-round-card-top">
+                        <span>R{round.number}</span>
+                        <div className="summary-round-card-badges">
+                          {roundSwing && (
+                            <small className={`round-swing-v24 ${swingAnalysis.biggest?.roundNumber === roundSwing.roundNumber ? "biggest" : ""}`}>
+                              +{(roundSwing.winnerSwing * 100).toFixed(1)}%
+                            </small>
+                          )}
+                          {phase.isPistol && <small className="pistol">PISTOL</small>}
+                          {winnerSideLabel && (
+                            <small className={`summary-round-side ${winnerSideLabel.toLowerCase()}`}>
+                              {winnerSideLabel}
+                            </small>
+                          )}
+                        </div>
+                      </div>
+
+                      <strong>{winnerName}</strong>
+                      <small className="summary-round-reason">
+                        {getWinReasonIcon(round.winReason)} · {getWinReasonLabel(round.winReason)}
+                      </small>
+
+                      <div className="summary-round-feature-badges">
+                        {roundWpa?.contributions?.[0] && (
+                          <span className="round-player-wpa-v245">
+                            Swing {roundWpa.contributions[0].playerName} {roundWpa.contributions[0].wpa >= 0 ? "+" : ""}{(roundWpa.contributions[0].wpa * 100).toFixed(1)}%
+                          </span>
+                        )}
+                        {round.clutch?.won && (
+                          <span>CLUTCH {round.clutch.playerName} 1v{round.clutch.opponents}</span>
+                        )}
+                        {(round.multiKills || []).filter((item) => item.kills >= 3).map((item) => (
+                          <span key={`${item.playerId}-${item.kills}`}>
+                            {item.kills >= 5 ? "ACE" : `${item.kills}K`} {item.playerName}
+                          </span>
+                        ))}
+                        {round.bomb?.planted && <span>BOMB PLANTED</span>}
+                      </div>
+
+                      {round.killFeed?.length > 0 && (
+                        <div className="summary-round-kill-feed">
+                          {round.killFeed.map((kill, killIndex) => (
+                            <div
+                              className="summary-round-kill"
+                              key={`${round.number}-${killIndex}-${kill.killerName}-${kill.victimName}`}
+                            >
+                              <span>{kill.opening ? "OPEN · " : ""}{kill.trade ? "TRADE · " : ""}{kill.killerName}</span>
+                              <small>{kill.weapon}{kill.headshot ? " · HS" : ""}</small>
+                              <span>{kill.victimName}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </button>
+                  </Fragment>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className="summary-section summary-player-side-controls">
+        <div className="summary-section-header">
+          <div>
+            <span>PLAYER SPLITS</span>
+            <h2>View player stats by side</h2>
+          </div>
+          <div className="side-filter-toggle" role="group" aria-label="Player side stats">
+            {[
+              ["all", "Both"],
+              ["ct", "CT"],
+              ["t", "T"],
+            ].map(([value, label]) => (
+              <button
+                type="button"
+                key={value}
+                className={playerSideFilter === value ? "active" : ""}
+                onClick={() => setPlayerSideFilter(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+        <p className="side-filter-note">
+          Both shows the full match. CT and T recalculate K/A/D, ADR, KAST,
+          opening stats and Rating from only the rounds played on that side.
+        </p>
+      </section>
 
-      <TeamStatsTable
-        teamName={
-          match.teams[0].name
-        }
-        players={
-          sortedTeam1Players
-        }
-        openPlayerId={
-          openPlayerId
-        }
-        togglePlayerDetails={
-          togglePlayerDetails
-        }
-        getPlayerTotals={
-          getPlayerTotals
-        }
-        getRatingClass={
-          getRatingClass
-        }
-        mvpPlayerId={
-          mvpPlayerId
-        }
-        readOnly={readOnly}
-        updatePlayerAdr={
-          updatePlayerAdr
-        }
-        setSelectedPlayerName={
-          setSelectedPlayerName
-        }
-        setPlayerProfileBackPage={
-          setPlayerProfileBackPage
-        }
-        playerProfileBackPage={
-          playerProfileBackPage
-        }
-        setPage={setPage}
-        viewTeamProfile={
-          viewTeamProfile
-        }
-      />
-    </section>
-
-    <section className="summary-section">
-      <div className="summary-section-header">
-        <div>
-          <span>PLAYER STATS</span>
-<h2>
-  <button
-    type="button"
-    className="summary-section-team"
-    onClick={() =>
-      viewTeamProfile(
-        match.teams[1].name
-      )
-    }
-  >
-    {match.teams[1].name}
-  </button>
-</h2>
+      <section className="summary-section">
+        <div className="summary-section-header">
+          <div>
+            <span>PLAYER STATS</span>
+            <h2>
+              <button type="button" className="summary-section-team" onClick={() => viewTeamProfile(match.teams[0].name)}>
+                {match.teams[0].name}
+              </button>
+            </h2>
+          </div>
         </div>
-      </div>
+        <TeamStatsTable
+          players={sortedTeam1Players}
+          openPlayerId={openPlayerId}
+          togglePlayerDetails={togglePlayerDetails}
+          getPlayerTotals={getPlayerTotals}
+          getRatingClass={getRatingClass}
+          mvpPlayerId={mvpPlayerId}
+          readOnly={readOnly}
+          updatePlayerAdr={updatePlayerAdr}
+          setSelectedPlayerName={setSelectedPlayerName}
+          setPlayerProfileBackPage={setPlayerProfileBackPage}
+          playerProfileBackPage={playerProfileBackPage}
+          setPage={setPage}
+          playerWpaById={playerWpaById}
+        />
+      </section>
 
-      <TeamStatsTable
-        teamName={
-          match.teams[1].name
-        }
-        players={
-          sortedTeam2Players
-        }
-        openPlayerId={
-          openPlayerId
-        }
-        togglePlayerDetails={
-          togglePlayerDetails
-        }
-        getPlayerTotals={
-          getPlayerTotals
-        }
-        getRatingClass={
-          getRatingClass
-        }
-        mvpPlayerId={
-          mvpPlayerId
-        }
-        readOnly={readOnly}
-        updatePlayerAdr={
-          updatePlayerAdr
-        }
-        setSelectedPlayerName={
-          setSelectedPlayerName
-        }
-        setPlayerProfileBackPage={
-          setPlayerProfileBackPage
-        }
-        playerProfileBackPage={
-          playerProfileBackPage
-        }
-        setPage={setPage}
-        viewTeamProfile={
-          viewTeamProfile
-        }
-      />
+      <section className="summary-section">
+        <div className="summary-section-header">
+          <div>
+            <span>PLAYER STATS</span>
+            <h2>
+              <button type="button" className="summary-section-team" onClick={() => viewTeamProfile(match.teams[1].name)}>
+                {match.teams[1].name}
+              </button>
+            </h2>
+          </div>
+        </div>
+        <TeamStatsTable
+          players={sortedTeam2Players}
+          openPlayerId={openPlayerId}
+          togglePlayerDetails={togglePlayerDetails}
+          getPlayerTotals={getPlayerTotals}
+          getRatingClass={getRatingClass}
+          mvpPlayerId={mvpPlayerId}
+          readOnly={readOnly}
+          updatePlayerAdr={updatePlayerAdr}
+          setSelectedPlayerName={setSelectedPlayerName}
+          setPlayerProfileBackPage={setPlayerProfileBackPage}
+          playerProfileBackPage={playerProfileBackPage}
+          setPage={setPage}
+          playerWpaById={playerWpaById}
+        />
+      </section>
+
+      {!readOnly && (
+        <button
+          type="button"
+          className="summary-new-match-button"
+          onClick={() => {
+            if (match.testMode) {
+              setPage("test-lab");
+            } else {
+              resetMatch();
+            }
+          }}
+        >
+          {match.testMode ? "← Return to Testing Lab" : "＋ Start New Match"}
+        </button>
+      )}
     </section>
-
-    {!readOnly && (
-      <button
-        type="button"
-        className="summary-new-match-button"
-        onClick={resetMatch}
-      >
-        ＋ Start New Match
-      </button>
-    )}
-  </section>
-);
+  );
 }
 
 export default SummaryPage;

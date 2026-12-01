@@ -1,3 +1,8 @@
+import { tournamentTierLabel } from "../utils/tournamentTier.js";
+import { getGroupStandings, tournamentFormatLabel } from "../utils/tournamentEngine.js";
+import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
+import { useState } from "react";
+
 function TournamentReplayPage({
   tournament,
   setPage,
@@ -5,6 +10,7 @@ function TournamentReplayPage({
   setSeriesDetailsBackPage,
   backPage,
 }) {
+  const [showGroups, setShowGroups] = useState(false);
   if (!tournament) {
     return (
       <section className="tournament-replay-page">
@@ -49,9 +55,8 @@ return (
       <h1>{tournament.name}</h1>
 
       <p>
-        Completed{" "}
-        {tournament.completedAt ||
-          ""}
+        {tournamentTierLabel(tournament, true)} · {tournamentFormatLabel(tournament.format)} · Completed{" "}
+        {tournament.completedAt || ""}
       </p>
     </header>
 
@@ -80,19 +85,19 @@ return (
           </span>
 
           <strong>
-            {tournament.mvp.name}
+            {getPlayerDisplayName(tournament.mvp)}
           </strong>
 
           <small>
-            {tournament.mvp.teamName ||
-              ""}
+            {getPlayerVersionLabel(tournament.mvp, tournament.mvp.teamName)}
           </small>
         </div>
 
         <div className="tournament-replay-mvp-rating">
           <strong>
-            {tournament.mvp.rating ||
-              ""}
+            {Number.isFinite(Number(tournament.mvp.rating))
+              ? Number(tournament.mvp.rating).toFixed(2)
+              : ""}
           </strong>
 
           {tournament.mvp.rating && (
@@ -102,208 +107,112 @@ return (
       </section>
     )}
 
+    {tournament.groupStage && (
+      <button type="button" className="tournament-public-section-toggle-v27" onClick={() => setShowGroups((value) => !value)}>
+        <span><b>Group stage</b><small>{tournament.groupStage.groups?.length || 0} groups · final standings</small></span>
+        <strong>{showGroups ? "Hide" : "View"}</strong>
+      </button>
+    )}
+
+    {tournament.groupStage && showGroups && (
+      <section className="tournament-replay-groups-v18">
+        <div className="tournament-replay-section-heading">
+          <span>GROUP STAGE</span>
+          <h2>Final Standings</h2>
+        </div>
+        <div className="tournament-replay-group-grid-v18">
+          {(tournament.groupStage.groups || []).map((group) => {
+            const standings = getGroupStandings(group);
+            const advance = tournament.groupStage.advancePerGroup || 2;
+            return (
+              <article className="tournament-replay-group-v18" key={group.id}>
+                <div><strong>{group.name}</strong><span>{tournament.groupStage.format === "GSL" ? "GSL" : `BO${tournament.groupStage.bestOf || 1}`}</span></div>
+                {standings.map((row) => (
+                  <p key={row.team.id} className={row.rank <= advance ? "qualified" : ""}>
+                    <span>{row.rank}. {row.team.name}</span>
+                    <strong>{row.wins}-{row.losses}</strong>
+                  </p>
+                ))}
+              </article>
+            );
+          })}
+        </div>
+      </section>
+    )}
+
     <section className="tournament-replay-bracket-section">
       <div className="tournament-replay-section-heading">
-        <span>PLAYOFFS</span>
+        <span>{tournament.format === "double-elimination" || tournament.settings?.playoffFormat === "double-elimination" ? "DOUBLE ELIMINATION" : "PLAYOFFS"}</span>
         <h2>Final Bracket</h2>
       </div>
 
-      <div className="tournament-replay-bracket">
-        {tournament.rounds.map(
-          (round, roundIndex) => (
-            <div
-              className="tournament-replay-round"
-              key={`${round.name}-${roundIndex}`}
+      {(() => {
+        const isDouble = tournament.format === "double-elimination" || tournament.settings?.playoffFormat === "double-elimination";
+        const openSeries = (match, round, matchIndex) => {
+          setSelectedSeries({
+            ...match,
+            tournamentId: tournament.id,
+            tournamentName: tournament.name,
+            roundName: round.name,
+            matchNumber: matchIndex + 1,
+            sourceRef: { stageType: "bracket", matchId: match.id, tournamentId: tournament.id },
+          });
+          setSeriesDetailsBackPage("tournament-replay");
+          setPage("series-details");
+        };
+        const compactCard = (match, round, matchIndex, connector = false) => (
+          <div className="hltv-series-wrap-v267" key={match.id || `${round.id || round.name}-${matchIndex}`}>
+            <article
+              className="tournament-series-card compact-bracket-card-v29 compact-clickable-v266 historical-bracket-card-v271"
+              onClick={() => openSeries(match, round, matchIndex)}
+              onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSeries(match, round, matchIndex); } }}
+              role="button"
+              tabIndex={0}
             >
-              <div className="tournament-replay-round-heading">
-                <span>
-                  ROUND {roundIndex + 1}
-                </span>
-
-                <h2>{round.name}</h2>
+              <div className={match.winner?.id === match.team1?.id ? "tournament-team-row winner" : "tournament-team-row"}>
+                <div><strong>{match.team1?.name || "TBD"}</strong></div>
+                <strong className="tournament-series-score">{match.team1SeriesWins ?? 0}</strong>
               </div>
-
-              <div className="tournament-replay-round-matches">
-                {round.matches.map(
-                  (match, matchIndex) => (
-                    <article
-                      className="tournament-replay-series-card"
-                      key={
-                        match.id ||
-                        `${roundIndex}-${matchIndex}`
-                      }
-                    >
-                      <div className="tournament-replay-series-top">
-                        <span>
-                          Match {matchIndex + 1}
-                        </span>
-
-                        <span className="tournament-replay-status">
-                          {match.status}
-                        </span>
-                      </div>
-
-                      <div
-                        className={
-                          match.winner?.id ===
-                          match.team1?.id
-                            ? "tournament-replay-team winner"
-                            : "tournament-replay-team"
-                        }
-                      >
-                        <div>
-                          {match.team1?.seed && (
-                            <span className="tournament-replay-seed">
-                              #
-                              {
-                                match.team1
-                                  .seed
-                              }
-                            </span>
-                          )}
-
-                          <strong>
-                            {match.team1?.name ||
-                              "To Be Determined"}
-                          </strong>
-                        </div>
-
-                        <strong className="tournament-replay-series-score">
-                          {match.team1SeriesWins ??
-                            0}
-                        </strong>
-                      </div>
-
-                      <div className="tournament-replay-vs">
-                        BO3
-                      </div>
-
-                      <div
-                        className={
-                          match.winner?.id ===
-                          match.team2?.id
-                            ? "tournament-replay-team winner"
-                            : "tournament-replay-team"
-                        }
-                      >
-                        <div>
-                          {match.team2?.seed && (
-                            <span className="tournament-replay-seed">
-                              #
-                              {
-                                match.team2
-                                  .seed
-                              }
-                            </span>
-                          )}
-
-                          <strong>
-                            {match.team2?.name ||
-                              "To Be Determined"}
-                          </strong>
-                        </div>
-
-                        <strong className="tournament-replay-series-score">
-                          {match.team2SeriesWins ??
-                            0}
-                        </strong>
-                      </div>
-
-                      {(match.games || [])
-                        .length > 0 && (
-                        <div className="tournament-replay-maps">
-                          {(match.games || []).map(
-                            (game) => (
-                              <div
-                                className="tournament-replay-map"
-                                key={
-                                  game.completedMatchId ||
-                                  game.gameNumber
-                                }
-                              >
-                                <div>
-                                  <strong>
-                                    Map{" "}
-                                    {
-                                      game.gameNumber
-                                    }
-                                  </strong>
-
-                                  <span>
-                                    {game.map ||
-                                      "Map"}
-                                  </span>
-                                </div>
-
-                                <div className="tournament-replay-map-score">
-                                  <strong>
-                                    {
-                                      game.team1Score
-                                    }
-                                    -
-                                    {
-                                      game.team2Score
-                                    }
-                                  </strong>
-
-                                  <span>
-                                    {game.winner}
-                                  </span>
-                                </div>
-                              </div>
-                            )
-                          )}
-                        </div>
-                      )}
-
-                      {match.status ===
-                        "Completed" && (
-                        <div className="tournament-replay-series-footer">
-                          <div>
-                            <span>
-                              SERIES WINNER
-                            </span>
-
-                            <strong>
-                              {match.winner?.name}
-                            </strong>
-                          </div>
-
-                          <button
-                            type="button"
-                            className="tournament-replay-details-button"
-                            onClick={() => {
-                              setSelectedSeries({
-                                ...match,
-                                roundName:
-                                  round.name,
-                                matchNumber:
-                                  matchIndex +
-                                  1,
-                              });
-
-                              setSeriesDetailsBackPage(
-                                "tournament-replay"
-                              );
-
-                              setPage(
-                                "series-details"
-                              );
-                            }}
-                          >
-                            View Series Details
-                            <span>›</span>
-                          </button>
-                        </div>
-                      )}
-                    </article>
-                  )
-                )}
+              <div className="tournament-series-divider"><span>FT{Math.floor((match.bestOf || 3) / 2) + 1}</span></div>
+              <div className={match.winner?.id === match.team2?.id ? "tournament-team-row winner" : "tournament-team-row"}>
+                <div><strong>{match.team2?.name || "TBD"}</strong></div>
+                <strong className="tournament-series-score">{match.team2SeriesWins ?? 0}</strong>
               </div>
+            </article>
+            {connector && <span className="hltv-connector-v267" aria-hidden="true" />}
+          </div>
+        );
+
+        if (isDouble) {
+          const sections = [
+            { key: "upper", label: "Upper Bracket", rounds: (tournament.rounds || []).filter((round) => round.bracket === "Winners") },
+            { key: "lower", label: "Lower Bracket", rounds: (tournament.rounds || []).filter((round) => round.bracket === "Losers") },
+            { key: "final", label: "Final", rounds: (tournament.rounds || []).filter((round) => round.bracket === "Grand Final") },
+          ].filter((section) => section.rounds.length);
+          return <div className="hltv-bracket-v267 tournament-replay-hltv-v271">
+            {sections.map((section) => <div className={`hltv-bracket-section-v267 ${section.key}`} key={section.key}>
+              <h3>{section.label}</h3>
+              <div className="hltv-bracket-lane-v267" style={{ "--hltv-rounds": section.rounds.length }}>
+                {section.rounds.map((round, roundIndex) => <div className="hltv-round-v267" key={round.id || round.name}>
+                  <h4>{round.name}</h4>
+                  <div className="hltv-round-matches-v267">
+                    {(round.matches || []).map((match, matchIndex) => compactCard(match, round, matchIndex, roundIndex < section.rounds.length - 1))}
+                  </div>
+                </div>)}
+              </div>
+            </div>)}
+          </div>;
+        }
+
+        return <div className="tournament-replay-bracket public-full-bracket-v28" style={{ "--bracket-rounds": Math.max(1, (tournament.rounds || []).length) }}>
+          {(tournament.rounds || []).map((round, roundIndex) => <div className="tournament-replay-round" key={round.id || `${round.name}-${roundIndex}`}>
+            <div className="tournament-replay-round-heading"><h2>{round.name}</h2></div>
+            <div className="tournament-replay-round-matches">
+              {(round.matches || []).map((match, matchIndex) => compactCard(match, round, matchIndex, roundIndex < (tournament.rounds || []).length - 1))}
             </div>
-          )
-        )}
-      </div>
+          </div>)}
+        </div>;
+      })()}
     </section>
   </section>
 );

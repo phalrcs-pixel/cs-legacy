@@ -22,3 +22,30 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+.csgo-tracker.local.json
+.env.local
+
+# Local backend database
+data/*.sqlite
+data/*.sqlite-shm
+data/*.sqlite-wal
+.env.remote.local
+/data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+desktop-companion/node_modules/
+desktop-companion/dist/
+
+# Local credentials and runtime backups
+.env
+.env.*
+!.env.example
+!.env.*.example
+/backups/
+*.ndjson
+!.env.hosted
+!.env.public
+!.env.companion

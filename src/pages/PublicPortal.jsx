@@ -1,0 +1,493 @@
+import { useEffect, useRef, useState } from "react";
+import PlayerLeaderboardPage from "./PlayerLeaderboardPage.jsx";
+import PlayerProfilePage from "./PlayerProfilePage.jsx";
+import TeamLeaderboardPage from "./TeamLeaderboardPage.jsx";
+import TeamProfilePage from "./TeamProfilePage.jsx";
+import TournamentPage from "./TournamentPage.jsx";
+import TournamentStatsPage from "./TournamentStatsPage.jsx";
+import TournamentHistoryPage from "./TournamentHistoryPage.jsx";
+import TournamentReplayPage from "./TournamentReplayPage.jsx";
+import SeriesDetailsPage from "./SeriesDetailsPage.jsx";
+import RecordsPage from "./RecordsPage.jsx";
+import ComparisonPage from "./ComparisonPage.jsx";
+import MatchHistoryPage from "./MatchHistoryPage.jsx";
+import SummaryPage from "./SummaryPage.jsx";
+import NewsFeedPage from "./NewsFeedPage.jsx";
+import PublicHomePage from "./PublicHomePage.jsx";
+import SeasonsPage from "./SeasonsPage.jsx";
+import PowerRankingsPage from "./PowerRankingsPage.jsx";
+import { getBackendLiveMatch, getPublicData } from "../services/backendClient.js";
+import { normalizePublicTrackerData } from "../utils/publicData.js";
+
+function routeFromLocation() {
+  const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
+  const segments = pathname.split("/").filter(Boolean).map((value) => decodeURIComponent(value));
+
+  if (!segments.length) return { page: "home" };
+  if (segments[0] === "players") return segments[1] ? { page: "player-profile", playerName: segments[1] } : { page: "leaderboard" };
+  if (segments[0] === "teams") return segments[1] ? { page: "team-profile", teamName: segments[1] } : { page: "team-leaderboard" };
+  if (segments[0] === "matches") return segments[1] ? { page: "history-summary", matchId: segments[1] } : { page: "match-history" };
+  if (segments[0] === "tournaments") {
+    if (segments[1] && segments[2] === "stats") return { page: "historical-tournament-stats", tournamentId: segments[1] };
+    return segments[1] ? { page: "tournament-replay", tournamentId: segments[1] } : { page: "tournament-history" };
+  }
+  if (segments[0] === "tournament" && segments[1] === "stats") return { page: "tournament-stats" };
+  if (segments[0] === "tournament") return { page: "tournament" };
+  if (segments[0] === "seasons") return { page: "seasons" };
+  if (segments[0] === "records") return { page: "records" };
+  if (segments[0] === "power-rankings") return { page: "power-rankings" };
+  if (segments[0] === "compare") return { page: "compare" };
+  if (segments[0] === "news") return { page: "news-feed" };
+  return { page: "home" };
+}
+
+function matchId(savedMatch) {
+  return String(savedMatch?.id || savedMatch?.matchId || savedMatch?.match?.id || "").trim();
+}
+
+function routePath(page, refs) {
+  if (page === "home") return "/";
+  if (page === "leaderboard") return "/players";
+  if (page === "player-profile" && refs.playerName) return `/players/${encodeURIComponent(refs.playerName)}`;
+  if (page === "team-leaderboard") return "/teams";
+  if (page === "team-profile" && refs.teamName) return `/teams/${encodeURIComponent(refs.teamName)}`;
+  if (page === "match-history") return "/matches";
+  if (page === "history-summary" && refs.historyMatch) {
+    const id = matchId(refs.historyMatch);
+    if (id) return `/matches/${encodeURIComponent(id)}`;
+  }
+  if (page === "tournament-history") return "/tournaments";
+  if (page === "tournament-replay" && refs.tournament?.id) return `/tournaments/${encodeURIComponent(refs.tournament.id)}`;
+  if (page === "historical-tournament-stats" && refs.tournament?.id) return `/tournaments/${encodeURIComponent(refs.tournament.id)}/stats`;
+  if (page === "tournament") return "/tournament";
+  if (page === "tournament-stats") return "/tournament/stats";
+  if (page === "seasons") return "/seasons";
+  if (page === "records") return "/records";
+  if (page === "power-rankings") return "/power-rankings";
+  if (page === "compare") return "/compare";
+  if (page === "news-feed") return "/news";
+  return null;
+}
+
+const NAV_ITEMS = [
+  ["home", "Home"],
+  ["leaderboard", "Players"],
+  ["team-leaderboard", "Teams"],
+  ["power-rankings", "Power"],
+  ["tournament", "Tournament"],
+  ["records", "Records"],
+  ["match-history", "Matches"],
+  ["tournament-history", "Tournaments"],
+  ["seasons", "Seasons"],
+  ["compare", "Compare"],
+  ["news-feed", "News"],
+];
+
+export default function PublicPortal() {
+  const initialRoute = routeFromLocation();
+  const [page, setPageState] = useState(initialRoute.page);
+  const [state, setState] = useState("loading");
+  const [data, setData] = useState({
+    matchHistory: [],
+    teamDatabase: [],
+    playerDatabase: [],
+    tournament: null,
+    tournamentHistory: [],
+    seasonStore: { version: 22, activeSeasonId: null, seasons: [] },
+    powerRankingSnapshots: [],
+    lineupProfiles: [],
+  });
+  const [liveMatch, setLiveMatch] = useState(null);
+  const [selectedPlayerName, setSelectedPlayerNameState] = useState(initialRoute.playerName || "");
+  const [selectedTeamName, setSelectedTeamNameState] = useState(initialRoute.teamName || "");
+  const [selectedHistoryMatch, setSelectedHistoryMatchState] = useState(null);
+  const [selectedTournament, setSelectedTournamentState] = useState(null);
+  const [selectedSeries, setSelectedSeries] = useState(null);
+  const [playerProfileBackPage, setPlayerProfileBackPage] = useState("home");
+  const [teamProfileBackPage, setTeamProfileBackPage] = useState("home");
+  const [summaryBackPage, setSummaryBackPage] = useState("match-history");
+  const [tournamentReplayBackPage, setTournamentReplayBackPage] = useState("tournament-history");
+  const [seriesDetailsBackPage, setSeriesDetailsBackPage] = useState("tournament");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [siteSearch, setSiteSearch] = useState("");
+
+  const refs = useRef({
+    playerName: initialRoute.playerName || "",
+    teamName: initialRoute.teamName || "",
+    historyMatch: null,
+    tournament: null,
+  });
+
+  function setSelectedPlayerName(value) {
+    refs.current.playerName = value || "";
+    setSelectedPlayerNameState(value || "");
+  }
+
+  function setSelectedTeamName(value) {
+    refs.current.teamName = value || "";
+    setSelectedTeamNameState(value || "");
+  }
+
+  function setSelectedHistoryMatch(value) {
+    refs.current.historyMatch = value || null;
+    setSelectedHistoryMatchState(value || null);
+  }
+
+  function setSelectedTournament(value) {
+    refs.current.tournament = value || null;
+    setSelectedTournamentState(value || null);
+  }
+
+  function applyRoute(route, nextData = data) {
+    if (route.playerName) setSelectedPlayerName(route.playerName);
+    if (route.teamName) setSelectedTeamName(route.teamName);
+    if (route.matchId) {
+      const match = (nextData.matchHistory || []).find((item) => matchId(item) === route.matchId);
+      if (match) setSelectedHistoryMatch(match);
+      else { setPageState("match-history"); return; }
+    }
+    if (route.tournamentId) {
+      const tournament = (nextData.tournamentHistory || []).find((item) => String(item?.id || "") === route.tournamentId);
+      if (tournament) setSelectedTournament(structuredClone(tournament));
+      else { setPageState("tournament-history"); return; }
+    }
+    setPageState(route.page);
+  }
+
+  function setPage(nextPage, { replace = false } = {}) {
+    setMobileNavOpen(false);
+    setSiteSearch("");
+    setPageState(nextPage);
+    const path = routePath(nextPage, refs.current);
+    if (path && path !== window.location.pathname) {
+      window.history[replace ? "replaceState" : "pushState"]({}, "", path);
+      window.scrollTo(0, 0);
+    }
+  }
+
+  useEffect(() => {
+    const onPopState = () => applyRoute(routeFromLocation(), data);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [data]);
+
+  useEffect(() => {
+    let disposed = false;
+    async function load() {
+      try {
+        const response = await getPublicData();
+        if (disposed) return;
+        const nextData = normalizePublicTrackerData(response);
+        setData(nextData);
+        applyRoute(routeFromLocation(), nextData);
+        setState("ready");
+      } catch {
+        if (!disposed) setState("offline");
+      }
+    }
+    load();
+    const timer = window.setInterval(load, 60000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    async function refresh() {
+      try {
+        const result = await getBackendLiveMatch();
+        if (!disposed) setLiveMatch(result?.liveMatch || null);
+      } catch {
+        if (!disposed) setLiveMatch(null);
+      }
+    }
+    refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  function viewHistoryStats(savedMatch) {
+    setSelectedHistoryMatch(savedMatch);
+    setSummaryBackPage("match-history");
+    setPage("history-summary");
+  }
+
+  function viewHistorySeries(series) {
+    setSelectedSeries(structuredClone(series));
+    setSeriesDetailsBackPage("match-history");
+    setPage("series-details");
+  }
+
+  function viewTournamentReplay(tournament) {
+    setSelectedTournament(structuredClone(tournament));
+    setTournamentReplayBackPage("tournament-history");
+    setPage("tournament-replay");
+  }
+
+  function viewTournamentStats(tournament) {
+    setSelectedTournament(structuredClone(tournament));
+    setPage("historical-tournament-stats");
+  }
+
+  const commonShell = (content) => (
+    <main className="app public-portal-app">
+      <nav className="public-portal-nav-v17">
+        <button className="public-wordmark-v17" type="button" onClick={() => setPage("home")}>CS LEGACY</button>
+        <button className="public-mobile-menu-v26" type="button" aria-expanded={mobileNavOpen} aria-label="Toggle navigation" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? "Close" : "Menu"}</button>
+        <div className={`public-nav-links-v17 ${mobileNavOpen ? "open" : ""}`} aria-label="Public statistics navigation">
+          {NAV_ITEMS.map(([target, label]) => (
+            <button
+              type="button"
+              key={target}
+              className={page === target || (target === "leaderboard" && page === "player-profile") || (target === "team-leaderboard" && page === "team-profile") ? "active" : ""}
+              onClick={() => setPage(target)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="public-nav-tools-v26">
+          <label className={`public-site-search-v26 ${siteSearch ? "active" : ""}`}>
+            <span aria-hidden="true">⌕</span>
+            <input value={siteSearch} onChange={(event) => setSiteSearch(event.target.value)} placeholder="Search players or teams" aria-label="Search players or teams" />
+          </label>
+          {siteSearch && <div className="public-site-search-results-v26">
+            {(data.teamDatabase || []).filter((team) => team.name.toLowerCase().includes(siteSearch.toLowerCase())).slice(0, 5).map((team) => <button type="button" key={team.id} onClick={() => { setSelectedTeamName(team.name); setTeamProfileBackPage("home"); setPage("team-profile"); }}><strong>{team.name}</strong><small>Team</small></button>)}
+            {(data.playerDatabase || []).filter((player) => player.active !== false && [player.name, player.displayName, player.versionLabel].join(" ").toLowerCase().includes(siteSearch.toLowerCase())).slice(0, 7).map((player) => <button type="button" key={player.id} onClick={() => { setSelectedPlayerName(player.name); setPlayerProfileBackPage("home"); setPage("player-profile"); }}><strong>{player.displayName || player.name}</strong><small>{player.versionLabel || "Player"}</small></button>)}
+            {!(data.teamDatabase || []).some((team) => team.name.toLowerCase().includes(siteSearch.toLowerCase())) && !(data.playerDatabase || []).some((player) => [player.name, player.displayName, player.versionLabel].join(" ").toLowerCase().includes(siteSearch.toLowerCase())) && <p>No players or teams found.</p>}
+          </div>}
+        </div>
+      </nav>
+      <div className="public-portal-content-v17">{content}</div>
+      <footer className="public-site-footer-v17">
+        <div><strong>CS LEGACY</strong><span>Live broadcasts · rankings · historical statistics</span></div>
+        <a className="public-footer-admin-v26" href="/admin">Admin access</a>
+      </footer>
+    </main>
+  );
+
+  if (state === "loading") return commonShell(<div className="public-portal-state">Loading CS Legacy statistics…</div>);
+  if (state === "offline") return commonShell(<div className="public-portal-state warning">Public statistics are temporarily unavailable.</div>);
+
+  const { matchHistory, teamDatabase, playerDatabase, tournament, tournamentHistory, seasonStore, powerRankingSnapshots, lineupProfiles } = data;
+
+  if (page === "home") return commonShell(
+    <PublicHomePage
+      matchHistory={matchHistory}
+      teamDatabase={teamDatabase}
+      playerDatabase={playerDatabase}
+      tournament={tournament}
+      tournamentHistory={tournamentHistory}
+      seasonStore={seasonStore}
+      liveMatch={liveMatch}
+      setPage={setPage}
+      setSelectedPlayerName={setSelectedPlayerName}
+      setSelectedTeamName={setSelectedTeamName}
+      setSelectedHistoryMatch={setSelectedHistoryMatch}
+    />
+  );
+
+  if (page === "leaderboard") return commonShell(
+    <PlayerLeaderboardPage matchHistory={matchHistory} playerDatabase={playerDatabase} setPage={setPage} setSelectedPlayerName={setSelectedPlayerName} setPlayerProfileBackPage={setPlayerProfileBackPage} seasonStore={seasonStore} tournamentHistory={tournamentHistory} publicView />
+  );
+
+  if (page === "player-profile") return commonShell(
+    <PlayerProfilePage
+      playerName={selectedPlayerName}
+      playerDatabase={playerDatabase}
+      matchHistory={matchHistory}
+      tournamentHistory={tournamentHistory}
+      seasonStore={seasonStore}
+      powerRankingSnapshots={powerRankingSnapshots}
+      setPage={setPage}
+      setSelectedHistoryMatch={setSelectedHistoryMatch}
+      setSummaryBackPage={setSummaryBackPage}
+      backPage={playerProfileBackPage}
+      setSelectedTeamName={setSelectedTeamName}
+      setTeamProfileBackPage={setTeamProfileBackPage}
+      setSelectedPlayerName={(name) => {
+        setSelectedPlayerName(name);
+        setPage("player-profile");
+      }}
+    />
+  );
+
+  if (page === "team-leaderboard") return commonShell(
+    <TeamLeaderboardPage matchHistory={matchHistory} setPage={setPage} setSelectedTeamName={setSelectedTeamName} setTeamProfileBackPage={setTeamProfileBackPage} publicView />
+  );
+
+  if (page === "team-profile") return commonShell(
+    <TeamProfilePage
+      matchHistory={matchHistory}
+      tournamentHistory={tournamentHistory}
+      seasonStore={seasonStore}
+      teamDatabase={teamDatabase}
+      playerDatabase={playerDatabase}
+      selectedTeamName={selectedTeamName}
+      setPage={setPage}
+      backPage={teamProfileBackPage}
+      setSelectedPlayerName={setSelectedPlayerName}
+      setPlayerProfileBackPage={setPlayerProfileBackPage}
+      setSelectedHistoryMatch={setSelectedHistoryMatch}
+      setSummaryBackPage={setSummaryBackPage}
+    />
+  );
+
+  if (page === "tournament") return commonShell(
+    <TournamentPage
+      tournament={tournament}
+      setTournament={() => {}}
+      resetTournament={() => {}}
+      matchHistory={matchHistory}
+      teamDatabase={teamDatabase}
+      setPage={setPage}
+      backPage="home"
+      startTournamentMatch={() => {}}
+      setSelectedSeries={setSelectedSeries}
+      setSeriesDetailsBackPage={setSeriesDetailsBackPage}
+      onOpenStats={() => setPage("tournament-stats")}
+      readOnly
+    />
+  );
+
+  if (page === "tournament-stats" && tournament) return commonShell(
+    <TournamentStatsPage tournament={tournament} matchHistory={matchHistory} setPage={setPage} setSelectedPlayerName={setSelectedPlayerName} setPlayerProfileBackPage={setPlayerProfileBackPage} />
+  );
+
+  if (page === "historical-tournament-stats" && selectedTournament) return commonShell(
+    <TournamentStatsPage tournament={selectedTournament} matchHistory={matchHistory} setPage={setPage} backPage="tournament-history" profileBackPage="historical-tournament-stats" setSelectedPlayerName={setSelectedPlayerName} setPlayerProfileBackPage={setPlayerProfileBackPage} />
+  );
+
+  if (page === "seasons") return commonShell(
+    <SeasonsPage seasonStore={seasonStore} setSeasonStore={() => {}} tournament={tournament} tournamentHistory={tournamentHistory} matchHistory={matchHistory} setPage={setPage} setSelectedPlayerName={setSelectedPlayerName} setPlayerProfileBackPage={setPlayerProfileBackPage} setSelectedTeamName={setSelectedTeamName} setTeamProfileBackPage={setTeamProfileBackPage} viewTournamentReplay={viewTournamentReplay} readOnly />
+  );
+
+  if (page === "records") return commonShell(
+    <RecordsPage
+      matchHistory={matchHistory}
+      tournamentHistory={tournamentHistory}
+      setPage={setPage}
+      setSelectedPlayerName={setSelectedPlayerName}
+      setPlayerProfileBackPage={setPlayerProfileBackPage}
+      setSelectedTeamName={setSelectedTeamName}
+      setTeamProfileBackPage={setTeamProfileBackPage}
+      setSelectedHistoryMatch={setSelectedHistoryMatch}
+      setSummaryBackPage={setSummaryBackPage}
+    />
+  );
+
+  if (page === "power-rankings") return commonShell(
+    <PowerRankingsPage
+      setPage={setPage}
+      matchHistory={matchHistory}
+      teamDatabase={teamDatabase}
+      playerDatabase={playerDatabase}
+      snapshots={powerRankingSnapshots}
+      setSelectedTeamName={setSelectedTeamName}
+      setTeamProfileBackPage={setTeamProfileBackPage}
+      setSelectedPlayerName={setSelectedPlayerName}
+      setPlayerProfileBackPage={setPlayerProfileBackPage}
+      seasonStore={seasonStore}
+      tournamentHistory={tournamentHistory}
+      tournament={tournament}
+    />
+  );
+
+  if (page === "compare") return commonShell(<ComparisonPage setPage={setPage} matchHistory={matchHistory} playerDatabase={playerDatabase} teamDatabase={teamDatabase} />);
+
+  if (page === "match-history") return commonShell(
+    <MatchHistoryPage
+      matchHistory={matchHistory}
+      setPage={setPage}
+      viewHistoryStats={viewHistoryStats}
+      viewHistorySeries={viewHistorySeries}
+      deleteHistoryMatch={() => {}}
+      clearMatchHistory={() => {}}
+      toggleMatchFavorite={() => {}}
+      updateMatchNotes={() => {}}
+      readOnly
+    />
+  );
+
+  if (page === "history-summary" && selectedHistoryMatch) return commonShell(
+    <SummaryPage
+      match={selectedHistoryMatch.match ? { ...selectedHistoryMatch.match, completedAt: selectedHistoryMatch.completedAt } : selectedHistoryMatch}
+      setMatch={() => {}}
+      setPage={setPage}
+      readOnly
+      backPage={summaryBackPage}
+      playerProfileBackPage="history-summary"
+      setSelectedPlayerName={setSelectedPlayerName}
+      setPlayerProfileBackPage={setPlayerProfileBackPage}
+      setSelectedTeamName={setSelectedTeamName}
+      setTeamProfileBackPage={setTeamProfileBackPage}
+      teamProfileBackPage="history-summary"
+      matchHistory={matchHistory}
+      teamDatabase={teamDatabase}
+      playerDatabase={playerDatabase}
+      botProfileStore={{ profiles: lineupProfiles, calibrationScope: seasonStore.activeSeasonId ? `season:${seasonStore.activeSeasonId}` : "all" }}
+      seasonStore={seasonStore}
+      tournamentHistory={tournamentHistory}
+    />
+  );
+
+  if (page === "tournament-history") return commonShell(
+    <TournamentHistoryPage
+      tournamentHistory={tournamentHistory}
+      matchHistory={matchHistory}
+      setPage={setPage}
+      deleteTournament={() => {}}
+      clearTournamentHistory={() => {}}
+      viewTournamentReplay={viewTournamentReplay}
+      viewTournamentStats={viewTournamentStats}
+      readOnly
+    />
+  );
+
+  if (page === "tournament-replay" && selectedTournament) return commonShell(
+    <TournamentReplayPage tournament={selectedTournament} setPage={setPage} setSelectedSeries={setSelectedSeries} setSeriesDetailsBackPage={setSeriesDetailsBackPage} backPage={tournamentReplayBackPage} />
+  );
+
+  if (page === "series-details") return commonShell(
+    <SeriesDetailsPage
+      selectedSeries={selectedSeries}
+      matchHistory={matchHistory}
+      teamDatabase={teamDatabase}
+      playerDatabase={playerDatabase}
+      botProfileStore={{
+        profiles: lineupProfiles,
+        calibrationScope: seasonStore.activeSeasonId ? `season:${seasonStore.activeSeasonId}` : "all",
+      }}
+      seasonStore={seasonStore}
+      tournamentHistory={tournamentHistory}
+      setPage={setPage}
+      setSelectedHistoryMatch={setSelectedHistoryMatch}
+      setSummaryBackPage={setSummaryBackPage}
+      backPage={seriesDetailsBackPage}
+    />
+  );
+
+  if (page === "news-feed") return commonShell(
+    <NewsFeedPage
+      matchHistory={matchHistory}
+      tournamentHistory={tournamentHistory}
+      setPage={setPage}
+      setSelectedPlayerName={setSelectedPlayerName}
+      setPlayerProfileBackPage={setPlayerProfileBackPage}
+      setSelectedTeamName={setSelectedTeamName}
+      setTeamProfileBackPage={setTeamProfileBackPage}
+      setSelectedHistoryMatch={setSelectedHistoryMatch}
+      setSummaryBackPage={setSummaryBackPage}
+      setSelectedTournament={setSelectedTournament}
+      setTournamentReplayBackPage={setTournamentReplayBackPage}
+      publicView
+    />
+  );
+
+  return commonShell(<button type="button" onClick={() => setPage("home")}>← Home</button>);
+}
