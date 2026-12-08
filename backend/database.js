@@ -1204,7 +1204,7 @@ export class TrackerDatabase {
     if (this.getMeta(ROSTER_PROFILE_MARKER, null)) return {applied:false,reason:'already-applied'};
     const before = this.createBackup().data;
     if (!before.teamDatabase.length) return {applied:false,reason:'empty-database'};
-    if (before.currentMatch || before.activeTournamentMatch) return {applied:false,reason:'match-in-progress'};
+    // Loaded matches carry their own saved lineup; update only the roster tables and profile.
     const now = new Date().toISOString();
     const next = applyRosterProfileRelease(before, now);
     const extras = this.getMeta('extraBackupData', {}) || {};

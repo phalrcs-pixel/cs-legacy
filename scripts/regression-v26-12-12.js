@@ -25,4 +25,4 @@ const db=new TrackerDatabase(':memory:');try{
  assert.equal(db.createPublicData().data.lineupProfiles.length,320);
  console.log('✓ one-time SQL roster/profile migration; all match, tournament, Worlds, ranking and season data unchanged; 64 teams / 320 active bots; seven archived stints retain IDs and stats attribution; idempotent replay');
 }finally{db.close();}
-const busy=new TrackerDatabase(':memory:');try{busy.replaceBackup({data:{...input,currentMatch:{id:'busy'}}});assert.equal(busy.applyRosterProfileReleaseOnce().reason,'match-in-progress');}finally{busy.close();}
+const busy=new TrackerDatabase(':memory:');try{busy.replaceBackup({data:{...input,currentMatch:{id:'busy'}}});const saved=busy.createBackup().data.currentMatch;assert.equal(busy.applyRosterProfileReleaseOnce().applied,true);assert.deepEqual(busy.createBackup().data.currentMatch,saved,'loaded match lineup remains untouched');}finally{busy.close();}
