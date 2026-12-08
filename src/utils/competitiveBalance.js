@@ -206,7 +206,7 @@ export function calculateScheduleStrength(matchHistory = [], teamDatabase = []) 
   }));
 }
 
-export function calculatePlayerScheduleStats(matchHistory = [], playerDatabase = []) {
+export function calculatePlayerScheduleStats(matchHistory = [], playerDatabase = [], options = {}) {
   const rows = new Map();
   const databaseByName = new Map((playerDatabase || []).map((player) => [norm(player.name), player]));
   const competitiveHistory = sortMatchesChronologically(matchHistory)
@@ -219,10 +219,11 @@ export function calculatePlayerScheduleStats(matchHistory = [], playerDatabase =
       const teamIndexById = new Map(match.teams.map((team, index) => [team.id, index]));
 
       (match.players || []).forEach((player) => {
+        if (options.includePlayer && !options.includePlayer(player, savedMatch)) return;
         const teamIndex = teamIndexById.get(player.teamId);
         if (teamIndex !== 0 && teamIndex !== 1) return;
         const profile = databaseByName.get(norm(player.name));
-        const key = norm(profile?.name || player.name);
+        const key = options.groupPlayer?.(player, savedMatch) || norm(profile?.name || player.name);
         if (!key) return;
         const raw = calculatePlayerStats(match, player);
         const finalStats = finalizePlayerStats(raw, Number(player.adr) || 0, 1);
@@ -233,6 +234,7 @@ export function calculatePlayerScheduleStats(matchHistory = [], playerDatabase =
 
         if (!rows.has(key)) {
           rows.set(key, {
+            aggregationKey: key,
             playerId: profile?.id || player.masterPlayerId || player.id,
             internalName: profile?.name || player.name,
             displayName: profile?.displayName || player.displayName || player.name,

@@ -8,7 +8,7 @@ const roster=applyEraRosterCatalog([],[]);
 const input={teamDatabase:roster.teams,playerDatabase:roster.players,matchHistory:[{id:'past'}],seasonStore:{seasons:[{id:'s1',status:'Completed'}]}};
 const bytes=JSON.stringify(input), next=applyRosterProfileRelease(input,'2026-12-08T20:00:00.000Z');
 assert.equal(JSON.stringify(input),bytes);assert.deepEqual(next.matchHistory,input.matchHistory);assert.deepEqual(next.seasonStore,input.seasonStore);
-assert.equal(next.botProfileStore.profiles.length,320);assert.deepEqual(next.botProfileStore.duplicateNames,[]);assert.equal(next.botProfileStore.calibrationScope,'activation');assert.strictEqual(applyRosterProfileRelease(next),next);
+assert.equal(next.botProfileStore.profiles.length,320);assert.deepEqual(next.botProfileStore.duplicateNames,[]);assert.equal(next.botProfileStore.calibrationScope,'player');assert.strictEqual(applyRosterProfileRelease(next),next);
 const profile=new Map(next.botProfileStore.profiles.map(p=>[p.name,p]));
 for(const [name,tier] of [['molodoy','Elite'],['dem0n_2026','Expert'],['syph0_2026','VeryHard'],['ewjerkz_2026','VeryHard'],['apEX','Tough'],['fEAR','Tough'],['alex666','Tough'],['AW_2026','Hard'],['d1Ledez_2026','Hard'],['venomzera','Hard'],['frozen_2026','Expert'],['sh1ro','Elite']])assert.equal(profile.get(name)?.tier,tier,name);
 for(const [name,role] of [['FalleN','Rifler'],['luchov_2026','Rifler'],['z4KR_2026','AWPer'],['C4LLM3SU3_2026','Rifler'],['m1N1_2026','AWPer'],['0SAMAS_2026','Rifler'],['kade0_2026','Rifler'],['frontales_2026','AWPer']])assert.equal(profile.get(name)?.role,role,name);

@@ -617,12 +617,12 @@ export function createBackendServer({
         if (binding.accepted) {
           liveResult = database.setLiveMatch(boundParsedLive);
           database.setCurrentMatch({
-            match: boundParsedLive.match,
+            match: liveResult.liveMatch?.match || boundParsedLive.match,
             currentRoundIndex: boundParsedLive.currentRoundIndex || 0,
             savedAt: boundParsedLive.updatedAt || new Date().toISOString(),
           });
           if (boundParsedLive.status === "completed") {
-            database.archiveCompletedLiveMatch(boundParsedLive);
+            database.archiveCompletedLiveMatch(liveResult.liveMatch || boundParsedLive);
             if (boundParsedLive.match?.testMode || boundParsedLive.match?.ratingProtected) {
               database.setCurrentMatch(null);
             }
@@ -1122,12 +1122,12 @@ export function createBackendServer({
         // companion needed currentMatch before it could parse, but currentMatch
         // was only refreshed after the companion had already parsed.
         database.setCurrentMatch({
-          match: payload.match,
+          match: result.liveMatch?.match || payload.match,
           currentRoundIndex: payload.currentRoundIndex || 0,
           savedAt: payload.updatedAt || new Date().toISOString(),
         });
         if (payload.status === "completed") {
-          database.archiveCompletedLiveMatch(payload);
+          database.archiveCompletedLiveMatch(result.liveMatch || payload);
           if (payload.match?.testMode || payload.match?.ratingProtected) {
             database.setCurrentMatch(null);
           }

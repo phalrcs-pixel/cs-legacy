@@ -1,3 +1,5 @@
+import {activateBotProfile, calibrationHistoryRows} from '../utils/botCalibration.js';
+import {calculatePlayerScheduleStats} from '../utils/competitiveBalance.js';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { analyzeBotProfileStore, getBotProfileCalibrationMatches, parseBotProfile } from "../utils/botProfileCenter.js";
 
@@ -35,6 +37,7 @@ function BotProfileCenterPage({
   const [tierFilter, setTierFilter] = useState("all");
   const [roleFilter, setRoleFilter] = useState("all");
   const [message, setMessage] = useState("");
+  const [showPrevious, setShowPrevious] = useState(false);
   const activeSeasonId = seasonStore?.activeSeasonId || "";
   const calibrationScope = store?.calibrationScope || (activeSeasonId ? `season:${activeSeasonId}` : "activation");
   useEffect(() => {
@@ -61,8 +64,8 @@ function BotProfileCenterPage({
     if (!file) return;
     try {
       const parsed = parseBotProfile(await file.text(), file.name);
-      setStore({ ...parsed, calibrationScope: activeSeasonId ? `season:${activeSeasonId}` : "activation" });
-      setMessage(`Imported ${parsed.profiles.length} player profiles from ${file.name}.`);
+      setStore(previous => activateBotProfile(parsed, previous));
+      setMessage(`Imported ${parsed.profiles.length} profiles. Unchanged players keep their calibration maps; changed settings start a separate period.`);
     } catch (error) {
       setMessage(error.message || "That botprofile could not be read.");
     }
@@ -76,13 +79,18 @@ function BotProfileCenterPage({
         await response.text(),
         "botprofile-v64-era-2026-form.db"
       );
-      setStore({ ...parsed, calibrationScope: activeSeasonId ? `season:${activeSeasonId}` : "activation" });
-      setMessage(`Loaded the included ${parsed.profiles.length}-player v24 profile.`);
+      setStore(previous => activateBotProfile(parsed, previous));
+      setMessage(`Loaded ${parsed.profiles.length} profiles. Unchanged players keep their calibration maps.`);
     } catch (error) {
       setMessage(error.message || "The included profile could not be loaded.");
     }
   }
 
+  const previousRows = useMemo(() => showPrevious ? calibrationHistoryRows(store, playerDatabase, matchHistory, calculatePlayerScheduleStats) : [], [showPrevious, store, playerDatabase, matchHistory]);
+  const allStats = useMemo(() => calculatePlayerScheduleStats(matchHistory, playerDatabase), [matchHistory, playerDatabase]);
+  const currentMapCount = analysis.rows.reduce((n,row)=>n+row.maps,0);
+  const knownKeys = new Set((store?.profiles || []).map(p=>p.name.toLowerCase()));
+  const totalMapCount = allStats.filter(p=>knownKeys.has(p.internalName.toLowerCase())).reduce((n,p)=>n+p.maps,0);
   const tierOrder = ["Elite", "Expert", "VeryHard", "Hard", "Tough"];
   const tierSummary = useMemo(() => Object.fromEntries(tierOrder.map((tier) => {
     const rows = analysis.rows.filter((row) => row.tier === tier);
@@ -204,7 +212,7 @@ function BotProfileCenterPage({
           <section className="v24-table-section">
             <div className="v24-section-heading">
               <div><span>PERFORMANCE CHECK</span><h2>Tier calibration</h2></div>
-              <p>Comparison uses opponent-adjusted performance from the selected profile era. It recommends review but never changes the file.</p>
+              <p>The default view compares each player’s current settings period. Unchanged bots keep their earlier maps; changed settings are tracked separately.</p>
             </div>
             <div className="v24-filter-row">
               <select
@@ -215,7 +223,8 @@ function BotProfileCenterPage({
                 {(seasonStore?.seasons || []).map((season) => (
                   <option key={season.id} value={`season:${season.id}`}>{season.name}{season.id === activeSeasonId ? " (Current)" : ""}</option>
                 ))}
-                <option value="activation">Since profile activation</option>
+                <option value="player">Current settings per player (preserves unchanged bots)</option>
+                <option value="activation">Since whole-file activation</option>
                 <option value="all">All-time (different profiles may be mixed)</option>
               </select>
               <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search player or team…" aria-label="Search calibration players" />
@@ -239,7 +248,7 @@ function BotProfileCenterPage({
               </select>
             </div>
 
-            <p className="tournament-draw-note-v24">{calibrationMatches.length} maps in this calibration window. Status begins at 10 maps and is marked early until 15 maps.</p>
+            <p className="tournament-draw-note-v24">{calibrationScope === "player" ? `${currentMapCount} player-map samples under current settings. ${Math.max(0,totalMapCount-currentMapCount)} older player-map samples are in previous periods or have unverified settings.` : `${calibrationMatches.length} maps in this calibration window.`} Status begins at 10 maps and is marked early until 15 maps.</p>
 
             <div className="v24-table-wrap">
               <table className="v24-table">
@@ -249,7 +258,7 @@ function BotProfileCenterPage({
                     <tr key={row.name}>
                       <td><strong>{row.displayName}</strong><small>{row.versionLabel || teamById.get(row.teamId) || row.name}</small></td>
                       <td>{row.tier} · {row.role}</td>
-                      <td>{row.maps}</td>
+                      <td>{row.maps}<small>{row.calibrationPeriod?.startedAt ? `Since ${new Date(row.calibrationPeriod.startedAt).toLocaleDateString()}` : ""}</small></td>
                       <td>{row.rating == null ? "—" : row.rating.toFixed(2)}</td>
                       <td>{row.adjustedRating == null ? "—" : row.adjustedRating.toFixed(2)}</td>
                       <td>{row.tierAverage == null ? "—" : row.tierAverage.toFixed(2)}</td>
@@ -260,6 +269,19 @@ function BotProfileCenterPage({
                 </tbody>
               </table>
             </div>
+          </section>
+          <section className="v24-table-section">
+            <button type="button" onClick={() => setShowPrevious(value => !value)}>{showPrevious ? "Hide" : "Show"} previous settings periods</button>
+            {showPrevious && <>
+              <p>Earlier results are preserved here. Maps without enough profile evidence stay unverified and are excluded from current tier averages.</p>
+              {previousRows.length ? <div className="v24-table-wrap"><table className="v24-table">
+                <thead><tr><th>Player</th><th>Previous settings</th><th>Period</th><th>Maps</th><th>Rating</th><th>Adjusted</th></tr></thead>
+                <tbody>{previousRows.filter(row => !search || row.name.includes(search.toLowerCase())).map(row => <tr key={row.id}>
+                  <td>{playerDatabase.find(p=>p.name.toLowerCase()===row.name)?.displayName || row.name}</td><td>{row.tier} · {row.role}</td>
+                  <td>{row.startedAt ? new Date(row.startedAt).toLocaleDateString() : "Unknown"} – {row.endedAt ? new Date(row.endedAt).toLocaleDateString() : "Archived"}</td>
+                  <td>{row.maps}</td><td>{row.rating?.toFixed(2) || "—"}</td><td>{row.adjustedRating?.toFixed(2) || "—"}</td>
+                </tr>)}</tbody></table></div> : <p>No previous settings periods recorded.</p>}
+            </>}
           </section>
         </>
       )}

@@ -1,3 +1,4 @@
+import {snapshotBotProfileForMatch} from './utils/botCalibration.js';
 import {applyRosterProfileRelease} from './utils/rosterProfileRelease.js';
 import MatchDataRecovery from "./components/MatchDataRecovery.jsx";
 import { prepareRankingPolicy } from "./utils/rankingPolicy.js";
@@ -506,7 +507,7 @@ function App({ hostedBootstrap = null }) {
       : getSavedMatch())
   );
 
-  const [match, setMatch] = useState(() =>
+  const [match, setMatchState] = useState(() =>
     savedMatchOnLoad?.match
       ? savedMatchOnLoad.match
       : structuredClone(initialMatch)
@@ -615,6 +616,18 @@ const [botProfileStore, setBotProfileStore] = useState(() =>
     ? structuredClone(hostedData.botProfileStore)
     : getBotProfileStore()
 );
+
+const botProfileStoreRef = useRef(botProfileStore);
+botProfileStoreRef.current = botProfileStore;
+const setMatch = useCallback((update) => {
+  setMatchState(previous => {
+    const next=typeof update === 'function' ? update(previous) : update;
+    const hasPlayed=(next?.rounds || []).some(round=>round.winnerTeamId);
+    return !hasPlayed && next?.players?.length
+      ? snapshotBotProfileForMatch({...next,botProfileSnapshot:null},botProfileStoreRef.current)
+      : next;
+  });
+}, []);
 
 const [powerRankingSnapshots, setPowerRankingSnapshots] = useState(() =>
   Array.isArray(hostedData?.powerRankingSnapshots)
@@ -2431,15 +2444,11 @@ function finishMatch() {
     }
   });
 
-  const activeProfileByName = new Map(
-    (botProfileStore?.profiles || []).map((profile) => [String(profile.name || "").trim().toLowerCase(), profile])
-  );
   const matchWithProfileMetadata = {
     ...match,
-    botProfileRevisionId: botProfileStore?.revisionId || null,
-    players: (match.players || []).map((player) => {
-      const profile = activeProfileByName.get(String(player.name || "").trim().toLowerCase());
-      return profile ? { ...player, botTier: profile.tier, botRole: profile.role } : player;
+    players:(match.players || []).map(player => {
+      const profile=match.botProfileSnapshot?.profiles?.[String(player.name || '').trim().toLowerCase()];
+      return profile ? {...player,botTier:profile.tier,botRole:profile.role,botConfigSignature:profile.configSignature} : player;
     }),
   };
 
@@ -2491,11 +2500,11 @@ function finishMatch() {
     testSeriesId: match.testMode ? match.testSeriesId || null : null,
     testGameNumber: match.testMode ? Number(match.testGameNumber) || 1 : null,
     testTotalGames: match.testMode ? Number(match.testTotalGames) || 1 : null,
-    botProfileRevision: botProfileStore ? {
-      id: botProfileStore.revisionId || null,
-      fileName: botProfileStore.fileName || "botprofile.db",
-      activatedAt: botProfileStore.activatedAt || botProfileStore.importedAt || null,
-      calibrationScope: botProfileStore.calibrationScope || null,
+    botProfileRevision: match.botProfileSnapshot ? {
+      id:match.botProfileSnapshot.revisionId || null,
+      fileName:match.botProfileSnapshot.fileName || 'botprofile.db',
+      activatedAt:match.botProfileSnapshot.recordedAt || null,
+      calibrationScope:'player',
     } : null,
     match: structuredClone(matchWithProfileMetadata),
   };

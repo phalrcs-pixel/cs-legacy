@@ -1,3 +1,4 @@
+import {activateBotProfile} from './botCalibration.js';
 import {applyEraRosterCatalog} from '../data/eraRosterCatalog.js';
 import {BOT_PROFILE_261212, ROSTER_CHANGES_261212} from '../data/botProfile261212.js';
 import {parseBotProfile} from './botProfileCenter.js';
@@ -9,9 +10,10 @@ export const ROSTER_PROFILE_MARKER = 'rosterProfile261212';
 export function applyRosterProfileRelease(data, now = new Date().toISOString()) {
   if (Number(data.botProfileStore?.releaseVersion || 0) >= ROSTER_PROFILE_RELEASE) return data;
   const roster = applyEraRosterCatalog(data.teamDatabase, data.playerDatabase);
-  const profile = {...parseBotProfile(BOT_PROFILE_261212, 'botprofile-v26.12.12.db'),
+  const importedProfile = {...parseBotProfile(BOT_PROFILE_261212, 'botprofile-v26.12.12.db'),
     releaseVersion: ROSTER_PROFILE_RELEASE, activatedAt: now, importedAt: now,
-    calibrationScope: 'activation'};
+    calibrationScope: 'player'};
+  const profile = activateBotProfile(importedProfile, data.botProfileStore, {now});
   const byName = new Map(profile.profiles.map(p => [p.name.toLowerCase(), p]));
   if (profile.profiles.length !== 320 || profile.duplicateNames.length) throw new Error('Invalid release profile.');
   for (const change of ROSTER_CHANGES_261212) {

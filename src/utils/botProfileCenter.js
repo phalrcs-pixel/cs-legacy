@@ -1,3 +1,5 @@
+export {parseBotProfile} from './botProfileFormat.js';
+import {isCalibrationPlayerMatch, currentCalibrationPeriod} from './botCalibration.js';
 import { calculatePlayerScheduleStats } from "./competitiveBalance.js";
 import { seasonMatches } from "./seasonEngine.js";
 
@@ -20,7 +22,7 @@ export function getBotProfileCalibrationMatches(
 ) {
   const activeSeasonId = seasonStore?.activeSeasonId || "";
   const scope = store?.calibrationScope || (activeSeasonId ? `season:${activeSeasonId}` : "activation");
-  if (scope === "all") return matchHistory || [];
+  if (scope === "all" || scope === "player") return matchHistory || [];
   if (scope.startsWith("season:")) {
     const seasonId = scope.slice("season:".length);
     const season = (seasonStore?.seasons || []).find((item) => item.id === seasonId);
@@ -34,52 +36,6 @@ export function getBotProfileCalibrationMatches(
   });
 }
 
-export function parseBotProfile(text, fileName = "botprofile.db") {
-  const activatedAt = new Date().toISOString();
-  const sourceText = String(text || "");
-  const calibratedMarker = sourceText.indexOf("// ERA-CALIBRATED 64-TEAM PROFILES");
-  const archivedMarker = sourceText.indexOf("// Archived custom profiles", calibratedMarker);
-  // The included database keeps Valve's stock bots and archived aliases for
-  // compatibility. Only the active 64-team block belongs in roster validation.
-  const analysisText = calibratedMarker >= 0
-    ? sourceText.slice(calibratedMarker, archivedMarker >= 0 ? archivedMarker : undefined)
-    : sourceText;
-  const profiles = [];
-  const duplicateNames = new Set();
-  const seen = new Set();
-  const declaration = /^(Elite|Expert|VeryHard|Hard|Tough)([A-Za-z0-9_+.-]*)\s+([^\r\n]+)$/gm;
-  let match;
-
-  while ((match = declaration.exec(analysisText)) !== null) {
-    const tier = match[1];
-    const template = `${match[1]}${match[2]}`;
-    const name = match[3].trim();
-    const key = norm(name);
-    if (seen.has(key)) duplicateNames.add(name);
-    seen.add(key);
-    profiles.push({
-      name,
-      tier,
-      role: /awp|sniper/i.test(template) ? "AWPer" : "Rifler",
-      template,
-    });
-  }
-
-  if (!profiles.length) {
-    throw new Error("No Elite, Expert, VeryHard, Hard, or Tough player profiles were found.");
-  }
-
-  return {
-    version: 24,
-    revisionId: globalThis.crypto?.randomUUID?.() || `profile-${Date.now()}`,
-    fileName,
-    importedAt: activatedAt,
-    activatedAt,
-    sourceText,
-    profiles,
-    duplicateNames: [...duplicateNames],
-  };
-}
 
 function performanceLabel(delta, maps, baselineCount) {
   if (maps < 10 || baselineCount < 3) return { id: "sample", label: "Insufficient sample" };
@@ -102,7 +58,7 @@ export function analyzeBotProfileStore(
   const playerByName = new Map(activePlayers.map((player) => [norm(player.name), player]));
   const profileByName = new Map(profiles.map((profile) => [norm(profile.name), profile]));
   const statsByName = new Map(
-    calculatePlayerScheduleStats(matchHistory, playerDatabase)
+    calculatePlayerScheduleStats(matchHistory, playerDatabase, store?.calibrationScope === "player" ? {includePlayer:(player,saved)=>isCalibrationPlayerMatch(store,player,saved)} : {})
       .map((stats) => [norm(stats.internalName), stats])
   );
 
@@ -117,6 +73,7 @@ export function analyzeBotProfileStore(
         displayName: player.displayName || player.name,
         versionLabel: player.versionLabel || "",
         teamId: player.teamId || "",
+        calibrationPeriod: currentCalibrationPeriod(store, profile.name),
         maps: stats?.maps || 0,
         rating: stats?.rating ?? null,
         adjustedRating: stats?.adjustedRating ?? null,

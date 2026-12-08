@@ -1,3 +1,5 @@
+import {recoverBotCalibration, snapshotBotProfileForMatch} from '../src/utils/botCalibration.js';
+import {LEGACY_BOT_CALIBRATION_EVIDENCE} from '../src/data/legacyBotCalibrationEvidence.js';
 import {applyRosterProfileRelease, ROSTER_PROFILE_MARKER} from '../src/utils/rosterProfileRelease.js';
 import { planSeasonTwoWorlds, WORLDS_SETUP_MARKER } from "./migrations/seasonTwoWorlds.js";
 import { reconstructTournamentMapFromLog } from "../src/utils/tournamentLogRecovery.js";
@@ -999,6 +1001,7 @@ export class TrackerDatabase {
         tournamentHistory: backup.data.tournamentHistory || [],
         seasonStore: backup.data.seasonStore || { version: 22, activeSeasonId: null, seasons: [] },
         powerRankingSnapshots: backup.data.powerRankingSnapshots || [],
+        calibrationRecovery: this.getMeta('botCalibrationRecovery261213', null),
         lineupProfiles: (backup.data.botProfileStore?.profiles || []).map((profile) => ({
           name: profile.name,
           tier: profile.tier,
@@ -1016,6 +1019,13 @@ export class TrackerDatabase {
       throw new Error("Live match payload is missing sessionId.");
     }
 
+    const priorRow=this.db.prepare('SELECT payload FROM live_sessions WHERE session_id = ?').get(sessionId);
+    const prior=priorRow ? parseJson(priorRow.payload,null) : null;
+    if (payload.match) {
+      const snapshot=prior?.match?.botProfileSnapshot;
+      if(snapshot)payload={...payload,match:{...payload.match,botProfileSnapshot:snapshot,botProfileRevisionId:snapshot.revisionId}};
+      else if(!priorRow && payload.status!=='completed')payload={...payload,match:snapshotBotProfileForMatch(payload.match,this.getMeta('extraBackupData',{})?.botProfileStore)};
+    }
     this.db.prepare(`
       INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
@@ -1198,6 +1208,28 @@ export class TrackerDatabase {
     }catch(error){this.db.exec('ROLLBACK');throw error;}
     this.repairTournamentAwards({force:true});this.repairRankingPolicy();
     return {id:restored.id,team1Score:restored.team1Score,team2Score:restored.team2Score,winnerName:restored.winnerName,rounds:audit.completedRounds,matchedPlayers:result.snapshot.diagnostics.matchedPlayers,revision:this.getStateRevision()};
+  }
+
+  recoverBotCalibrationOnce(backups = []) {
+    if (this.getMeta('botCalibrationRecovery261213', null)) return {applied:false,reason:'already-applied'};
+    const extras=this.getMeta('extraBackupData', {}) || {};
+    if (!extras.botProfileStore) return {applied:false,reason:'no-profile'};
+    const history=this.getCollection('matches');
+    const prior=[this.getMeta('beforeRosterProfile261212', null), ...backups.map(b=>(b.payload || b)?.data?.botProfileStore), ...LEGACY_BOT_CALIBRATION_EVIDENCE].filter(Boolean);
+    const store=recoverBotCalibration(extras.botProfileStore,prior,history);
+    const historical=this.getCollection('players').filter(p=>p.era && p.era!=='2026' && p.active!==false);
+    const historicalCounts=historical.map(player=>{const e=store.calibration.players[String(player.name).toLowerCase()];return e?.periods.find(p=>p.id===e.currentPeriodId)?.recoveredMatchIds.length || 0;});
+    const report={...store.calibration.recovery,players:Object.keys(store.calibration.players).length,historicalPlayersRecovered:historicalCounts.filter(n=>n>0).length,historicalPlayerMaps:historicalCounts.reduce((a,b)=>a+b,0)};
+    const now=new Date().toISOString();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.setMeta('beforeBotCalibration261213', extras.botProfileStore, now);
+      this.setMeta('extraBackupData', {...extras,botProfileStore:store}, now);
+      this.setMeta('botCalibrationRecovery261213', report, now);
+      this.setMeta('lastSyncedAt', now, now);this.bumpStateRevision(now);
+      this.db.exec('COMMIT');
+    } catch(error) {this.db.exec('ROLLBACK');throw error;}
+    return {applied:true,...report};
   }
 
   applyRosterProfileReleaseOnce() {
