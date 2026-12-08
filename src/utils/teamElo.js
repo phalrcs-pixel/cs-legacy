@@ -535,5 +535,5 @@ export function calculateTeamElo(matchHistory = []) {
       winPercentage:
         team.matches === 0 ? 0 : (team.wins / team.matches) * 100,
     }))
-    .sort((teamA, teamB) => teamB.elo - teamA.elo);
+    .sort((teamA, teamB) => teamB.elo - teamA.elo || teamA.name.localeCompare(teamB.name));
 }

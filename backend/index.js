@@ -73,6 +73,12 @@ const awardRepair = database.repairTournamentAwards();
 if (awardRepair.tournaments || awardRepair.seasons) console.log("Updated tournament and season awards:", awardRepair);
 const rankingRepair=database.repairRankingPolicy();
 console.log("Ranking policy migration:", rankingRepair);
+if(!database.getMeta('seasonTwoWorlds261211',null) && database.getMeta('extraBackupData',{})?.seasonStore?.futureTournaments?.some(e=>e.id==='ff191f12-0a93-4392-b2f9-f0f4c8dbdd2e')){
+  const snapshot=backupManager.createBackup('before-season-two-worlds');
+  if(!snapshot.ok)throw new Error('Cannot create a safety backup before Worlds setup.');
+  try{console.log('Season 2 Worlds setup:',database.createSeasonTwoWorldsOnce());}
+  catch(error){console.error('Worlds setup was left unapplied:',error.message);}
+}
 backupManager.start();
 const startupStorageMaintenance = database.runStorageMaintenance({ keepRecentSessions: 12 });
 const startupRecovered =

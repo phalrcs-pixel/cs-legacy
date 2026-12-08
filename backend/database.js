@@ -1,3 +1,4 @@
+import { planSeasonTwoWorlds, WORLDS_SETUP_MARKER } from "./migrations/seasonTwoWorlds.js";
 import { reconstructTournamentMapFromLog } from "../src/utils/tournamentLogRecovery.js";
 import { createHash } from "node:crypto";
 import { rankingTimestamp } from "../src/utils/rankingTime.js";
@@ -1196,6 +1197,25 @@ export class TrackerDatabase {
     }catch(error){this.db.exec('ROLLBACK');throw error;}
     this.repairTournamentAwards({force:true});this.repairRankingPolicy();
     return {id:restored.id,team1Score:restored.team1Score,team2Score:restored.team2Score,winnerName:restored.winnerName,rounds:audit.completedRounds,matchedPlayers:result.snapshot.diagnostics.matchedPlayers,revision:this.getStateRevision()};
+  }
+
+  createSeasonTwoWorldsOnce() {
+    if(this.getMeta(WORLDS_SETUP_MARKER,null))return {created:false,reason:'already-applied'};
+    const backup=this.createBackup().data;
+    if(!backup.seasonStore?.futureTournaments?.some(e=>e.id==='ff191f12-0a93-4392-b2f9-f0f4c8dbdd2e'))return {created:false,reason:'not-applicable'};
+    const plan=planSeasonTwoWorlds(backup);
+    const now=new Date().toISOString(),extras=this.getMeta('extraBackupData',{})||{};
+    this.db.exec('BEGIN IMMEDIATE');
+    try{
+      for(const tournament of plan.tournamentUpdates)this.db.prepare('UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?').run(json(tournament),now,tournament.id);
+      this.db.prepare('UPDATE tournaments SET is_active = 0 WHERE is_active = 1').run();
+      this.db.prepare('INSERT INTO tournaments(id,payload,is_active,updated_at) VALUES(?,?,1,?)').run(plan.tournament.id,json(plan.tournament),now);
+      this.setMeta('extraBackupData',{...extras,seasonStore:plan.seasonStore},now);
+      this.setMeta(WORLDS_SETUP_MARKER,plan.audit,now);
+      this.setMeta('beforeWorldsRewardDefinitions',backup.tournamentHistory.filter(t=>plan.tournamentUpdates.some(u=>u.id===t.id)).map(t=>({id:t.id,rewardDefinition:t.rewardDefinition||null})),now);
+      this.bumpStateRevision(now);this.db.exec('COMMIT');
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
+    return {created:true,teams:32,rewardRepairs:plan.audit.rewardRepairs};
   }
 
   getDataQualityIssues() {

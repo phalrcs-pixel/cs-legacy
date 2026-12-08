@@ -123,6 +123,8 @@ export default function FutureTournamentManager({ seasonStore, setSeasonStore, t
         seasonRows: seasonRowsFor(event),
         teamDatabase,
         mapCounts: seasonMapCountsFor(event),
+        futureEvents: events,
+        tournamentHistory,
       });
       saveEvent(next); setError("");
     } catch (problem) { setError(problem.message); }

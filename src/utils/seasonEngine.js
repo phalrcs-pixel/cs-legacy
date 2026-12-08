@@ -435,7 +435,7 @@ export function aggregateTeams(season, tournaments = [], matches = []) {
     else if (scoreB > scoreA) { b.mapWins += 1; a.mapLosses += 1; b.points += mapPoints; a.points += config.mapLoss; b.pointLedger.push({ tournamentId: owningTournament?.id, tournamentName: owningTournament?.name || savedMatch.tournamentName, type: "map", label: "Map wins", points: mapPoints }); }
   });
 
-  return Object.values(rows).sort((a, b) => b.points - a.points || b.titles - a.titles || b.seriesWins - a.seriesWins || (b.roundsWon - b.roundsLost) - (a.roundsWon - a.roundsLost));
+  return Object.values(rows).sort((a, b) => b.points - a.points || b.titles - a.titles || b.seriesWins - a.seriesWins || (b.roundsWon - b.roundsLost) - (a.roundsWon - a.roundsLost) || a.name.localeCompare(b.name));
 }
 
 function percentileScore(rows, player, getter) {

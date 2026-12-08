@@ -63,6 +63,7 @@ export function normalizeFutureTournament(event = {}) {
     slots: Array.from({ length: fieldSize }, (_, index) => normalizeQualificationSlot(existing[index], index)),
     audit: Array.isArray(event.audit) ? event.audit : [],
     issues: Array.isArray(event.issues) ? event.issues : [],
+    eligibility: event.eligibility ? { ...event.eligibility } : null,
   };
 }
 
@@ -261,12 +262,14 @@ function qualificationIssue(event, tournament, outcome, message) {
 export function awardTournamentQualifications(event, tournament, { scope = "champion", slotsAwarded = null, allowPassDown = false } = {}) {
   let normalized = normalizeFutureTournament(event);
   const requested = Math.max(1, Number(slotsAwarded) || QUALIFICATION_SCOPES.find((item) => item.id === scope)?.slots || 1);
+  if(normalized.slots.filter(slot=>slot.team && slot.sourceTournamentId===tournament.id).length>=requested)return {event:normalized,outcomes:['Already awarded'],outcome:'Already awarded'};
   let recipients = getQualificationRecipients(tournament, scope).slice(0, requested);
   if (!recipients.length && tournament?.champion?.name) recipients = [{ team: tournament.champion, placement: "Champion" }];
   const outcomes = [];
   const allPlacements = (tournament?.teams || []).filter((team) => team?.name).map((team) => ({ team, placement: getTournamentPlacement(tournament, team.name) })).sort((a,b) => placementRank(a.placement)-placementRank(b.placement));
 
   for (let index = 0; index < requested; index += 1) {
+    if(normalized.slots.filter(slot=>slot.team && slot.sourceTournamentId===tournament.id).length>=requested)break;
     let recipient = recipients[index] || null;
     if (!recipient) {
       normalized = qualificationIssue(normalized, tournament, "No eligible team", `${tournament?.name || "Tournament"} did not produce enough eligible qualification recipients.`);
@@ -292,7 +295,8 @@ export function awardTournamentQualifications(event, tournament, { scope = "cham
       normalized = { ...normalized, audit: [...normalized.audit, { id: uid("audit"), at: new Date().toISOString(), action: "Qualification passed down", sourceTournamentId: tournament.id, fromTeam: recipient.team.name, toTeam: next.team.name, resolution: `${recipient.team.name} was already qualified` }] };
       recipient = next;
     }
-    const slot = normalized.slots.find((candidate) => !candidate.team && candidate.sourceTournamentId === tournament.id) || normalized.slots.find((candidate) => !candidate.team && candidate.method === "Tournament result") || normalized.slots.find((candidate) => !candidate.team);
+    const ownSlots=normalized.slots.filter(slot=>slot.sourceTournamentId===tournament.id || (tournament.futureEventId && slot.sourceFutureEventId===tournament.futureEventId) || (slot.method==='Tournament result' && slot.sourceTournamentName===tournament.name));
+    const slot = ownSlots.length ? ownSlots.find(slot=>!slot.team) : normalized.slots.find(candidate=>!candidate.team && candidate.method==='Tournament result' && !candidate.sourceTournamentId && !candidate.sourceFutureEventId) || normalized.slots.find(isUnreservedQualificationSlot);
     if (!slot) {
       normalized = qualificationIssue(normalized, tournament, "Field full", `${recipient.team.name} earned qualification through ${tournament.name}, but the target field is already full.`);
       outcomes.push("Field full");
@@ -372,16 +376,21 @@ function drawWithoutReplacement(rows, count, randomFn = Math.random) {
   return pool.slice(0, count);
 }
 
-export function finalizeAutomaticInvites(event, { ratingRows = [], powerRows = [], seasonRows = [], teamDatabase = [], mapCounts = {}, randomFn = Math.random } = {}) {
+export function finalizeAutomaticInvites(event, { ratingRows = [], powerRows = [], seasonRows = [], teamDatabase = [], mapCounts = {}, randomFn = Math.random, futureEvents = [], tournamentHistory = [] } = {}) {
   let normalized = normalizeFutureTournament(event);
   const before = qualificationFieldProgress(normalized);
+  const rules=normalized.eligibility;
+  if(rules?.waitForFutureEventId && !tournamentHistory.some(t=>t.futureEventId===rules.waitForFutureEventId && t.status==='Completed'))throw new Error('Wait for the World Championship to finish before selecting Last Chance teams.');
+  const excluded=(futureEvents.find(e=>e.id===rules?.excludeQualifiedForFutureEventId)?.slots || []).filter(s=>s.team).map(s=>s.team);
+  const eligible=rows=>rows.filter(row=>!excluded.some(team=>sameTeam(team,row.team)));
+
   if (before.unreserved > 0) throw new Error(`Reserve all ${normalized.fieldSize} field slots before finalizing automatic invitations. ${before.unreserved} slot${before.unreserved === 1 ? " is" : "s are"} still unreserved.`);
   if (before.tournamentResultsPending > 0) throw new Error(`Wait for all tournament-result qualifications first. ${before.tournamentResultsPending} tournament-result slot${before.tournamentResultsPending === 1 ? " is" : "s are"} still waiting for teams.`);
 
   const rankingSources = [
-    ["Team Rating invite", ratingRows],
-    ["Power Ranking invite", powerRows],
-    ["Season Standings invite", seasonRows],
+    ["Season Standings invite", eligible(seasonRows)],
+    ["Power Ranking invite", eligible(powerRows)],
+    ["Team Rating invite", eligible(ratingRows)],
   ];
   for (const [method, rows] of rankingSources) {
     const open = normalized.slots.filter((slot) => !slot.team && slot.method === method);
@@ -396,7 +405,7 @@ export function finalizeAutomaticInvites(event, { ratingRows = [], powerRows = [
   if (wildcardSlots.length) {
     const qualified = new Set(normalized.slots.filter((slot) => slot.team).map((slot) => teamKey(slot.team)));
     const eligible = (teamDatabase || [])
-      .filter((team) => team?.name && !qualified.has(teamKey(team)))
+      .filter((team) => team?.name && !qualified.has(teamKey(team)) && !excluded.some(qualified=>sameTeam(qualified,team)))
       .map((team) => ({ team, maps: mapCountFor(team, mapCounts) }))
       .sort((a, b) => a.maps - b.maps || String(a.team.name).localeCompare(String(b.team.name)));
     const pool = eligible.slice(0, Math.min(8, eligible.length));

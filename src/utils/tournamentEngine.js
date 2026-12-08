@@ -1,3 +1,4 @@
+import { defaultTournamentRewards } from "./tournamentRewards.js";
 const DEFAULT_BEST_OF = 3;
 
 export function normalizeBestOf(value, fallback = DEFAULT_BEST_OF) {
@@ -577,7 +578,7 @@ export function createTournamentStructure({
     champion: null,
     status: "In Progress",
     createdAt,
-    rewardDefinition,
+    rewardDefinition: { ...(rewardDefinition || defaultTournamentRewards(tier)), frozen: true, frozenAt: createdAt || new Date().toISOString() },
   };
 
   return resolveTournamentParticipants(tournament);
