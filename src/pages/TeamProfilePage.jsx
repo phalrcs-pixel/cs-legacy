@@ -1104,6 +1104,7 @@ return (
                           ? "match"
                           : "matches"}
                       </span>
+                      {player.rosterStatus && <span title={`Roster status as of ${player.rosterStatusAsOf || 'latest update'}`}>{player.rosterStatus}</span>}
                     </div>
 
                     <span className="team-roster-arrow">

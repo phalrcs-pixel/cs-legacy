@@ -169,13 +169,27 @@ Template ExpertAwp
 	Cost = 4
 	Difficulty = EXPERT
 	VoicePitch = 88
-	AimFocusInitial = 0.18
-	AimFocusDecay = 0.12
-	AimFocusOffsetScale = 0.12
-	AimfocusInterval = 0.14
+	AimFocusInitial = 0.17
+	AimFocusDecay = 0.11
+	AimFocusOffsetScale = 0.11
+	AimfocusInterval = 0.13
 End
 
 Template VeryHardRifle
+	Skill = 89
+	Rank = 1400
+	Aggression = 80
+	ReactionTime = 0.10
+	Cost = 3
+	Difficulty = HARD
+	VoicePitch = 92
+	AimFocusInitial = 0.30
+	AimFocusDecay = 0.20
+	AimFocusOffsetScale = 0.17
+	AimfocusInterval = 0.22
+End
+
+Template VeryHardAwp
 	Skill = 89
 	Rank = 1400
 	Aggression = 80
@@ -183,24 +197,10 @@ Template VeryHardRifle
 	Cost = 3
 	Difficulty = HARD
 	VoicePitch = 92
-	AimFocusInitial = 0.38
-	AimFocusDecay = 0.23
-	AimFocusOffsetScale = 0.17
-	AimfocusInterval = 0.23
-End
-
-Template VeryHardAwp
-	Skill = 89
-	Rank = 1400
-	Aggression = 80
-	ReactionTime = 0.12
-	Cost = 3
-	Difficulty = HARD
-	VoicePitch = 92
-	AimFocusInitial = 0.40
-	AimFocusDecay = 0.25
+	AimFocusInitial = 0.32
+	AimFocusDecay = 0.22
 	AimFocusOffsetScale = 0.18
-	AimfocusInterval = 0.25
+	AimfocusInterval = 0.23
 End
 
 Template HardRifle
@@ -300,9 +300,10 @@ End
 
 // ERA-CALIBRATED 64-TEAM PROFILES
 
-// Internal names match CS Match Tracker v22.11.3 exactly.
-// 2026 roster/form update: October 24, 2026.
-// Incoming player tiers are provisional; historical era profiles and shared templates preserved.
+// Existing internal names preserved. See companion roster manifest for seven additions.
+// 2026 roster/form update: December 8, 2026.
+// Incoming players assigned definite tiers; historical era profiles and shared templates preserved.
+// Loans, trials and event stand-ins are identified in the companion review and manifest.
 // Tiers reflect real-world 2026 form; Season 1 simulation results were not used.
 
 //----------------------------------------------------------------------------
@@ -313,9 +314,9 @@ ExpertAwp+Sniper try
 	Teamwork = 90
 End
 
-HardRifle+RifleT n1ssim
-	Aggression = 76
-	Teamwork = 86
+HardRifle+RifleT ksloks
+	Aggression = 60
+	Teamwork = 90
 End
 
 ExpertRifle+RifleT latto
@@ -328,7 +329,7 @@ VeryHardRifle+RifleT dumau
 	Teamwork = 86
 End
 
-HardRifle+RifleT arT
+Tough+RifleT arT
 	Aggression = 100
 	Teamwork = 84
 End
@@ -351,7 +352,7 @@ HardRifle+RifleT s1n
 	Teamwork = 94
 End
 
-VeryHardRifle+RifleT Swisher
+HardRifle+RifleT Swisher
 	Aggression = 84
 	Teamwork = 82
 End
@@ -384,7 +385,7 @@ VeryHardAwp+Sniper jambo
 	Teamwork = 84
 End
 
-HardRifle+RifleT fEAR
+Tough+RifleT fEAR
 	Aggression = 58
 	Teamwork = 96
 End
@@ -392,7 +393,7 @@ End
 //----------------------------------------------------------------------------
 // MIBR 2026 | Team tier B
 
-VeryHardRifle+RifleT venomzera
+HardRifle+RifleT venomzera
 	Aggression = 78
 	Teamwork = 82
 End
@@ -407,7 +408,7 @@ HardRifle+RifleT tomaszin
 	Teamwork = 86
 End
 
-HardAwp+Sniper nqz
+VeryHardAwp+Sniper nqz
 	Aggression = 66
 	Teamwork = 86
 End
@@ -448,7 +449,7 @@ End
 //----------------------------------------------------------------------------
 // B8 2026 | Team tier B
 
-HardAwp+Sniper s1zzi
+VeryHardAwp+Sniper s1zzi
 	Aggression = 62
 	Teamwork = 86
 End
@@ -468,7 +469,7 @@ VeryHardRifle+RifleT npl
 	Teamwork = 88
 End
 
-HardRifle+RifleT alex666
+Tough+RifleT alex666
 	Aggression = 84
 	Teamwork = 80
 End
@@ -496,9 +497,9 @@ VeryHardRifle+RifleT biguzera
 	Teamwork = 94
 End
 
-HardRifle+RifleT Tatu
-	Aggression = 74
-	Teamwork = 88
+VeryHardRifle+RifleT gtw
+	Aggression = 60
+	Teamwork = 90
 End
 
 //----------------------------------------------------------------------------
@@ -699,7 +700,7 @@ HardRifle+RifleT Techno
 	Teamwork = 88
 End
 
-HardRifle+RifleT bLitz
+VeryHardRifle+RifleT bLitz
 	Aggression = 80
 	Teamwork = 94
 End
@@ -778,7 +779,7 @@ VeryHardAwp+Sniper r1nkle
 	Teamwork = 84
 End
 
-VeryHardRifle+RifleT NertZ
+ExpertRifle+RifleT NertZ
 	Aggression = 80
 	Teamwork = 84
 End
@@ -997,7 +998,7 @@ EliteRifle+RifleT donk
 	AimfocusInterval = 0.025
 End
 
-HardRifle+RifleT zont1x
+VeryHardRifle+RifleT zont1x
 	Aggression = 42
 	Teamwork = 94
 End
@@ -1055,7 +1056,7 @@ ExpertRifle+RifleT ropz
 	AimfocusInterval = 0.038
 End
 
-HardRifle+RifleT apEX
+Tough+RifleT apEX
 	Aggression = 90
 	Teamwork = 94
 End
@@ -1088,7 +1089,7 @@ ExpertRifle+RifleT NiKo
 	Teamwork = 82
 End
 
-HardRifle+RifleT karrigan
+Tough+RifleT karrigan
 	Aggression = 76
 	Teamwork = 100
 End
@@ -1101,22 +1102,22 @@ ExpertRifle+RifleT YEKINDAR
 	Teamwork = 66
 End
 
-ExpertAwp+Sniper molodoy
+EliteAwp+Sniper molodoy
 	Aggression = 70
 	Teamwork = 82
 End
 
-HardAwp+Sniper FalleN
+HardRifle+RifleT FalleN
 	Aggression = 48
 	Teamwork = 98
 End
 
-ExpertRifle+RifleT KSCERATO
+EliteRifle+RifleT KSCERATO
 	Aggression = 58
 	Teamwork = 90
 End
 
-VeryHardRifle+RifleT yuurih
+HardRifle+RifleT yuurih
 	Aggression = 72
 	Teamwork = 86
 End
@@ -1312,12 +1313,12 @@ VeryHardRifle+RifleT xfl0ud_2026
 	Teamwork = 92
 End
 
-VeryHardRifle+RifleT dem0n_2026
+ExpertRifle+RifleT dem0n_2026
 	Aggression = 80
 	Teamwork = 84
 End
 
-HardRifle+RifleT Krabeni_2026
+VeryHardRifle+RifleT Krabeni_2026
 	Aggression = 74
 	Teamwork = 86
 End
@@ -1331,7 +1332,7 @@ End
 //----------------------------------------------------------------------------
 // 9z 2026 | Team tier B
 
-HardRifle+RifleT max_2026
+Tough+RifleT max_2026
 	Aggression = 48
 	Teamwork = 98
 End
@@ -1341,12 +1342,12 @@ VeryHardRifle+RifleT dgt_2026
 	Teamwork = 84
 End
 
-HardRifle+RifleT meyern_2026
-	Aggression = 68
-	Teamwork = 88
+HardAwp+Sniper history_2026
+	Aggression = 60
+	Teamwork = 90
 End
 
-VeryHardAwp+Sniper luchov_2026
+VeryHardRifle+RifleT luchov_2026
 	Aggression = 58
 	Teamwork = 88
 End
@@ -1387,14 +1388,14 @@ End
 //----------------------------------------------------------------------------
 // Astralis 2026 | Team tier B
 
-HardRifle+RifleT siuhy_2026
+Tough+RifleT siuhy_2026
 	Aggression = 55
 	Teamwork = 96
 End
 
-HardRifle+RifleT cmtry_2026_astralis
+HardRifle+RifleT Anlelele_2026
 	Aggression = 60
-	Teamwork = 94
+	Teamwork = 90
 End
 
 
@@ -1465,7 +1466,7 @@ HardRifle+RifleT zweih_2026
 	Teamwork = 84
 End
 
-VeryHardRifle+RifleT HObbit_2026
+HardRifle+RifleT HObbit_2026
 	Aggression = 72
 	Teamwork = 92
 End
@@ -1502,7 +1503,7 @@ End
 //----------------------------------------------------------------------------
 // Liquid 2026 | Team tier B
 
-VeryHardRifle+RifleT NAF_2026
+ExpertRifle+RifleT NAF_2026
 	Aggression = 40
 	Teamwork = 92
 End
@@ -1642,7 +1643,7 @@ End
 //----------------------------------------------------------------------------
 // BC.Game 2026 | Team tier B
 
-VeryHardAwp+Sniper s1mple_2026
+ExpertAwp+Sniper s1mple_2026
 	Aggression = 84
 	Teamwork = 78
 End
@@ -1662,7 +1663,7 @@ ExpertRifle+RifleT Senzu_2026
 	Teamwork = 80
 End
 
-HardRifle+RifleT mzinho_2026
+VeryHardRifle+RifleT mzinho_2026
 	Aggression = 72
 	Teamwork = 86
 End
@@ -1922,12 +1923,12 @@ End
 //----------------------------------------------------------------------------
 // Lynn Vision 2026 | Team tier C
 
-Tough+RifleT Westmelon_2026
+HardRifle+RifleT Westmelon_2026
 	Aggression = 76
 	Teamwork = 84
 End
 
-HardRifle+RifleT z4KR_2026
+HardAwp+Sniper z4KR_2026
 	Aggression = 68
 	Teamwork = 90
 End
@@ -1937,12 +1938,12 @@ VeryHardRifle+RifleT Starry_2026
 	Teamwork = 84
 End
 
-Tough+RifleT EmiliaQAQ_2026
+HardRifle+RifleT EmiliaQAQ_2026
 	Aggression = 82
 	Teamwork = 82
 End
 
-Tough+Sniper C4LLM3SU3_2026
+HardRifle+RifleT C4LLM3SU3_2026
 	Aggression = 58
 	Teamwork = 88
 End
@@ -1960,17 +1961,17 @@ VeryHardAwp+Sniper Jee_2026
 	Teamwork = 88
 End
 
-Tough+RifleT Mercury_2026
+HardRifle+RifleT Mercury_2026
 	Aggression = 84
 	Teamwork = 82
 End
 
-Tough+RifleT Moseyuh_2026
-	Aggression = 78
-	Teamwork = 84
+VeryHardRifle+RifleT L1haNg_2026
+	Aggression = 60
+	Teamwork = 90
 End
 
-Tough+RifleT Zero_2026
+HardRifle+RifleT Zero_2026
 	Aggression = 64
 	Teamwork = 92
 End
@@ -1978,17 +1979,17 @@ End
 //----------------------------------------------------------------------------
 // JiJieHao 2026 | Team tier C
 
-Tough+RifleT m1N1_2026
+HardAwp+Sniper m1N1_2026
 	Aggression = 78
 	Teamwork = 84
 End
 
-Tough+RifleT sinnopsyy_2026
+HardRifle+RifleT sinnopsyy_2026
 	Aggression = 48
 	Teamwork = 98
 End
 
-Tough+RifleT Bibu_2026
+HardRifle+RifleT Bibu_2026
 	Aggression = 66
 	Teamwork = 90
 End
@@ -1998,7 +1999,7 @@ VeryHardRifle+RifleT CacaNito_2026
 	Teamwork = 84
 End
 
-Tough+Sniper 0SAMAS_2026
+HardRifle+RifleT 0SAMAS_2026
 	Aggression = 58
 	Teamwork = 88
 End
@@ -2006,27 +2007,27 @@ End
 //----------------------------------------------------------------------------
 // HOTU 2026 | Team tier C
 
-HardRifle+RifleT n0rb3r7_2026
+VeryHardRifle+RifleT n0rb3r7_2026
 	Aggression = 58
 	Teamwork = 92
 End
 
-Tough+Sniper kade0_2026
+HardRifle+RifleT kade0_2026
 	Aggression = 58
 	Teamwork = 88
 End
 
-Tough+RifleT mizu_2026
+HardRifle+RifleT mizu_2026
 	Aggression = 80
 	Teamwork = 84
 End
 
-Tough+RifleT dwushka_2026
+HardRifle+RifleT dwushka_2026
 	Aggression = 64
 	Teamwork = 92
 End
 
-Tough+RifleT frontales_2026
+HardAwp+Sniper frontales_2026
 	Aggression = 76
 	Teamwork = 86
 End
@@ -2049,9 +2050,9 @@ HardRifle+RifleT zeRRoFIX_2026
 	Teamwork = 90
 End
 
-Tough+RifleT onic_2026
-	Aggression = 80
-	Teamwork = 82
+HardRifle+RifleT 3ippoch_2026
+	Aggression = 60
+	Teamwork = 90
 End
 
 VeryHardRifle+RifleT Dawy_2026
@@ -2077,7 +2078,7 @@ Tough+RifleT sFade8_2026
 	Teamwork = 82
 End
 
-VeryHardRifle+RifleT AW_2026
+HardRifle+RifleT AW_2026
 	Aggression = 58
 	Teamwork = 88
 End
@@ -2091,14 +2092,14 @@ End
 //----------------------------------------------------------------------------
 // SAW 2026 | Team tier C
 
-Tough+RifleT MUTiRiS_2026
+HardRifle+RifleT MUTiRiS_2026
 	Aggression = 48
 	Teamwork = 98
 End
 
-Tough+RifleT NOPEEj_2026
-	Aggression = 80
-	Teamwork = 84
+HardRifle+RifleT Jayy2s_2026
+	Aggression = 60
+	Teamwork = 90
 End
 
 VeryHardAwp+Sniper story_2026
@@ -2106,12 +2107,12 @@ VeryHardAwp+Sniper story_2026
 	Teamwork = 90
 End
 
-Tough+RifleT ewjerkz_2026
+VeryHardRifle+RifleT ewjerkz_2026
 	Aggression = 84
 	Teamwork = 82
 End
 
-Tough+RifleT krazy_2026
+HardRifle+RifleT krazy_2026
 	Aggression = 66
 	Teamwork = 90
 End
@@ -2129,7 +2130,7 @@ HardRifle+RifleT Xant3r_2026
 	Teamwork = 84
 End
 
-Tough+RifleT robo_2026
+HardRifle+RifleT robo_2026
 	Aggression = 62
 	Teamwork = 92
 End
@@ -2139,7 +2140,7 @@ VeryHardAwp+Sniper khaN_2026
 	Teamwork = 88
 End
 
-HardRifle+RifleT syph0_2026
+VeryHardRifle+RifleT syph0_2026
 	Aggression = 76
 	Teamwork = 86
 End
@@ -2841,4 +2842,48 @@ End
 HardRifle+RifleT cmtry_2026
 	Aggression = 60
 	Teamwork = 94
+End
+
+// December 8, 2026: outgoing profiles retained as reserves / archived stints.
+
+// n1ssim | Legacy 2026 | Benched; previous stint retained.
+HardRifle+RifleT n1ssim
+	Aggression = 76
+	Teamwork = 86
+End
+
+// cmtry_2026_astralis | Astralis 2026 | Returned to FUT bench; Astralis stint archived.
+HardRifle+RifleT cmtry_2026_astralis
+	Aggression = 60
+	Teamwork = 94
+End
+
+// Tatu | paiN 2026 | Benched; previous stint retained.
+HardRifle+RifleT Tatu
+	Aggression = 74
+	Teamwork = 88
+End
+
+// NOPEEj_2026 | SAW 2026 | Benched; previous stint retained.
+HardRifle+RifleT NOPEEj_2026
+	Aggression = 80
+	Teamwork = 84
+End
+
+// Moseyuh_2026 | TYLOO 2026 | Benched; previous stint retained.
+HardRifle+RifleT Moseyuh_2026
+	Aggression = 78
+	Teamwork = 84
+End
+
+// meyern_2026 | 9z 2026 | Benched; previous stint retained.
+HardAwp+Sniper meyern_2026
+	Aggression = 68
+	Teamwork = 88
+End
+
+// onic_2026 | Inner Circle 2026 | Temporarily inactive for recovery.
+HardRifle+RifleT onic_2026
+	Aggression = 80
+	Teamwork = 82
 End

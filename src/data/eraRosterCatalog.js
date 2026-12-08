@@ -1,6 +1,6 @@
 import { makeUniqueInternalPlayerName } from "../utils/playerIdentity.js";
 
-export const ROSTER_CATALOG_VERSION = 2214;
+export const ROSTER_CATALOG_VERSION = 2215;
 
 const current = (name, era, players, aliases = [], shortName = name.replace(/\s+\d{4}$/, "")) => ({
   name, era: String(era), players, aliases, shortName, preserveNames: true,
@@ -11,13 +11,13 @@ const expansion = (name, era, players, shortName = name.replace(/\s+\d{4}$/, "")
 });
 
 export const ERA_ROSTER_CATALOG = [
-  current("Legacy 2026", 2026, ["try", "n1ssim", "latto", "dumau", "arT"], ["Legacy"]),
+  current("Legacy 2026", 2026, ["try", { displayName: "ksloks", internalName: "ksloks" }, "latto", "dumau", "arT"], ["Legacy"]),
   current("M80 2026", 2026, ["Lake", "JBa", "s1n", "Swisher", "slaxz-"], ["M80"]),
   current("fnatic 2026", 2026, ["mazay", "cairne", "jackasmo", "jambo", "fEAR"]),
   current("MIBR 2026", 2026, ["venomzera", "insani", "tomaszin", "nqz", "LNZ"], ["MIBR"]),
   current("Envy 2026", 2026, ["Graviti", "Kursy", "misutaaa", "Lucky", "Maka"], ["3DMAX", "3DMAX 2026"]),
   current("B8 2026", 2026, ["s1zzi", "esenthial", "kensizor", "npl", "alex666"], ["B8"]),
-  current("paiN 2026", 2026, ["snow", "saffee", "Rkzinho", "biguzera", "Tatu"], ["paiN"]),
+  current("paiN 2026", 2026, ["snow", "saffee", "Rkzinho", "biguzera", { displayName: "gtw", internalName: "gtw" }], ["paiN"]),
   current("GamerLegion 2023", 2023, [{ displayName: "siuhy", internalName: "siuhy_2023" }, "isak", "Keoz", "acoR", "iM"], ["GamerLegion Legacy"]),
   current("Eternal Fire 2024", 2024, [{ displayName: "XANTARES", internalName: "XANTARES_2024" }, "Calyx", "Wicadia", "MAJ3R", "woxic"], ["Eternal Fire Legacy"]),
   current("Outsiders 2022", 2022, ["Qikert", "n0rb3r7", "fame", "FL1T", "Jame"]),
@@ -47,9 +47,9 @@ export const ERA_ROSTER_CATALOG = [
   expansion("FaZe 2022", 2022, ["karrigan", "Twistzz", "broky", "ropz", "rain"]),
   expansion("G2 2023", 2023, ["HooXi", "huNter-", "NiKo", "jks", "m0NESY"]),
   expansion("FUT 2026", 2026, ["xfl0ud", "dem0n", "Krabeni", { displayName: "SunPayus", internalName: "SunPayus_2026" }, "dziugss"]),
-  expansion("9z 2026", 2026, ["max", "dgt", "meyern", "luchov", "HUASOPEEK"]),
+  expansion("9z 2026", 2026, ["max", "dgt", { displayName: "history", internalName: "history_2026" }, "luchov", "HUASOPEEK"]),
   expansion("FaZe 2026", 2026, ["frozen", "Twistzz", "Neityu", "jcobbb", "JBOEN"]),
-  expansion("Astralis 2026", 2026, [{ displayName: "siuhy", internalName: "siuhy_2026" }, "phzy", { displayName: "cmtry", internalName: "cmtry_2026_astralis" }, "Staehr", "ryu"]),
+  expansion("Astralis 2026", 2026, [{ displayName: "siuhy", internalName: "siuhy_2026" }, "phzy", { displayName: "Anlelele", internalName: "Anlelele_2026" }, "Staehr", "ryu"]),
   expansion("BETBOOM 2026", 2026, ["Boombl4", "zorte", "S1ren", "d1Ledez", "Magnojez"]),
   expansion("PARIVISION 2026", 2026, ["FL1T", "Jame", "xiELO", "zweih", "HObbit"]),
   expansion("GamerLegion 2026", 2026, [{ displayName: "shalfey", internalName: "shalfey_2026" }, "REZ", "Tauson", "FL4MUS", "hypex"]),
@@ -69,12 +69,12 @@ export const ERA_ROSTER_CATALOG = [
   expansion("NRG 2019", 2019, ["stanislaw", "tarik", "Brehze", "Ethan", "CeRq"]),
   expansion("Complexity 2020", 2020, ["blameF", "k0nfig", "poizon", "RUSH", "oBo"]),
   expansion("Lynn Vision 2026", 2026, ["Westmelon", "z4KR", "Starry", "EmiliaQAQ", "C4LLM3SU3"]),
-  expansion("TYLOO 2026", 2026, ["JamYoung", "Jee", "Mercury", "Moseyuh", "Zero"]),
+  expansion("TYLOO 2026", 2026, ["JamYoung", "Jee", "Mercury", { displayName: "L1haNg", internalName: "L1haNg_2026" }, "Zero"]),
   expansion("JiJieHao 2026", 2026, ["m1N1", "sinnopsyy", "Bibu", "CacaNito", "0SAMAS"]),
   expansion("HOTU 2026", 2026, ["n0rb3r7", "kade0", "mizu", "dwushka", "frontales"]),
-  expansion("Inner Circle 2026", 2026, ["cptkurtka023", "headtr1ck", "zeRRoFIX", "onic", "Dawy"]),
+  expansion("Inner Circle 2026", 2026, ["cptkurtka023", "headtr1ck", "zeRRoFIX", { displayName: "3ippoch", internalName: "3ippoch_2026" }, "Dawy"]),
   expansion("magic 2026", 2026, ["MaSvAl", "sFade8", "AW", { displayName: "lattykk", internalName: "lattykk_2026" }, "tenzy"]),
-  expansion("SAW 2026", 2026, ["MUTiRiS", "NOPEEj", "story", "ewjerkz", "krazy"]),
+  expansion("SAW 2026", 2026, ["MUTiRiS", { displayName: "Jayy2s", internalName: "Jayy2s_2026" }, "story", "ewjerkz", "krazy"]),
   expansion("Nemiga 2026", 2026, ["KaiR0N-", "Xant3r", "robo", "khaN", "syph0"]),
 ];
 

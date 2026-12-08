@@ -1,3 +1,4 @@
+import {applyRosterProfileRelease, ROSTER_PROFILE_MARKER} from '../src/utils/rosterProfileRelease.js';
 import { planSeasonTwoWorlds, WORLDS_SETUP_MARKER } from "./migrations/seasonTwoWorlds.js";
 import { reconstructTournamentMapFromLog } from "../src/utils/tournamentLogRecovery.js";
 import { createHash } from "node:crypto";
@@ -1197,6 +1198,30 @@ export class TrackerDatabase {
     }catch(error){this.db.exec('ROLLBACK');throw error;}
     this.repairTournamentAwards({force:true});this.repairRankingPolicy();
     return {id:restored.id,team1Score:restored.team1Score,team2Score:restored.team2Score,winnerName:restored.winnerName,rounds:audit.completedRounds,matchedPlayers:result.snapshot.diagnostics.matchedPlayers,revision:this.getStateRevision()};
+  }
+
+  applyRosterProfileReleaseOnce() {
+    if (this.getMeta(ROSTER_PROFILE_MARKER, null)) return {applied:false,reason:'already-applied'};
+    const before = this.createBackup().data;
+    if (!before.teamDatabase.length) return {applied:false,reason:'empty-database'};
+    if (before.currentMatch || before.activeTournamentMatch) return {applied:false,reason:'match-in-progress'};
+    const now = new Date().toISOString();
+    const next = applyRosterProfileRelease(before, now);
+    const extras = this.getMeta('extraBackupData', {}) || {};
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const [table, rows] of [['teams', next.teamDatabase], ['players', next.playerDatabase]]) {
+        const upsert = this.db.prepare(`INSERT INTO ${table}(id,payload,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at`);
+        for (const row of rows) upsert.run(row.id, json(row), now);
+      }
+      this.setMeta('beforeRosterProfile261212', before.botProfileStore || null, now);
+      this.setMeta('extraBackupData', {...extras, botProfileStore:next.botProfileStore}, now);
+      this.setMeta(ROSTER_PROFILE_MARKER, {at:now,version:261212}, now);
+      this.setMeta('lastSyncedAt', now, now);
+      this.bumpStateRevision(now);
+      this.db.exec('COMMIT');
+    } catch(error) {this.db.exec('ROLLBACK'); throw error;}
+    return {applied:true,rosterReplacements:7,profiles:next.botProfileStore.profiles.length};
   }
 
   createSeasonTwoWorldsOnce() {

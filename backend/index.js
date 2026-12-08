@@ -79,6 +79,11 @@ if(!database.getMeta('seasonTwoWorlds261211',null) && database.getMeta('extraBac
   try{console.log('Season 2 Worlds setup:',database.createSeasonTwoWorldsOnce());}
   catch(error){console.error('Worlds setup was left unapplied:',error.message);}
 }
+if (!database.getMeta('rosterProfile261212', null) && database.getCollection('teams').length) {
+  const snapshot = backupManager.createBackup('before-roster-profile-v26.12.12');
+  if (!snapshot.ok) throw new Error('Cannot back up before roster/profile update.');
+  console.log('Roster and bot-profile release:', database.applyRosterProfileReleaseOnce());
+}
 backupManager.start();
 const startupStorageMaintenance = database.runStorageMaintenance({ keepRecentSessions: 12 });
 const startupRecovered =

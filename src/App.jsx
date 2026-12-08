@@ -1,3 +1,4 @@
+import {applyRosterProfileRelease} from './utils/rosterProfileRelease.js';
 import MatchDataRecovery from "./components/MatchDataRecovery.jsx";
 import { prepareRankingPolicy } from "./utils/rankingPolicy.js";
 import { auditSavedMatch } from "./utils/matchDataQuality.js";
@@ -1109,7 +1110,7 @@ function createAppBackup() {
 
 function restoreAppBackup(payload) {
   const restored =
-    normalizeFullBackup(payload);
+    applyRosterProfileRelease(normalizeFullBackup(payload));
   const restoredCurrentMatch = migrateSavedMatchTeamNames(restored.currentMatch);
   const restoredRoster = isEraRosterCatalogCurrent(restored.teamDatabase)
     ? {

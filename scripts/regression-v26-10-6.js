@@ -41,14 +41,14 @@ for (const name of ['cmtry', 'Senzu', 'mzinho', 'shalfey', 'lattykk', 'SunPayus'
 
 // Requested internal names on another team must not transfer old identity.
 const fixture = structuredClone(fresh);
-const cmtry = fixture.players.find(p => p.name === 'cmtry_2026_astralis');
-const oldId = cmtry.id;
-cmtry.teamId = fixture.teams.find(t => t.name === 'FUT 2026').id;
-cmtry.statsTeamId = cmtry.teamId;
-cmtry.versionLabel = '2026 · FUT';
+const transferred = fixture.players.find(p => p.name === 'Anlelele_2026');
+const oldId = transferred.id;
+transferred.teamId = fixture.teams.find(t => t.name === 'FUT 2026').id;
+transferred.statsTeamId = transferred.teamId;
+transferred.versionLabel = '2026 · FUT';
 const migration = applyEraRosterCatalog(fixture.teams, fixture.players);
 assert.equal(migration.players.find(p => p.id === oldId).active, false);
-assert.notEqual(migration.players.find(p => p.active && p.canonicalName === 'cmtry').id, oldId);
+assert.notEqual(migration.players.find(p => p.active && p.canonicalName === 'Anlelele').id, oldId);
 
 if (process.env.ROSTER_BACKUP) {
   const rows = fs.readFileSync(process.env.ROSTER_BACKUP, 'utf8').trim().split('\n').map(JSON.parse);
