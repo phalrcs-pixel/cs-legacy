@@ -1,6 +1,9 @@
+import {formatRoundSwing} from '../utils/matchSwing.js';
+import {compactSeriesMatches,loadSeriesDetails} from '../utils/seriesMatchDetails.js';
 import {
   Fragment,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -127,7 +130,7 @@ return (
               </div>
 
               <div className={"series-player-wpa player-wpa-v245 " + (Number(totals.totalWpa) >= 0 ? "positive" : "negative")}>
-                <strong>{Number(totals.totalWpa) >= 0 ? "+" : ""}{Number(totals.totalWpa || 0).toFixed(1)}%</strong>
+                <strong>{formatRoundSwing(totals.totalWpa)}</strong>
                 <span>Round Swing</span>
               </div>
 
@@ -166,7 +169,7 @@ return (
                   </div>
 
                   <div>
-                    <strong className={"player-wpa-v245 " + (Number(totals.totalWpa) >= 0 ? "positive" : "negative")}>{Number(totals.totalWpa) >= 0 ? "+" : ""}{Number(totals.totalWpa || 0).toFixed(1)}%</strong>
+                    <strong className={"player-wpa-v245 " + (Number(totals.totalWpa) >= 0 ? "positive" : "negative")}>{formatRoundSwing(totals.totalWpa)}</strong>
                     <span>Round Swing</span>
                   </div>
 
@@ -272,7 +275,7 @@ return (
                         <span>RTG</span>
                       </div>
                       <div>
-                        <strong className={"player-wpa-v245 " + (Number(map.wpa) >= 0 ? "positive" : "negative")}>{Number(map.wpa) >= 0 ? "+" : ""}{Number(map.wpa || 0).toFixed(1)}%</strong>
+                        <strong className={"player-wpa-v245 " + (Number(map.wpa) >= 0 ? "positive" : "negative")}>{formatRoundSwing(map.wpa)}</strong>
                         <span>Swing</span>
                       </div>
                     </div>
@@ -319,7 +322,7 @@ function AlignedSeriesStatsTable({
                     <td>{Number(totals.averageAdr || 0).toFixed(1)}</td>
                     <td>{totals.kasPercentage}%</td>
                     <td className={getRatingClass(totals.playerRating)}><strong>{totals.playerRating}</strong></td>
-                    <td><strong className={"player-wpa-v245 " + wpaClass}>{Number(totals.totalWpa) >= 0 ? "+" : ""}{Number(totals.totalWpa || 0).toFixed(1)}%</strong></td>
+                    <td><strong className={"player-wpa-v245 " + wpaClass}>{formatRoundSwing(totals.totalWpa)}</strong></td>
                     <td><button type="button" className="series-table-details-v246" onClick={() => togglePlayerDetails(player.name)}>View {isOpen ? "▲" : "▼"}</button></td>
                   </tr>
                   {isOpen && (
@@ -341,7 +344,7 @@ function AlignedSeriesStatsTable({
                               <div><strong>{map.totalKills}</strong><span>K</span></div>
                               <div><strong>{map.adr}</strong><span>ADR</span></div>
                               <div><strong className={getRatingClass(map.playerRating)}>{map.playerRating}</strong><span>RTG</span></div>
-                              <div><strong className={"player-wpa-v245 " + (Number(map.wpa) >= 0 ? "positive" : "negative")}>{Number(map.wpa) >= 0 ? "+" : ""}{Number(map.wpa || 0).toFixed(1)}%</strong><span>Swing</span></div>
+                              <div><strong className={"player-wpa-v245 " + (Number(map.wpa) >= 0 ? "positive" : "negative")}>{formatRoundSwing(map.wpa)}</strong><span>Swing</span></div>
                             </div>
                           ))}
                         </div>
@@ -504,7 +507,8 @@ function CompletedMapRepairControls({
 
 function SeriesDetailsPage({
   selectedSeries,
-  matchHistory,
+  matchHistory: summaryHistory = [],
+  loadMatchDetails,
   setPage,
   setSelectedHistoryMatch,
   setSummaryBackPage,
@@ -521,6 +525,24 @@ function SeriesDetailsPage({
   seasonStore = null,
   tournamentHistory = [],
 }) {
+  const [detailEntries,setDetailEntries]=useState({});
+  const [detailError,setDetailError]=useState('');
+  const [detailRetry,setDetailRetry]=useState(0);
+  const neededDetails=useMemo(()=>compactSeriesMatches(selectedSeries,summaryHistory),[selectedSeries,summaryHistory]);
+  useEffect(()=>{
+    if(!neededDetails.length || !loadMatchDetails)return;
+    let active=true;setDetailError('');
+    loadSeriesDetails(neededDetails,loadMatchDetails).then(result=>{
+      if(!active)return;
+      setDetailEntries(Object.fromEntries(result.entries.map(entry=>[entry.source.id,entry])));
+      if(result.failed)setDetailError('Some detailed match stats could not be loaded. Round Swing is unavailable until they load.');
+    });
+    return ()=>{active=false;};
+  },[neededDetails,loadMatchDetails,detailRetry]);
+  const matchHistory=useMemo(()=>summaryHistory.map(saved=>{
+    const entry=detailEntries[saved.id];return entry?.source===saved ? entry.value : saved;
+  }),[summaryHistory,detailEntries]);
+  const missingDetails=neededDetails.some(saved=>detailEntries[saved.id]?.source!==saved);
   const [
     openPlayerName,
     setOpenPlayerName,
@@ -930,6 +952,7 @@ const playerMapStatsCache = new Map();
 function getPlayerTotals(playerName, sideFilter = seriesSideFilter) {
   const cacheKey = playerName + "::" + sideFilter;
   if (playerTotalsCache.has(cacheKey)) return playerTotalsCache.get(cacheKey);
+  let swingAvailable=true;
   const combinedStats = {
     totalKills: 0,
     totalAssists: 0,
@@ -974,6 +997,7 @@ function getPlayerTotals(playerName, sideFilter = seriesSideFilter) {
       predictionHistory,
       seriesPrediction.mapPredictions?.[matchIndex]?.team1Probability || 0.5
     );
+    if(roundSwing.available===false)swingAvailable=false;
     const sideSwing = summarizePlayerRoundSwingBySide(currentMatch, roundSwing, sideFilter).get(String(player.id));
     combinedStats.roundSwingTotal += Number(sideSwing?.totalSwing) || 0;
     combinedStats.roundSwingRounds += Number(sideSwing?.roundsPlayed ?? roundSwing.roundsPlayed) || 0;
@@ -1028,7 +1052,7 @@ function getPlayerTotals(playerName, sideFilter = seriesSideFilter) {
         : totalAdr / mapsPlayed;
 
   combinedStats.isLogTracked = trackedMaps > 0;
-  combinedStats.totalWpa = combinedStats.roundSwingRounds
+  combinedStats.totalWpa = !swingAvailable ? null : combinedStats.roundSwingRounds
     ? (combinedStats.roundSwingTotal / combinedStats.roundSwingRounds) * 100
     : 0;
   const openingDuels = combinedStats.openingKills + combinedStats.openingDeaths;
@@ -1074,7 +1098,7 @@ function getPlayerMapStats(playerName, sideFilter = seriesSideFilter) {
         predictionHistory,
         seriesPrediction.mapPredictions?.[index]?.team1Probability || 0.5
       );
-      const wpa = (summarizePlayerRoundSwingBySide(currentMatch, roundSwing, sideFilter).get(String(player.id))?.wpa || 0) * 100;
+      const wpa = roundSwing.available===false ? null : (summarizePlayerRoundSwingBySide(currentMatch, roundSwing, sideFilter).get(String(player.id))?.wpa || 0) * 100;
 
       return {
         matchId: savedMatch.id,
@@ -1736,6 +1760,8 @@ return (
         </div>
       </section>
     )}
+
+      {missingDetails && <p role="status" className="season-note">{detailError || (loadMatchDetails ? 'Loading detailed match stats…' : 'Round Swing requires detailed match stats.')}{detailError && <button type="button" onClick={()=>setDetailRetry(n=>n+1)}>Retry loading stats</button>}</p>}
 
     {sortedTeam1Players.length > 0 && (
       <AlignedSeriesStatsTable

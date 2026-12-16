@@ -210,6 +210,8 @@ const initialMatch = {
   ],
 };
 
+function loadArchivedMatchDetails(id){return getBackendItem('matches',id);}
+
 function getSavedMatch() {
   const savedMatchString = localStorage.getItem(
     "savedCounterStrikeMatch"
@@ -3484,6 +3486,7 @@ setSummaryBackPage={
 {page === "series-details" && (
   <SeriesDetailsPage
     selectedSeries={selectedSeries}
+    loadMatchDetails={hostedBootstrap ? loadArchivedMatchDetails : undefined}
     matchHistory={matchHistory}
     setPage={setPage}
     setSelectedHistoryMatch={

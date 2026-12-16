@@ -209,7 +209,11 @@ function roundStateProbability({ teamId, alive1, alive2, ctTeamId, bombPlanted, 
   return teamId === "team-1" ? team1Probability : 1 - team1Probability;
 }
 
+export function formatRoundSwing(value){
+  return value==null || !Number.isFinite(Number(value)) ? '—' : `${Number(value)>=0?'+':''}${Number(value).toFixed(1)}%`;
+}
 export function calculatePlayerRoundSwing(match, swingAnalysis) {
+  if(match?.archiveCompact)return {available:false,rounds:[],players:[],roundsPlayed:0};
   const players = match?.players || [];
   const completedRounds = (match?.rounds || []).filter((round) => round?.winnerTeamId);
   const playerById = new Map(players.map((player) => [String(player.id), player]));
@@ -281,6 +285,7 @@ export function calculatePlayerRoundSwing(match, swingAnalysis) {
 }
 
 export function summarizePlayerRoundSwingBySide(match, roundSwing, sideFilter = "all") {
+  if(roundSwing?.available===false)return new Map();
   if (sideFilter === "all") {
     return new Map((roundSwing?.players || []).map((player) => [String(player.playerId), player]));
   }

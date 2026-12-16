@@ -1,3 +1,4 @@
+import {formatRoundSwing} from '../utils/matchSwing.js';
 import { Fragment, useMemo, useState } from "react";
 
 import {
@@ -145,7 +146,7 @@ function TeamStatsTable({
         <tbody>
           {players.map((player) => {
             const totals = getPlayerTotals(player.id, player.adr);
-            const playerWpaValue = playerWpaById.get(String(player.id))?.wpa || 0;
+            const playerWpaValue = playerWpaById.get(String(player.id))?.wpa ?? null;
             const isOpen = openPlayerId === player.id;
             const playerIsTracked = totals.isLogTracked;
             const weaponKills = Object.entries(totals.weaponKills || {})
@@ -218,7 +219,7 @@ function TeamStatsTable({
                     {totals.playerRating}
                   </td>
                   <td className={playerWpaValue >= 0 ? "player-wpa-v245 positive" : "player-wpa-v245 negative"}>
-                    {playerWpaValue >= 0 ? "+" : ""}{(playerWpaValue * 100).toFixed(1)}%
+                    {formatRoundSwing(playerWpaValue==null?null:playerWpaValue*100)}
                   </td>
                   <td>
                     <button
