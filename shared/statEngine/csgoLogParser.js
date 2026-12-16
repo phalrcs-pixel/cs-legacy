@@ -67,7 +67,26 @@ function getPlayersFromLine(line) {
   return players;
 }
 
-function getLatestMatchSegment(logText) {
+export function getCompletedLogSegments(logText) {
+  const text=String(logText || '');
+  const starts=[...text.matchAll(new RegExp(MATCH_START_PATTERN.source,'g'))].map(m=>m.index);
+  const endings=[...text.matchAll(new RegExp(GAME_OVER_PATTERN.source,'gi'))];
+  return endings.map(end=>{
+    const start=starts.filter(i=>i<end.index).at(-1) ?? 0;
+    const newline=text.indexOf('\n',end.index);
+    return text.slice(start,newline<0?text.length:newline);
+  });
+}
+function eventRosterMatches(text, players) {
+  const names=new Set((players || []).map(p=>normalizePlayerName(p.name)));
+  const observed=new Set();
+  for(const line of text.split(/\r?\n/)){
+    if(!line.includes(' killed ') && !line.includes(' attacked '))continue;
+    for(const p of getPlayersFromLine(line))observed.add(normalizePlayerName(p.name));
+  }
+  return names.size>0 && [...names].every(n=>observed.has(n)) && [...observed].every(n=>names.has(n));
+}
+function getLatestMatchSegment(logText, players) {
   const matches = [];
   MATCH_START_PATTERN.lastIndex = 0;
 
@@ -104,7 +123,10 @@ function getLatestMatchSegment(logText) {
       .find((index) => index <= lastGameOver.index);
 
     if (completedMatchStart !== undefined) {
-      return logText.slice(completedMatchStart);
+      const newline=logText.indexOf('\n',lastGameOver.index);
+      const completed=logText.slice(completedMatchStart,newline<0?logText.length:newline);
+      // Cleanup fallback may retain the finished game only for its own lineup.
+      return eventRosterMatches(completed,players) ? completed : latestSegment;
     }
   }
 
@@ -632,7 +654,12 @@ export function parseCsgoLog(
   const rounds = [];
   const matchedPlayerIds = new Set();
   const unknownLogPlayers = new Set();
-  const segment = getLatestMatchSegment(String(logText || ""));
+  let segment;
+  if(options.completedRosterSegment){
+    const candidates=getCompletedLogSegments(logText).filter(s=>eventRosterMatches(s,players));
+    if(candidates.length!==1)throw new Error(candidates.length ? 'Multiple completed matches have this roster. Select the specific match section.' : 'No completed match section matches all ten selected players.');
+    segment=candidates[0];
+  }else segment=getLatestMatchSegment(String(logText || ""),players);
   const lines = segment.split(/\r?\n/);
 
   // Logging can be enabled after the pistol round has already started. In

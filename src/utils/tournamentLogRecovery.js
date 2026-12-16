@@ -234,7 +234,7 @@ export function reconstructTournamentMapFromLog({
     rounds: [],
   };
 
-  const snapshot = parseCsgoLog(String(logText || ""), baseMatch);
+  const snapshot = parseCsgoLog(String(logText || ""), baseMatch, {completedRosterSegment:true});
 
   if (snapshot.diagnostics?.matchedPlayers !== roster.players.length) {
     const unknown = (snapshot.diagnostics?.unknownLogPlayers || []).join(", ");
