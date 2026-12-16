@@ -2,7 +2,7 @@ import {snapshotBotProfileForMatch} from './utils/botCalibration.js';
 import {applyRosterProfileRelease} from './utils/rosterProfileRelease.js';
 import MatchDataRecovery from "./components/MatchDataRecovery.jsx";
 import { prepareRankingPolicy } from "./utils/rankingPolicy.js";
-import { auditSavedMatch } from "./utils/matchDataQuality.js";
+import { auditSavedMatch, reusedCompletedLog } from "./utils/matchDataQuality.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 import HomePage from "./pages/HomePage";
@@ -2301,6 +2301,9 @@ function updateTournamentFromMatch(
 
 function finishMatch() {
   const quality=auditSavedMatch({match});
+  if(reusedCompletedLog(match,matchHistory,match.liveSessionToken)){
+    quality.valid=false;quality.issues.push('This log already belongs to another saved match.');
+  }
   if(!quality.valid && !match.testMode){
     window.alert(`Cannot save this match: ${quality.issues.join(" ")} Re-import the correct match log before ending the match.`);
     return;

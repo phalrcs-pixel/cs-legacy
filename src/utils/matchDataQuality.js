@@ -18,6 +18,17 @@ export function auditSavedMatch(saved) {
   if(score.completedRounds && a===0 && b===0) issues.push('A played match is recorded as 0–0.');
   if(score.completedRounds && !score.unmappedRounds && Number.isFinite(a) && Number.isFinite(b) && (a!==score.team1Score || b!==score.team2Score))
     issues.push('Saved score disagrees with completed round winners.');
+  // Validate observed events, not parser diagnostics populated from the selected roster.
+  if(match?.logTracking?.source === 'csgo-log') {
+    const names=new Set((match.players || []).flatMap(p=>[p.name,p.displayName]).filter(Boolean).map(norm));
+    const killers=(match.rounds || []).flatMap(r=>r.killFeed || []).map(e=>e.killerName).filter(Boolean);
+    const unknown=killers.filter(n=>!names.has(norm(n)));
+    if(unknown.length>=3 && unknown.length/Math.max(1,killers.length)>.15)
+      issues.push('Log player identities do not match the selected lineup.');
+    if(score.completedRounds>=10 && Number(match.logTracking?.diagnostics?.eventCounters?.damage)>0 &&
+       (match.players || []).length && match.players.every(p=>Number(p.adr || p.advancedStats?.totalDamage || 0)===0))
+      issues.push('Played log has damage events but all selected players have zero damage.');
+  }
   return {valid:issues.length===0,issues,...score};
 }
 // Reused logs and later rematches are not interchangeable with the original fixture.
@@ -42,4 +53,16 @@ export function verifiedRecoveryCandidate(target, candidate) {
   if(!score.completedRounds || score.unmappedRounds || score.team1Score===score.team2Score)return false;
   if(!(b.logTracking?.gameOver || candidate.status==='completed' || candidate.completedAt))return false;
   return auditSavedMatch({...candidate,team1Score:score.team1Score,team2Score:score.team2Score}).valid;
+}
+
+// Filename alone is insufficient: logs may rotate or share names on different hosts.
+export function completedLogIdentity(match) {
+  const log=match?.logTracking;
+  if(!log?.gameOver || !log.fileName || !log.gameOverDetails?.time)return null;
+  return JSON.stringify([log.fileName,log.gameOverDetails,log.diagnostics?.eventCounters || null]);
+}
+export function reusedCompletedLog(match, history, sessionId) {
+  const key=completedLogIdentity(match);
+  return key && history.find(saved=>String(saved.id)!==String(sessionId) &&
+    String(saved.match?.liveSessionToken || saved.id)!==String(sessionId) && completedLogIdentity(saved.match)===key);
 }

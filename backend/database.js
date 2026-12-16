@@ -6,7 +6,7 @@ import { reconstructTournamentMapFromLog } from "../src/utils/tournamentLogRecov
 import { createHash } from "node:crypto";
 import { rankingTimestamp } from "../src/utils/rankingTime.js";
 import { prepareRankingPolicy, RANKING_POLICY_VERSION } from "../src/utils/rankingPolicy.js";
-import { auditSavedMatch, isQuarantinedMatch, mappedRoundScore, verifiedRecoveryCandidate } from "../src/utils/matchDataQuality.js";
+import { auditSavedMatch, reusedCompletedLog, isQuarantinedMatch, mappedRoundScore, verifiedRecoveryCandidate } from "../src/utils/matchDataQuality.js";
 import { createPowerRankingSnapshot } from "../src/utils/competitiveBalance.js";
 import { findOriginalSeasonOne, ORIGINAL_SEASON_ONE_ID } from "./migrations/originalSeasonOne.js";
 import { lockedSeasonTournaments, lockTournamentAwards } from "../src/utils/seasonAwardLocks.js";
@@ -1019,6 +1019,14 @@ export class TrackerDatabase {
       throw new Error("Live match payload is missing sessionId.");
     }
 
+    if(payload?.match?.logTracking?.source==='csgo-log') {
+      const audit=auditSavedMatch({match:payload.match});
+      const reused=reusedCompletedLog(payload.match,this.getCollection('matches'),sessionId);
+      if(!audit.valid || reused) {
+        const error=new Error(reused ? 'This completed log already belongs to another match. Select the correct log.' : audit.issues.join(' '));
+        error.statusCode=422;throw error;
+      }
+    }
     const priorRow=this.db.prepare('SELECT payload FROM live_sessions WHERE session_id = ?').get(sessionId);
     const prior=priorRow ? parseJson(priorRow.payload,null) : null;
     if (payload.match) {
@@ -1085,12 +1093,13 @@ export class TrackerDatabase {
       }
       if(isQuarantinedMatch(saved))continue;
       const audit=auditSavedMatch(saved);
-      const event=tournaments.find(t=>t.id===saved.tournamentId);
+      const event=tournaments.find(t=>t.id===saved.tournamentId || [...(t.groupStage?.groups || []).flatMap(g=>g.matches || []),...(t.rounds || []).flatMap(r=>r.matches || [])].some(s=>(s.games || []).some(g=>g.completedMatchId===saved.id)));
       const series=[...(event?.groupStage?.groups || []).flatMap(g=>g.matches || []),...(event?.rounds || []).flatMap(r=>r.matches || [])]
         .find(s=>(s.games || []).some(g=>g.completedMatchId===saved.id));
-      const confirmedWinner=series?.bestOf===1 || saved.seriesBestOf===1 ? series?.winner?.name || null : null;
+      const wrongLog=audit.issues.some(i=>i.includes('Log player identities') || i.includes('zero damage'));
+      const confirmedWinner=!wrongLog && (series?.bestOf===1 || saved.seriesBestOf===1) ? series?.winner?.name || null : null;
       originals[saved.id] ||= saved;
-      updates.push({...saved,dataQuality:{status:'quarantined',issues:audit.issues,confirmedWinner,
+      updates.push({...saved,...(wrongLog && event ? {tournamentId:event.id,tournamentName:event.name} : {}),dataQuality:{status:'quarantined',issues:audit.issues,confirmedWinner,
         message:'Score and player statistics unavailable; excluded from competitive calculations pending a verified matching log.',
         detectedAt:new Date().toISOString(),searchedBackups:backupSnapshots.length,searchedSessions:sessions.length}});
     }
@@ -1111,7 +1120,15 @@ export class TrackerDatabase {
         const next=structuredClone(tournament);
         for(const series of [...(next.groupStage?.groups || []).flatMap(g=>g.matches || []),...(next.rounds || []).flatMap(r=>r.matches || [])]){
           for(const game of series.games || []){
-            if(blockedIds.has(game.completedMatchId))game.scoreUnavailable=true;
+            if(blockedIds.has(game.completedMatchId)){
+              game.scoreUnavailable=true;
+              const invalid=updates.find(m=>m.id===game.completedMatchId);
+              if(invalid?.dataQuality?.issues?.some(i=>i.includes('Log player identities') || i.includes('zero damage'))){
+                game.winner=null;
+                series.winner=null;series.team1SeriesWins=0;series.team2SeriesWins=0;series.status='Waiting';
+                series.dataReview={matchId:game.completedMatchId,message:'Wrong match log detected. Correct log required before this result can count.'};
+              }
+            }
             else if(updates.some(m=>m.id===game.completedMatchId&&m.dataQuality?.status==='recovered')){
               const saved=updates.find(m=>m.id===game.completedMatchId);game.team1Score=saved.team1Score;game.team2Score=saved.team2Score;delete game.scoreUnavailable;
             }
@@ -1183,12 +1200,13 @@ export class TrackerDatabase {
     const game=ref?.series.games.find(g=>g.completedMatchId===matchId);
     if(!game)throw new Error('The original bracket map link could not be verified.');
     const expectedFile=original.match?.logTracking?.fileName;
-    if(expectedFile && String(fileName).toLowerCase()!==String(expectedFile).toLowerCase())throw new Error('Choose the original log file recorded for this match.');
+    if(!original.dataQuality?.issues?.some(i=>i.includes('Log player identities') || i.includes('zero damage')) && expectedFile && String(fileName).toLowerCase()!==String(expectedFile).toLowerCase())throw new Error('Choose the original log file recorded for this match.');
     const result=reconstructTournamentMapFromLog({logText,fileName,selectedSeries:ref.series,game,tournament:nextTournament,matchHistory:history,playerDatabase:this.getCollection('players'),tournamentRef:ref,allowReplace:true});
     const recovered=result.completedMatch;
     const audit=auditSavedMatch(recovered);
+    if(reusedCompletedLog(recovered.match,history,original.id))throw new Error('This log already belongs to another match.');
     if(!audit.valid || audit.unmappedRounds || !audit.completedRounds)throw new Error('The log does not contain complete mapped round results.');
-    if(normalizeText(recovered.winnerName)!==normalizeText(game.winner))throw new Error('The recovered winner disagrees with the confirmed bracket result.');
+    if(game.winner && normalizeText(recovered.winnerName)!==normalizeText(game.winner))throw new Error('The recovered winner disagrees with the confirmed bracket result.');
     const completion=rankingTimestamp(recovered.completedAt),saved=rankingTimestamp(original.completedAt);
     if(!Number.isFinite(completion)||!Number.isFinite(saved)||completion<saved-5*60*1000||completion>saved+2*60*60*1000)throw new Error('The log is outside this fixture’s time window; a later rematch cannot replace it.');
     const now=new Date().toISOString(),digest=createHash('sha256').update(logText).digest('hex');
@@ -1197,6 +1215,14 @@ export class TrackerDatabase {
     restored.match.matchName=original.matchName;
     restored.match.liveSessionToken=original.match?.liveSessionToken || original.id;
     game.team1Score=restored.team1Score;game.team2Score=restored.team2Score;game.winner=restored.winnerName;delete game.scoreUnavailable;
+    if(ref.series.dataReview){
+      delete ref.series.dataReview;
+      ref.series.team1SeriesWins=ref.series.games.filter(g=>g.winner===ref.series.team1.name && !g.scoreUnavailable).length;
+      ref.series.team2SeriesWins=ref.series.games.filter(g=>g.winner===ref.series.team2.name && !g.scoreUnavailable).length;
+      const needed=Math.floor((ref.series.bestOf || 1)/2)+1;
+      ref.series.winner=ref.series.team1SeriesWins>=needed ? ref.series.team1 : ref.series.team2SeriesWins>=needed ? ref.series.team2 : null;
+      ref.series.status=ref.series.winner ? 'Completed' : 'In Progress';
+    }
     const originals=this.getMeta('quarantinedMatchOriginals',{})||{};originals[original.id] ||= original;
     const sources=this.getMeta('matchRecoveryLogSources',{})||{};sources[original.id]={fileName,sha256:digest,logText,recoveredAt:now};
     this.db.exec('BEGIN IMMEDIATE');
@@ -1441,6 +1467,8 @@ export class TrackerDatabase {
     if (alreadyStored) return { archived: false, reason: "already-stored", id: sessionId };
 
     const audit=auditSavedMatch({match});
+    if(reusedCompletedLog(match,existing,sessionId))audit.issues.push('Completed log already belongs to another match.');
+    audit.valid=audit.issues.length===0;
     if(!audit.valid){
       this.setMeta('lastArchiveValidation',{sessionId,issues:audit.issues,at:new Date().toISOString()});
       console.warn('Blocked inconsistent completed match archive:',sessionId,audit.issues);
