@@ -1,3 +1,4 @@
+import {RawLogArchive} from './rawLogArchive.js';
 import {recoverBotCalibration, snapshotBotProfileForMatch} from '../src/utils/botCalibration.js';
 import {LEGACY_BOT_CALIBRATION_EVIDENCE} from '../src/data/legacyBotCalibrationEvidence.js';
 import {applyRosterProfileRelease, ROSTER_PROFILE_MARKER} from '../src/utils/rosterProfileRelease.js';
@@ -522,6 +523,7 @@ export class TrackerDatabase {
       PRAGMA busy_timeout = 5000;
     `);
     this.migrate();
+    this.rawLogs=new RawLogArchive(this.db);
   }
 
   migrate() {
@@ -695,6 +697,7 @@ export class TrackerDatabase {
         Object.entries(data).filter(([key]) => !knownKeys.has(key))
       );
 
+      for(const row of backup.rawLogArchives || [])this.rawLogs.importRecord(row);
       this.setMeta("extraBackupData", extraBackupData, now);
       this.setMeta("formatVersion", Number(backup.version || 1), now);
       this.setMeta("lastSyncedAt", now, now);
@@ -982,7 +985,7 @@ export class TrackerDatabase {
   }
 
   createPublicData() {
-    const backup = this.createBackup();
+    const backup = this.createBackup({includeRawLogs:false});
     const sanitizeMatch = (item) => {
       if (!item || typeof item !== "object") return item;
       const { notes, favorite, ...rest } = item;
@@ -1217,6 +1220,7 @@ export class TrackerDatabase {
     if(game.winner && normalizeText(recovered.winnerName)!==normalizeText(game.winner))throw new Error('The recovered winner disagrees with the confirmed bracket result.');
     const completion=rankingTimestamp(recovered.completedAt),saved=rankingTimestamp(original.completedAt);
     if(!Number.isFinite(completion)||!Number.isFinite(saved)||completion<saved-5*60*1000||completion>saved+2*60*60*1000)throw new Error('The log is outside this fixture’s time window; a later rematch cannot replace it.');
+    this.rawLogs.archive(logText,fileName,'verified-recovery');
     const now=new Date().toISOString(),digest=createHash('sha256').update(logText).digest('hex');
     const restored={...original,...recovered,id:original.id,matchName:original.matchName,tournamentMatch:original.tournamentMatch,rankingPolicy:original.rankingPolicy,completedAt:new Date(completion).toISOString(),
       dataQuality:{status:'recovered',source:'original log verified against roster, map, winner and time',fileName,sha256:digest,recoveredAt:now}};
@@ -2649,6 +2653,15 @@ export class TrackerDatabase {
     return { liveMatch: null, updatedAt: now };
   }
 
+  seedRawLogArchives() {
+    let added=0;
+    const snapshot=this.getCompanionSnapshot().snapshot;
+    if(snapshot?.text)added+=this.rawLogs.archive(snapshot.text,snapshot.status?.fileName,'retained-companion');
+    for(const saved of Object.values(this.getMeta('matchRecoveryLogSources',{}) || {}))
+      if(saved?.logText)added+=this.rawLogs.archive(saved.logText,saved.fileName,'verified-recovery');
+    return {added,...this.rawLogs.stats()};
+  }
+
   setCompanionSnapshot(payload) {
     const now = new Date().toISOString();
     const previous = this.getSingleton("companionSnapshot") || {};
@@ -2660,6 +2673,8 @@ export class TrackerDatabase {
       receivedAt: now,
     };
 
+    // Archive raw evidence before parsed snapshots can be rejected or replaced.
+    if(next.text!==previous.text)this.rawLogs.archive(next.text,next.status?.fileName);
     this.db.prepare(`
       INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
@@ -2764,6 +2779,7 @@ export class TrackerDatabase {
         value: parseJson(row.payload, {}),
       };
     }
+    for(const value of this.rawLogs.exportRecords())yield {type:"rawLogArchive",value};
     yield { type: "end", exportedAt };
   }
 
@@ -2851,6 +2867,8 @@ export class TrackerDatabase {
             now
           );
           counts.tournaments += 1;
+        } else if (record?.type === "rawLogArchive") {
+          this.rawLogs.importRecord(record.value);
         } else if (record?.type === "end") {
           // Marker is informational; the transaction is committed after EOF.
         } else {
@@ -2886,7 +2904,7 @@ export class TrackerDatabase {
     }
   }
 
-  createBackup() {
+  createBackup({includeRawLogs=true}={}) {
     const active = this.getTournaments({ activeOnly: true })[0] || null;
     const tournaments = this.getTournaments();
     const activeId = active?.id || null;
@@ -2894,6 +2912,7 @@ export class TrackerDatabase {
 
     return {
       kind: "cs-legacy-backup",
+      ...(includeRawLogs ? {rawLogArchives:[...this.rawLogs.exportRecords()]} : {}),
       version: Number(this.getMeta("formatVersion", 1)) || 1,
       exportedAt: new Date().toISOString(),
       data: {

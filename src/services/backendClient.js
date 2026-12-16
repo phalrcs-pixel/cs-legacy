@@ -225,3 +225,11 @@ export function clearBackendLiveMatch() {
 export function restoreQuarantinedLog(matchId,logText,fileName){
   return requestJson(`/matches/${encodeURIComponent(matchId)}/restore-log`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({logText,fileName})});
 }
+
+export function getArchivedLogs({matchId='',search='',offset=0}={}){
+  return requestJson(`/raw-logs?${new URLSearchParams({matchId,search,offset:String(offset)})}`);
+}
+export function archivedLogDownloadUrl(id){return endpoint(`/raw-logs/${encodeURIComponent(id)}`);}
+export function restoreArchivedLog(matchId,archiveId){
+  return requestJson(`/matches/${encodeURIComponent(matchId)}/restore-log`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({archiveId})});
+}

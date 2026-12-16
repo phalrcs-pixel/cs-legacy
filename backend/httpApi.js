@@ -766,10 +766,30 @@ export function createBackendServer({
         return;
       }
 
+      if(request.method==='GET' && pathname===`${API_PREFIX}/raw-logs`){
+        if(!requireAdminOrSync(request,response))return;
+        const matchId=url.searchParams.get('matchId');
+        const match=matchId ? database.getCollection('matches').find(m=>m.id===matchId) : null;
+        if(matchId && !match){sendJson(response,404,{error:'Match not found.'});return;}
+        sendJson(response,200,{...database.rawLogs.stats(),logs:database.rawLogs.list({search:url.searchParams.get('search') || '',players:match?.match?.players,offset:Math.max(0,Number(url.searchParams.get('offset'))||0)})});return;
+      }
+      const archivedLogRoute=pathname.match(/^\/api\/v1\/raw-logs\/([a-f0-9]{64})$/);
+      if(request.method==='GET' && archivedLogRoute){
+        if(!requireAdminOrSync(request,response))return;
+        const log=database.rawLogs.get(archivedLogRoute[1]);
+        if(!log){sendJson(response,404,{error:'Archived log not found.'});return;}
+        response.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':`attachment; filename="archived-${log.id.slice(0,12)}.log"`,'Cache-Control':'no-store'});response.end(log.text);return;
+      }
+
       const restoreLogRoute=pathname.match(/^\/api\/v1\/matches\/([^/]+)\/restore-log$/);
       if(request.method==='POST' && restoreLogRoute){
         if(!requireAdminOrSync(request,response,{mutation:true}))return;
-        const body=await readJsonBody(request);
+        let body=await readJsonBody(request);
+        if(body?.archiveId){
+          const archived=database.rawLogs.get(body.archiveId);
+          if(!archived){sendJson(response,404,{error:'Archived log not found.'});return;}
+          body={logText:archived.text,fileName:archived.fileName};
+        }
         if(typeof body?.logText!=='string' || !body.logText.length || typeof body?.fileName!=='string'){
           sendJson(response,400,{error:'Choose the original CS:GO log file.'});return;
         }

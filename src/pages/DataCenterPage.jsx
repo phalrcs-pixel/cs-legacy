@@ -1,3 +1,4 @@
+import RawLogArchivePanel from '../components/RawLogArchivePanel.jsx';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { analyzeDataIntegrity } from "../utils/dataPortability";
 import {
@@ -226,6 +227,13 @@ function DataCenterPage({
 
     try {
       const payload = await readJsonFile(file);
+      if(backendStatus.state === 'connected' && Array.isArray(payload.rawLogArchives)){
+        if(!window.confirm('Restore this backup, including its saved CS:GO logs?'))return;
+        setBackendBusy(true);
+        try{await replaceBackendBackup(payload);showMessage('Backup and saved logs restored. Reloading Admin…','success');window.setTimeout(()=>window.location.reload(),700);}
+        finally{setBackendBusy(false);}
+        return;
+      }
       const confirmed = window.confirm(
         "Restore this legacy JSON backup? This replaces the tracker data currently stored in this browser."
       );
@@ -372,6 +380,8 @@ function DataCenterPage({
       {message && (
         <div className={`data-center-message ${messageType}`}>{message}</div>
       )}
+
+      <RawLogArchivePanel />
 
       <section className="backend-database-panel">
         <div className="backend-database-heading">

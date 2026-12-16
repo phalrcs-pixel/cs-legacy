@@ -89,6 +89,7 @@ if (!database.getMeta('botCalibrationRecovery261213', null) && database.getMeta(
   if(!snapshot.ok)throw new Error('Cannot back up before calibration recovery.');
   console.log('Per-player calibration recovery:',database.recoverBotCalibrationOnce(startupRecoverySnapshots));
 }
+console.log('Raw log archive:',database.seedRawLogArchives());
 backupManager.start();
 const startupStorageMaintenance = database.runStorageMaintenance({ keepRecentSessions: 12 });
 const startupRecovered =
