@@ -59,7 +59,7 @@ export function verifiedRecoveryCandidate(target, candidate) {
 export function completedLogIdentity(match) {
   const log=match?.logTracking;
   if(!log?.gameOver || !log.fileName || !log.gameOverDetails?.time)return null;
-  return JSON.stringify([log.fileName,log.gameOverDetails,log.diagnostics?.eventCounters || null]);
+  return JSON.stringify([String(log.fileName).toLowerCase().replace(/\(\d+\)(?=\.log$)/,''),log.gameOverDetails,log.diagnostics?.eventCounters || null]);
 }
 export function reusedCompletedLog(match, history, sessionId) {
   const key=completedLogIdentity(match);

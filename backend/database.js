@@ -1204,7 +1204,15 @@ export class TrackerDatabase {
     const result=reconstructTournamentMapFromLog({logText,fileName,selectedSeries:ref.series,game,tournament:nextTournament,matchHistory:history,playerDatabase:this.getCollection('players'),tournamentRef:ref,allowReplace:true});
     const recovered=result.completedMatch;
     const audit=auditSavedMatch(recovered);
-    if(reusedCompletedLog(recovered.match,history,original.id))throw new Error('This log already belongs to another match.');
+    const duplicate=reusedCompletedLog(recovered.match,history,original.id);
+    if(duplicate){
+      const roster=m=>(m?.players || []).map(p=>normalizeText(p.name)).sort();
+      const sameFixture=normalizeText(duplicate.matchName)===normalizeText(original.matchName) &&
+        normalizeText(duplicate.map)===normalizeText(original.map) &&
+        JSON.stringify(roster(duplicate.match))===JSON.stringify(roster(original.match)) &&
+        auditSavedMatch(duplicate).valid;
+      if(!sameFixture)throw new Error('This log already belongs to another match.');
+    }
     if(!audit.valid || audit.unmappedRounds || !audit.completedRounds)throw new Error('The log does not contain complete mapped round results.');
     if(game.winner && normalizeText(recovered.winnerName)!==normalizeText(game.winner))throw new Error('The recovered winner disagrees with the confirmed bracket result.');
     const completion=rankingTimestamp(recovered.completedAt),saved=rankingTimestamp(original.completedAt);
@@ -1224,10 +1232,12 @@ export class TrackerDatabase {
       ref.series.status=ref.series.winner ? 'Completed' : 'In Progress';
     }
     const originals=this.getMeta('quarantinedMatchOriginals',{})||{};originals[original.id] ||= original;
+    if(duplicate)originals[duplicate.id] ||= duplicate;
     const sources=this.getMeta('matchRecoveryLogSources',{})||{};sources[original.id]={fileName,sha256:digest,logText,recoveredAt:now};
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.db.prepare('UPDATE matches SET payload = ?, updated_at = ? WHERE id = ?').run(json(restored),now,original.id);
+      if(duplicate)this.db.prepare('DELETE FROM matches WHERE id = ?').run(duplicate.id);
       this.db.prepare('UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?').run(json(nextTournament),now,nextTournament.id);
       this.setMeta('quarantinedMatchOriginals',originals,now);this.setMeta('matchRecoveryLogSources',sources,now);
       this.bumpStateRevision(now);this.db.exec('COMMIT');

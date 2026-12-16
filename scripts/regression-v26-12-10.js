@@ -23,6 +23,12 @@ try{
  assert.equal(result.rounds,1);assert.equal(result.matchedPlayers,10);assert.equal(result.winnerName,'A team');
  assert.equal(synthetic.getCollection('matches')[0].completedAt,'2026-09-24T03:20:00.000Z');
  assert.equal(synthetic.getDataQualityIssues().length,0);
+ const alias=structuredClone(synthetic.getCollection('matches')[0]);alias.id='verified-alias';alias.match.liveSessionToken=alias.id;
+ synthetic.replaceBackup({data:{matchHistory:[original,alias],tournament:event,teamDatabase:event.teams,playerDatabase:players,tournamentHistory:[]}});
+ synthetic.repairMatchDataQuality();
+ synthetic.restoreQuarantinedMatchFromLog('target',text,'combined.log');
+ assert.equal(synthetic.getCollection('matches').length,1,'same fixture alias merged, not counted twice');
+ assert(synthetic.getMeta('quarantinedMatchOriginals')['verified-alias'],'merged alias evidence retained');
 }finally{synthetic.close();}
 // Full-roster real log integration is opt-in; no user log or backup is committed.
 if(process.env.REVIEW_LOG_FILE && process.env.REVIEW_PUBLIC_FILE){

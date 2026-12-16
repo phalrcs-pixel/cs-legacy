@@ -5,7 +5,7 @@ import {TrackerDatabase} from '../backend/database.js';
 const match={teams:[{id:'a',name:'A'},{id:'b',name:'B'}],players:[{id:'p',name:'alice',adr:80}],rounds:[{winnerTeamId:'a',killFeed:[{killerName:'intruder'},{killerName:'intruder'},{killerName:'intruder'}]}],logTracking:{source:'csgo-log',fileName:'one.log',gameOver:true,gameOverDetails:{time:'12:00',score1:1,score2:0}}};
 assert(!auditSavedMatch({match}).valid);
 const good=structuredClone(match);good.rounds[0].killFeed=[{killerName:'alice'}];assert(auditSavedMatch({match:good}).valid);
-assert(reusedCompletedLog(good,[{id:'old',match:good}],'new'));assert(!reusedCompletedLog(good,[{id:'old',match:good}],'old'));
+assert(reusedCompletedLog(good,[{id:'old',match:good}],'new'));const copied=structuredClone(good);copied.logTracking.fileName='one(1).log';assert(reusedCompletedLog(copied,[{id:'old',match:good}],'new'));assert(!reusedCompletedLog(good,[{id:'old',match:good}],'old'));
 const db=new TrackerDatabase(':memory:');try{
  assert.throws(()=>db.setLiveMatch({sessionId:'bad',match}),/identities/);
  db.replaceBackup({data:{matchHistory:[{id:'old',match:good}],teamDatabase:[],playerDatabase:[],tournamentHistory:[]}});
