@@ -2,7 +2,6 @@ import {formatRoundSwing} from '../utils/matchSwing.js';
 import { Fragment, useMemo, useState } from "react";
 
 import {
-  calculatePlayerStats,
   finalizePlayerStats,
 } from "../utils/playerStats";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
@@ -152,7 +151,7 @@ function TeamStatsTable({
             const weaponKills = Object.entries(totals.weaponKills || {})
               .sort(([, killsA], [, killsB]) => killsB - killsA)
               .slice(0, 8);
-            const clutchBreakdown = getClutchBreakdown(player);
+            const clutchBreakdown = getClutchBreakdown({ advancedStats: { clutchDetails: totals.clutchDetails } });
             const openingDuels = totals.openingKills + totals.openingDeaths;
             const openingSuccess =
               openingDuels === 0
@@ -276,12 +275,12 @@ function TeamStatsTable({
                                 })
                                 .join(" · ")}
                             </span>
-                            <span>
+                            {totals.ctSplit && <span>
                               CT: {totals.ctSplit?.kills || 0}/{totals.ctSplit?.assists || 0}/{totals.ctSplit?.deaths || 0} · {Number(totals.ctSplit?.adr || 0).toFixed(1)} ADR
-                            </span>
-                            <span>
+                            </span>}
+                            {totals.tSplit && <span>
                               T: {totals.tSplit?.kills || 0}/{totals.tSplit?.assists || 0}/{totals.tSplit?.deaths || 0} · {Number(totals.tSplit?.adr || 0).toFixed(1)} ADR
-                            </span>
+                            </span>}
                             <span>
                               Bomb: {totals.bombPlants || 0} plants · {totals.bombDefuses || 0} defuses
                             </span>
@@ -671,6 +670,8 @@ function SummaryPage({
   setMatch,
   setPage,
   readOnly,
+  // Edits here change only the live copy, so they stop once the result is saved.
+  resultSaved = false,
   updatePlayerAdr,
   resetMatch,
   backPage,
@@ -737,12 +738,7 @@ function SummaryPage({
       );
     }
 
-    if (sideFilter === "all") {
-      const rawStats = calculatePlayerStats(match, player);
-      return finalizePlayerStats(rawStats, Number(playerAdr) || 0, 1);
-    }
-
-    return buildPlayerStatsForSide(match, player, sideFilter);
+    return buildPlayerStatsForSide(match, { ...player, adr: Number(playerAdr) || 0 }, sideFilter);
   }
 
   const team1Players = match.players.filter(
@@ -1085,7 +1081,7 @@ function SummaryPage({
                     </h3>
                   </div>
                   <div className="summary-round-inspector-actions">
-                    {!readOnly && (
+                    {!readOnly && !resultSaved && (
                       <button type="button" onClick={() => setEditingRoundNumber(selectedRound.number)}>
                         Edit Round
                       </button>
@@ -1103,16 +1099,16 @@ function SummaryPage({
                     <span>Defuse: {selectedRound.bomb.defuserName || "Unknown"}</span>
                   )}
                   {selectedRound.clutch?.won && (
-                    <span>CLUTCH: {selectedRound.clutch.playerName} 1v{selectedRound.clutch.opponents}</span>
+                    <span>CLUTCH: {getPlayerDisplayName({ name: selectedRound.clutch.playerName })} 1v{selectedRound.clutch.opponents}</span>
                   )}
                   {(selectedRound.multiKills || []).map((item) => (
                     <span key={`${item.playerId}-${item.kills}`}>
-                      {item.kills >= 5 ? "ACE" : `${item.kills}K`}: {item.playerName}
+                      {item.kills >= 5 ? "ACE" : `${item.kills}K`}: {getPlayerDisplayName({ name: item.playerName })}
                     </span>
                   ))}
                   {(roundWpaByNumber.get(Number(selectedRound.number))?.contributions || []).slice(0, 3).map((entry) => (
                     <span className="round-player-wpa-v245" key={`wpa-${entry.playerId}`}>
-                      {entry.playerName} {entry.wpa >= 0 ? "+" : ""}{(entry.wpa * 100).toFixed(1)}% Swing
+                      {getPlayerDisplayName({ name: entry.playerName })} {entry.wpa >= 0 ? "+" : ""}{(entry.wpa * 100).toFixed(1)}% Swing
                     </span>
                   ))}
                 </div>
@@ -1128,7 +1124,7 @@ function SummaryPage({
               </div>
             )}
 
-            {editingRound && !readOnly && (
+            {editingRound && !readOnly && !resultSaved && (
               <RoundEditor
                 match={match}
                 round={editingRound}
@@ -1198,11 +1194,11 @@ function SummaryPage({
                       <div className="summary-round-feature-badges">
                         {roundWpa?.contributions?.[0] && (
                           <span className="round-player-wpa-v245">
-                            Swing {roundWpa.contributions[0].playerName} {roundWpa.contributions[0].wpa >= 0 ? "+" : ""}{(roundWpa.contributions[0].wpa * 100).toFixed(1)}%
+                            Swing {getPlayerDisplayName({ name: roundWpa.contributions[0].playerName })} {roundWpa.contributions[0].wpa >= 0 ? "+" : ""}{(roundWpa.contributions[0].wpa * 100).toFixed(1)}%
                           </span>
                         )}
                         {round.clutch?.won && (
-                          <span>CLUTCH {round.clutch.playerName} 1v{round.clutch.opponents}</span>
+                          <span>CLUTCH {getPlayerDisplayName({ name: round.clutch.playerName })} 1v{round.clutch.opponents}</span>
                         )}
                         {(round.multiKills || []).filter((item) => item.kills >= 3).map((item) => (
                           <span key={`${item.playerId}-${item.kills}`}>
@@ -1282,7 +1278,7 @@ function SummaryPage({
           getPlayerTotals={getPlayerTotals}
           getRatingClass={getRatingClass}
           mvpPlayerId={mvpPlayerId}
-          readOnly={readOnly}
+          readOnly={readOnly || resultSaved}
           updatePlayerAdr={updatePlayerAdr}
           setSelectedPlayerName={setSelectedPlayerName}
           setPlayerProfileBackPage={setPlayerProfileBackPage}
@@ -1310,7 +1306,7 @@ function SummaryPage({
           getPlayerTotals={getPlayerTotals}
           getRatingClass={getRatingClass}
           mvpPlayerId={mvpPlayerId}
-          readOnly={readOnly}
+          readOnly={readOnly || resultSaved}
           updatePlayerAdr={updatePlayerAdr}
           setSelectedPlayerName={setSelectedPlayerName}
           setPlayerProfileBackPage={setPlayerProfileBackPage}

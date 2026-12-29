@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { formatEventTime, getSavedMatchMvpName } from "../utils/tournamentProgress.js";
+import { rankingTimestamp } from "../utils/rankingTime.js";
 import { buildMatchHistoryEntries } from "../utils/seriesHistory.js";
 
 function normalize(value) {
@@ -10,7 +12,7 @@ function getMatchPlayers(savedMatch) {
 }
 
 function historyTime(value) {
-  const parsed = new Date(value || 0).getTime();
+  const parsed = rankingTimestamp(value);
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
@@ -151,7 +153,7 @@ function MatchHistoryPage({
 
     return [...result].sort((a, b) => {
       if (sortOrder === "oldest") {
-        return new Date(a.completedAt || 0) - new Date(b.completedAt || 0);
+        return (rankingTimestamp(a.completedAt) || 0) - (rankingTimestamp(b.completedAt) || 0);
       }
       if (sortOrder === "closest") {
         const marginA = Math.abs((a.team1Score || 0) - (a.team2Score || 0));
@@ -163,7 +165,7 @@ function MatchHistoryPage({
         const marginB = Math.abs((b.team1Score || 0) - (b.team2Score || 0));
         return marginB - marginA;
       }
-      return new Date(b.completedAt || 0) - new Date(a.completedAt || 0);
+      return (rankingTimestamp(b.completedAt) || 0) - (rankingTimestamp(a.completedAt) || 0);
     });
   }, [
     matchHistory,
@@ -395,7 +397,7 @@ function MatchHistoryPage({
                 const team2Won = entry.winnerName === entry.team2Name;
                 return (
                   <article className={`match-history-card history-series-card ${entry.favorite ? "favorite" : ""}`} key={entry.key}>
-                    <div className="match-history-card-top"><div><span>{format} · {entry.maps.length} map{entry.maps.length === 1 ? "" : "s"}</span><h2>{entry.team1Name} vs {entry.team2Name}</h2></div>{entry.completedAt && <span className="match-history-date">{entry.completedAt}</span>}</div>
+                    <div className="match-history-card-top"><div><span>{format} · {entry.maps.length} map{entry.maps.length === 1 ? "" : "s"}</span><h2>{entry.team1Name} vs {entry.team2Name}</h2></div>{entry.completedAt && <span className="match-history-date">{formatEventTime(entry.completedAt)}</span>}</div>
                     <div className="match-history-tournament-tag">{entry.tournamentName}{entry.tournamentRound ? ` · ${entry.tournamentRound}` : ""}</div>
                     <div className="match-history-scoreboard">
                       <div className={team1Won ? "match-history-team winner" : "match-history-team"}><span>{entry.team1Name}</span><strong>{entry.team1Score}</strong></div>
@@ -419,7 +421,7 @@ function MatchHistoryPage({
                       <h2>{savedMatch.matchName || "Untitled Match"}</h2>
                     </div>
                     <div className="match-history-card-top-actions">
-                      {savedMatch.completedAt && <span className="match-history-date">{savedMatch.completedAt}</span>}
+                      {savedMatch.completedAt && <span className="match-history-date">{formatEventTime(savedMatch.completedAt)}</span>}
                       {!readOnly && (
                         <button
                           type="button"
@@ -452,7 +454,7 @@ function MatchHistoryPage({
 
                   <div className="match-history-meta">
                     <div><span>Winner</span><strong>{savedMatch.winnerName || "Tie"}</strong></div>
-                    <div><span>MVP</span><strong>{savedMatch.mvpName || "N/A"}</strong></div>
+                    <div><span>MVP</span><strong>{getSavedMatchMvpName(savedMatch) || "N/A"}</strong></div>
                   </div>
 
                   {savedMatch.isUpset && (

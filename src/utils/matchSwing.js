@@ -10,8 +10,23 @@ function isMapFinished(score1, score2) {
   return Math.max(score1, score2) >= 19 && Math.abs(score1 - score2) >= 2;
 }
 
-function historicalCtRoundRate(matchHistory, mapName) {
+// Scanning the whole history once per match made season pages take many seconds.
+// The rate only depends on the history and the map, so remember it per history.
+const ctRoundRateCache = new WeakMap();
+
+export function historicalCtRoundRate(matchHistory, mapName) {
   const wantedMap = normalizeMap(mapName);
+  if (!Array.isArray(matchHistory)) return computeCtRoundRate(matchHistory, wantedMap);
+  let cached = ctRoundRateCache.get(matchHistory);
+  if (cached?.size !== matchHistory.length) {
+    cached = { size: matchHistory.length, byMap: new Map() };
+    ctRoundRateCache.set(matchHistory, cached);
+  }
+  if (!cached.byMap.has(wantedMap)) cached.byMap.set(wantedMap, computeCtRoundRate(matchHistory, wantedMap));
+  return cached.byMap.get(wantedMap);
+}
+
+function computeCtRoundRate(matchHistory, wantedMap) {
   let ctWins = 0;
   let tWins = 0;
 

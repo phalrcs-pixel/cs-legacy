@@ -17,6 +17,8 @@ const seasonRoundSwingCache = new WeakMap();
 
 function cachedRoundSwing(match, matchHistory) {
   if (!match?.rounds?.some((round) => round?.winnerTeamId)) return null;
+  // Compact Admin matches carry the totals calculated from their full record.
+  if (match.archiveCompact) return match.archiveSummary?.swing || null;
   const historySize = matchHistory?.length || 0;
   const cached = seasonRoundSwingCache.get(match);
   if (cached?.historySize === historySize) return cached.value;

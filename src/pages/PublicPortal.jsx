@@ -19,9 +19,17 @@ import PowerRankingsPage from "./PowerRankingsPage.jsx";
 import { getBackendLiveMatch, getPublicData } from "../services/backendClient.js";
 import { normalizePublicTrackerData } from "../utils/publicData.js";
 
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 function routeFromLocation() {
   const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
-  const segments = pathname.split("/").filter(Boolean).map((value) => decodeURIComponent(value));
+  const segments = pathname.split("/").filter(Boolean).map(safeDecode);
 
   if (!segments.length) return { page: "home" };
   if (segments[0] === "players") return segments[1] ? { page: "player-profile", playerName: segments[1] } : { page: "leaderboard" };
@@ -67,6 +75,20 @@ function routePath(page, refs) {
   if (page === "compare") return "/compare";
   if (page === "news-feed") return "/news";
   return null;
+}
+
+function findUpdatedSeries(current, nextData) {
+  if (!current?.id) return current;
+  const tournaments = [nextData.tournament, ...(nextData.tournamentHistory || [])].filter(Boolean);
+  const owner = current.tournamentId
+    ? tournaments.find((item) => String(item.id) === String(current.tournamentId))
+    : null;
+  if (!owner) return current;
+  const updated = [
+    ...(owner.groupStage?.groups || []).flatMap((group) => group.matches || []),
+    ...(owner.rounds || []).flatMap((round) => round.matches || []),
+  ].find((series) => series?.id === current.id);
+  return updated ? { ...current, ...structuredClone(updated) } : current;
 }
 
 const NAV_ITEMS = [
@@ -171,25 +193,49 @@ export default function PublicPortal() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [data]);
 
+  // Background refreshes must leave the visitor where they are. Match Center has
+  // no URL of its own, so re-applying the route would throw them out of it.
+  function refreshSelections(nextData) {
+    const selectedId = matchId(refs.current.historyMatch);
+    const match = selectedId && (nextData.matchHistory || []).find((item) => matchId(item) === selectedId);
+    if (match) setSelectedHistoryMatch(match);
+    const tournamentId = String(refs.current.tournament?.id || "");
+    const selected = tournamentId &&
+      (nextData.tournamentHistory || []).find((item) => String(item?.id || "") === tournamentId);
+    if (selected) setSelectedTournament(structuredClone(selected));
+    setSelectedSeries((current) => findUpdatedSeries(current, nextData));
+  }
+
   useEffect(() => {
     let disposed = false;
+    let loaded = false;
+    let loading = false;
     async function load() {
+      if (loading || (loaded && document.hidden)) return;
+      loading = true;
       try {
-        const response = await getPublicData();
-        if (disposed) return;
+        const response = await getPublicData({ onlyIfChanged: loaded });
+        if (disposed || !response) return;
         const nextData = normalizePublicTrackerData(response);
         setData(nextData);
-        applyRoute(routeFromLocation(), nextData);
+        if (loaded) refreshSelections(nextData);
+        else applyRoute(routeFromLocation(), nextData);
+        loaded = true;
         setState("ready");
       } catch {
-        if (!disposed) setState("offline");
+        // Keep showing the last good data when a refresh fails, e.g. mid-deploy.
+        if (!disposed && !loaded) setState("offline");
+      } finally {
+        loading = false;
       }
     }
     load();
     const timer = window.setInterval(load, 60000);
+    document.addEventListener("visibilitychange", load);
     return () => {
       disposed = true;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
     };
   }, []);
 
@@ -322,7 +368,7 @@ export default function PublicPortal() {
   );
 
   if (page === "team-leaderboard") return commonShell(
-    <TeamLeaderboardPage matchHistory={matchHistory} setPage={setPage} setSelectedTeamName={setSelectedTeamName} setTeamProfileBackPage={setTeamProfileBackPage} publicView />
+    <TeamLeaderboardPage matchHistory={matchHistory} tournamentHistory={tournamentHistory} setPage={setPage} setSelectedTeamName={setSelectedTeamName} setTeamProfileBackPage={setTeamProfileBackPage} publicView />
   );
 
   if (page === "team-profile") return commonShell(

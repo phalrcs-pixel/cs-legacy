@@ -89,8 +89,21 @@ export function logoutAdmin() {
 }
 
 
-export function getPublicData() {
-  return requestJson("/public-data");
+let publicDataTag = "";
+
+// The full history is large, so ask the server to answer only when it changed.
+// Returns null when the data this page already shows is still current.
+export async function getPublicData({ onlyIfChanged = false } = {}) {
+  const response = await fetch(endpoint("/public-data"), {
+    cache: "no-store",
+    credentials: "include",
+    headers: onlyIfChanged && publicDataTag ? { "If-None-Match": publicDataTag } : {},
+  });
+  if (response.status === 304) return null;
+  if (!response.ok) throw new Error(`Backend request failed (${response.status}).`);
+  const payload = await response.json();
+  publicDataTag = response.headers.get("etag") || "";
+  return payload;
 }
 
 export function getBackendStats() {

@@ -1,3 +1,4 @@
+import {fileURLToPath} from "node:url";
 import assert from 'node:assert/strict';
 import {TrackerDatabase} from '../backend/database.js';
 import {createBackendServer} from '../backend/httpApi.js';
@@ -31,7 +32,7 @@ try{
  assert.equal(compact[0].match.rounds[0].killFeed,undefined,'view-only hydration does not mutate lightweight history');
 }finally{await http.close();db.close();}
 const {createServer}=await import('vite');const React=(await import('react')).default;const {renderToString}=await import('react-dom/server');
-const vite=await createServer({root:new URL('..',import.meta.url).pathname,server:{middlewareMode:true},appType:'custom'});
+const vite=await createServer({root:fileURLToPath(new URL("..",import.meta.url)),server:{middlewareMode:true},appType:'custom'});
 try{
  const {default:Page}=await vite.ssrLoadModule('/src/pages/SeriesDetailsPage.jsx');
  const props={selectedSeries:series,setPage:()=>{},setSelectedHistoryMatch:()=>{},setSummaryBackPage:()=>{},teamDatabase:teams,playerDatabase:players};

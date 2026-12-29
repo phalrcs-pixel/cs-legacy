@@ -2,8 +2,15 @@ function norm(value) {
   return String(value || "").trim().toLowerCase();
 }
 
+// Catalog players are stored as "handle_year" (sometimes "handle_year_team").
+// Records without a display name must still show only the handle.
+function handleFromInternalName(name) {
+  const text = String(name || "").trim();
+  return text.replace(/^(.+?)_(?:19|20)\d{2}(?:_[a-z0-9_]+)?$/, "$1");
+}
+
 export function getPlayerDisplayName(player) {
-  return String(player?.displayName || player?.name || "").trim();
+  return String(player?.displayName || handleFromInternalName(player?.name)).trim();
 }
 
 export function getPlayerCanonicalName(player) {

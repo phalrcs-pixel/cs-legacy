@@ -3,6 +3,7 @@ import {
   finalizePlayerStats,
 } from "./playerStats.js";
 import { getTeamComparison } from "./matchInsights.js";
+import { getCorrectedSideSplits } from "./sideStats.js";
 
 function norm(value) {
   return String(value || "").trim().toLowerCase();
@@ -110,12 +111,13 @@ export function aggregatePlayerCareer(matchHistory, playerName) {
       totals.ratingMatches += 1;
     }
 
-    const ct = advanced.ct || {};
+    const splits = getCorrectedSideSplits(match, player);
+    const ct = splits.ct || {};
     totals.ctDamage += Number(ct.damage) || 0;
     totals.ctRounds += Number(ct.rounds) || 0;
     totals.ctKills += Number(ct.kills) || 0;
     totals.ctDeaths += Number(ct.deaths) || 0;
-    const t = advanced.t || {};
+    const t = splits.t || {};
     totals.tDamage += Number(t.damage) || 0;
     totals.tRounds += Number(t.rounds) || 0;
     totals.tKills += Number(t.kills) || 0;

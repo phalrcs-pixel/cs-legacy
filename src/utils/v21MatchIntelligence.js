@@ -1,3 +1,4 @@
+import { rankingTimestamp } from "./rankingTime.js";
 import { calculateTeamElo, getExpectedWinProbability } from "./teamElo.js";
 import { sortMatchesChronologically } from "./matchOrdering.js";
 import { calculateLineupEdge } from "./lineupStrength.js";
@@ -538,7 +539,7 @@ export function buildManualVeto({ team1, team2, bestOf = 3, selectedMaps = [] })
 
 function completedAtTimestamp(savedMatch) {
   const raw = savedMatch?.completedAt ?? savedMatch?.match?.completedAt ?? "";
-  const timestamp = Date.parse(raw);
+  const timestamp = rankingTimestamp(raw);
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
@@ -569,13 +570,14 @@ export function getPredictionHistoryForSeries(selectedSeries, matchHistory = [])
   });
 }
 
-export function getSeriesUpsetScore(selectedSeries, matchHistory = []) {
+export function getSeriesUpsetScore(selectedSeries, matchHistory = [], displayedPrediction = null) {
   if (!selectedSeries?.winner?.name) return null;
   const history = getPredictionHistoryForSeries(selectedSeries, matchHistory);
   const maps = selectedSeries?.veto?.selectedMaps?.length
     ? selectedSeries.veto.selectedMaps
     : (selectedSeries.games || []).map((game) => game.map).filter(Boolean);
-  const prediction = buildSeriesPrediction({
+  // Score the same forecast the page shows, so the two never disagree.
+  const prediction = displayedPrediction || buildSeriesPrediction({
     matchHistory: history,
     team1Name: selectedSeries.team1?.name,
     team2Name: selectedSeries.team2?.name,

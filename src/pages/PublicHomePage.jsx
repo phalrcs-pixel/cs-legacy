@@ -48,8 +48,8 @@ function buildNews(matchHistory, tournamentHistory) {
     id: tournament?.id || `tournament-news-${index}`,
     type: "championship",
     eyebrow: "TOURNAMENT",
-    headline: tournament?.championName
-      ? `${tournament.championName} wins ${tournament.name || "the tournament"}`
+    headline: tournament?.champion?.name
+      ? `${tournament.champion.name} wins ${tournament.name || "the tournament"}`
       : `${tournament?.name || "Tournament"} completed`,
     detail: `${tournament?.teams?.length || tournament?.participants?.length || 0} teams`,
     date: tournament?.completedAt,

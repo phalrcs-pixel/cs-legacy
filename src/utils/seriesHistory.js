@@ -1,3 +1,4 @@
+import { rankingTimestamp } from "./rankingTime.js";
 function text(value) {
   return String(value || "").trim();
 }
@@ -7,7 +8,7 @@ function normalized(value) {
 }
 
 function completedTime(savedMatch) {
-  const parsed = new Date(savedMatch?.completedAt || savedMatch?.date || 0).getTime();
+  const parsed = rankingTimestamp(savedMatch?.completedAt || savedMatch?.date);
   return Number.isFinite(parsed) ? parsed : 0;
 }
 

@@ -55,6 +55,8 @@ import {
 import { useBackendSync } from "./hooks/useBackendSync";
 import { getBackendItem } from "./services/backendClient.js";
 import { calculateTeamElo, getUpsetLevelFromRatings } from "./utils/teamElo.js";
+import { getBracketMapLinks, getMatchMvpName } from "./utils/tournamentProgress.js";
+import SyncWarning from "./components/SyncWarning.jsx";
 import { getCanonicalPlayerKey } from "./utils/playerCareerStats.js";
 import { reconstructTournamentMapFromLog } from "./utils/tournamentLogRecovery.js";
 import { resolveSeriesGameMatch } from "./utils/seriesMatchResolver.js";
@@ -650,6 +652,8 @@ useEffect(() => {
     if (!link) return savedMatch;
     return {
       ...savedMatch,
+      tournamentId: tournament.id,
+      tournamentName: tournament.name,
       tournamentRound: link.stageName,
       seriesBestOf: link.bestOf,
       tournamentMatch: {
@@ -844,16 +848,14 @@ const tournamentAwards = calculateTournamentSummary(tournament, matchHistory);
 
   setTournamentHistory(
     (previousHistory) => {
-      const alreadyStored =
-        previousHistory.some(
-          (savedTournament) =>
-            savedTournament.id ===
-            tournament.id
-        );
+      const storedTournament = previousHistory.find(
+        (savedTournament) => savedTournament.id === tournament.id
+      );
+      const alreadyStored = Boolean(storedTournament);
 const completedTournament = {
   ...structuredClone(tournament),
 
-  rewardDefinition: tournament.rewardDefinition ? { ...structuredClone(tournament.rewardDefinition), frozen: true, frozenAt: new Date().toISOString() } : null,
+  rewardDefinition: tournament.rewardDefinition ? { ...structuredClone(tournament.rewardDefinition), frozen: true, frozenAt: tournament.rewardDefinition.frozenAt || storedTournament?.rewardDefinition?.frozenAt || new Date().toISOString() } : null,
 
   mvp: tournamentAwards.mvp,
 
@@ -862,9 +864,17 @@ const completedTournament = {
   recap: tournamentAwards.recap,
   awardPolicy: tournamentAwards.awardPolicy,
 
+  // This runs again on every later history change: keep the real finish time.
   completedAt:
+    tournament.completedAt ||
+    storedTournament?.completedAt ||
     new Date().toLocaleString(),
 };
+
+      // Opening Admin on a finished event must not count as a change to save.
+      if (alreadyStored && JSON.stringify(completedTournament) === JSON.stringify(storedTournament)) {
+        return previousHistory;
+      }
 
       if (alreadyStored) {
         return previousHistory.map(
@@ -887,7 +897,12 @@ const completedTournament = {
     let updated = previous;
     if (tournament.qualificationReward?.targetTournamentId) {
       const targetId = tournament.qualificationReward.targetTournamentId;
-      updated = { ...updated, futureTournaments: (updated.futureTournaments || []).map((event) => event.id === targetId ? awardTournamentQualifications(event, tournament, { scope: tournament.qualificationReward.scope || "champion", slotsAwarded: tournament.qualificationReward.slotsAwarded || 1, allowPassDown: tournament.qualificationReward.allowPassDown }).event : event) };
+      updated = { ...updated, futureTournaments: (updated.futureTournaments || []).map((event) => {
+        if (event.id !== targetId) return event;
+        const result = awardTournamentQualifications(event, tournament, { scope: tournament.qualificationReward.scope || "champion", slotsAwarded: tournament.qualificationReward.slotsAwarded || 1, allowPassDown: tournament.qualificationReward.allowPassDown });
+        return JSON.stringify(result.event) === JSON.stringify(event) ? event : result.event;
+      }) };
+      if (updated.futureTournaments.every((event, index) => event === previous.futureTournaments?.[index])) updated = previous;
     }
     const activeId = updated?.activeSeasonId;
     if (!activeId) return updated;
@@ -949,6 +964,15 @@ useEffect(() => {
 }, [testLab]);
 
 function deleteHistoryMatch(matchId) {
+  const linkedEvent = [tournament, ...tournamentHistory].find((event) =>
+    event && getBracketMapLinks(event).has(String(matchId)));
+  if (linkedEvent) {
+    window.alert(
+      `This map is part of the ${linkedEvent.name} bracket, so it cannot be deleted on its own. The bracket result would no longer have a match behind it.`
+    );
+    return;
+  }
+
   const confirmed = window.confirm(
     "Delete this match from your history?"
   );
@@ -2427,27 +2451,7 @@ function finishMatch() {
     return;
   }
 
-  let mvpName = "";
-  let highestRating = -Infinity;
-
-  match.players.forEach((player) => {
-    const rawStats = calculatePlayerStats(match, player);
-    const finalStats = finalizePlayerStats(
-      rawStats,
-      Number(player.adr) || 0,
-      1
-    );
-
-    const rating =
-      finalStats.playerRating === "N/A"
-        ? null
-        : Number(finalStats.playerRating);
-
-    if (rating !== null && rating > highestRating) {
-      highestRating = rating;
-      mvpName = player.name;
-    }
-  });
+  const mvpName = getMatchMvpName(match);
 
   const matchWithProfileMetadata = {
     ...match,
@@ -3175,6 +3179,7 @@ function viewTournamentStats(savedTournament) {
 
   return (
     <main className="app admin-app-v24">
+      <SyncWarning status={backendSync.status} enabled={backendSync.enabled} />
       <aside className="admin-sidebar-v24">
         <button className="admin-sidebar-brand-v24" type="button" onClick={() => setPage("home")}>
           <span>CS</span>
@@ -3285,6 +3290,7 @@ function viewTournamentStats(savedTournament) {
   setMatch={setMatch}
   setPage={setPage}
   readOnly={false}
+  resultSaved={Boolean(match.liveSessionToken) && matchHistory.some((saved) => String(saved.id) === String(match.liveSessionToken))}
   updatePlayerAdr={updatePlayerAdr}
   resetMatch={resetMatch}
   backPage={liveSummaryBackPage}
@@ -3387,6 +3393,7 @@ tournamentHistory={tournamentHistory}
 {page === "team-leaderboard" && (
   <TeamLeaderboardPage
     matchHistory={matchHistory}
+    tournamentHistory={tournamentHistory}
     setPage={setPage}
     setSelectedTeamName={
       setSelectedTeamName

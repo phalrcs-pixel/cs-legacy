@@ -58,7 +58,8 @@ function combinedTournaments(data) {
   if (data?.tournament) {
     const id = itemId(data.tournament, "tournament-active", 0);
     if (indexById.has(id)) {
-      items[indexById.get(id)] = data.tournament;
+      // A finished event's history entry also holds its awards and finish time.
+      if (data.tournament.status !== "Completed") items[indexById.get(id)] = data.tournament;
     } else {
       items.push(data.tournament);
     }
@@ -162,6 +163,12 @@ function buildPersistentDelta(previousSnapshot, backup, {
   };
 }
 
+function makeConflictError() {
+  const error = new Error("Database changed in another session. Reload Admin before continuing.");
+  error.status = 409;
+  return error;
+}
+
 function makeLiveSignature(match, currentRoundIndex, isLivePage) {
   if (!isLivePage || !match) return "";
   return JSON.stringify({ match, currentRoundIndex });
@@ -213,9 +220,14 @@ export function useBackendSync({
   const livePageRef = useRef(isLivePage);
   const initializedRef = useRef(false);
   const writeQueueRef = useRef(Promise.resolve());
-  const lastSnapshotRef = useRef(null);
-  const revisionRef = useRef(0);
+  // What the server is known to hold. It starts as the data this page loaded and
+  // only moves forward when the server confirms a save, so repairs made while
+  // loading and edits made while offline are always still sent.
+  const [loadedSnapshot] = useState(() => authoritativeBackend ? capturePersistentSnapshot(backup) : null);
+  const lastSnapshotRef = useRef(loadedSnapshot);
+  const revisionRef = useRef(null);
   const syncBlockedRef = useRef(false);
+  const initialReplaceDoneRef = useRef(false);
   const lastLiveSignatureRef = useRef("");
   const sessionRef = useRef({ key: "", id: "" });
 
@@ -239,7 +251,7 @@ export function useBackendSync({
 
   const enqueueStateDelta = useCallback((options = {}, backupOverride = null) => {
     const run = async () => {
-      if (syncBlockedRef.current) return null;
+      if (syncBlockedRef.current) throw makeConflictError();
       const targetBackup = backupOverride || backupRef.current;
       const pending = buildPersistentDelta(lastSnapshotRef.current, targetBackup, options);
       if (!pending.hasChanges) return null;
@@ -300,22 +312,20 @@ export function useBackendSync({
       const browserCount = countBrowserData(backupRef.current);
       const databaseCount = countDatabaseData(health);
       const bootstrapRevision = Number(initialServerRevision);
-      revisionRef.current = authoritativeBackend && Number.isInteger(bootstrapRevision) && bootstrapRevision >= 0
-        ? bootstrapRevision
-        : Number(health?.database?.stateRevision || 0) || 0;
-      syncBlockedRef.current = false;
+      if (!authoritativeBackend || revisionRef.current === null) {
+        revisionRef.current = authoritativeBackend && Number.isInteger(bootstrapRevision) && bootstrapRevision >= 0
+          ? bootstrapRevision
+          : Number(health?.database?.stateRevision || 0) || 0;
+      }
 
       if (authoritativeBackend) {
-        lastSnapshotRef.current = capturePersistentSnapshot(backupRef.current);
+        const firstSync = forceInitialPersistentSync && !initialReplaceDoneRef.current;
+        const result = await enqueueStateDelta(firstSync ? {
+          forceCollections: ["teams", "players"],
+          replaceCollections: ["teams", "players"],
+        } : {});
+        initialReplaceDoneRef.current = true;
         initializedRef.current = true;
-
-        let result = null;
-        if (forceInitialPersistentSync) {
-          result = await enqueueStateDelta({
-            forceCollections: ["teams", "players"],
-            replaceCollections: ["teams", "players"],
-          });
-        }
 
         setStatus({
           state: "synced",
@@ -359,10 +369,9 @@ export function useBackendSync({
 
   useEffect(() => {
     initializedRef.current = false;
-    lastSnapshotRef.current = null;
-    syncBlockedRef.current = false;
+    if (!authoritativeBackend) lastSnapshotRef.current = null;
     if (enabled) initialize();
-  }, [enabled, initialize]);
+  }, [authoritativeBackend, enabled, initialize]);
 
   useEffect(() => {
     if (!enabled) return undefined;
@@ -473,13 +482,13 @@ export function useBackendSync({
         );
         setStatus((previous) => ({
           ...previous,
-          state: previous.state === "offline" ? "synced" : previous.state,
+          // A working live relay does not prove earlier saves were stored;
+          // the offline retry confirms that itself.
           lastLiveAt: result?.updatedAt || payload.updatedAt,
           liveSessionId: payload.sessionId,
-          error: "",
         }));
       } catch (error) {
-        setStatus((previous) => ({
+        setStatus((previous) => previous.state === "conflict" ? previous : ({
           ...previous,
           state: "offline",
           error: error?.message || "Live match relay failed.",
@@ -510,8 +519,7 @@ export function useBackendSync({
         ? { ok: true, noChanges: true, revision: revisionRef.current }
         : writeResult;
       revisionRef.current = Number(result?.revision ?? result?.stats?.stateRevision ?? revisionRef.current) || 0;
-      lastSnapshotRef.current = capturePersistentSnapshot(backupToSync);
-      syncBlockedRef.current = false;
+      if (!authoritativeBackend) lastSnapshotRef.current = capturePersistentSnapshot(backupToSync);
       setStatus((previous) => ({
         ...previous,
         state: "synced",
@@ -553,11 +561,10 @@ export function useBackendSync({
         ...previous,
         lastLiveAt: result?.updatedAt || payload.updatedAt,
         liveSessionId: payload.sessionId,
-        error: "",
       }));
       return result;
     } catch (error) {
-      setStatus((previous) => ({
+      setStatus((previous) => previous.state === "conflict" ? previous : ({
         ...previous,
         state: "offline",
         error: error?.message || "Could not finalize the spectator session.",

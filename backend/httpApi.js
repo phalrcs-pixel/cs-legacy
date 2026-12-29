@@ -1,10 +1,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
-import { once } from "node:events";
+import { gzip } from "node:zlib";
+import { promisify } from "node:util";
 import path from "node:path";
 import { URL } from "node:url";
 import { createAdminAuth } from "./auth.js";
+import { withoutPrivateLiveData } from "./database.js";
 import {
   CSGO_COMPANION_PROTOCOL_VERSION,
   CSGO_ENDPOINTS,
@@ -25,6 +27,14 @@ const MAX_BACKUP_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 const BACKUP_UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 10;
+const LOGIN_MAX_BODY_BYTES = 4 * 1024;
+const LOGIN_MAX_TRACKED_ADDRESSES = 5000;
+// Attackers can rotate addresses. Past this many recent failures overall, slow
+// every attempt down instead of locking the real administrator out.
+const LOGIN_GLOBAL_SLOWDOWN_FAILURES = 50;
+const LOGIN_SLOWDOWN_MS = 1500;
+const PUBLIC_DATA_MAX_AGE_MS = 30 * 1000;
+const gzipAsync = promisify(gzip);
 
 const CONTENT_TYPES = Object.freeze({
   ".css": "text/css; charset=utf-8",
@@ -66,7 +76,7 @@ function sendJson(response, statusCode, payload) {
   response.end(JSON.stringify(payload));
 }
 
-function readJsonBody(request) {
+function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     let body = "";
     let bytes = 0;
@@ -75,7 +85,7 @@ function readJsonBody(request) {
     request.setEncoding("utf8");
     request.on("data", (chunk) => {
       bytes += Buffer.byteLength(chunk);
-      if (bytes > MAX_BODY_BYTES) {
+      if (bytes > maxBytes) {
         tooLarge = true;
         body = "";
         return;
@@ -84,7 +94,7 @@ function readJsonBody(request) {
     });
     request.on("end", () => {
       if (tooLarge) {
-        const error = new Error(`Request body is too large. Maximum is ${Math.floor(MAX_BODY_BYTES / 1024 / 1024)} MB.`);
+        const error = new Error(`Request body is too large. Maximum is ${maxBytes >= 1024 * 1024 ? `${Math.floor(maxBytes / 1024 / 1024)} MB` : `${Math.floor(maxBytes / 1024)} KB`}.`);
         error.statusCode = 413;
         reject(error);
         return;
@@ -152,6 +162,21 @@ function cleanupBackupUploads(root) {
   }
 }
 
+// A client that disconnects never drains; settle on close as well so an
+// abandoned download cannot hold the export open forever.
+function drained(response) {
+  if (response.destroyed) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      response.off("drain", done);
+      response.off("close", done);
+      resolve();
+    };
+    response.on("drain", done);
+    response.on("close", done);
+  });
+}
+
 async function streamBackupNdjson(response, database) {
   setCommonHeaders(response);
   setCors(response);
@@ -165,15 +190,26 @@ async function streamBackupNdjson(response, database) {
 
   for (const record of database.iterateBackupStreamRecords()) {
     const writable = response.write(`${JSON.stringify(record)}\n`);
-    if (!writable) await once(response, "drain");
+    if (!writable) await drained(response);
+    if (response.destroyed) return;
   }
   response.end();
+}
+
+function decodePathPart(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    const error = new Error("Malformed request path.");
+    error.statusCode = 400;
+    throw error;
+  }
 }
 
 function collectionRoute(pathname) {
   const match = pathname.match(/^\/api\/v1\/(matches|players|teams|tournaments)(?:\/([^/]+))?$/);
   if (!match) return null;
-  return { collection: match[1], id: match[2] ? decodeURIComponent(match[2]) : null };
+  return { collection: match[1], id: match[2] ? decodePathPart(match[2]) : null };
 }
 
 function normalizeToken(value) {
@@ -244,7 +280,9 @@ function sendStaticFile(request, response, filePath) {
     return;
   }
 
-  fs.createReadStream(filePath).pipe(response);
+  fs.createReadStream(filePath)
+    .on("error", () => response.destroy())
+    .pipe(response);
 }
 
 function serveFrontend(request, response, staticDir, pathname) {
@@ -285,9 +323,11 @@ function serveFrontend(request, response, staticDir, pathname) {
   return false;
 }
 
-function remoteAddress(request) {
-  const forwarded = String(request.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  return forwarded || request.socket.remoteAddress || "unknown";
+// X-Forwarded-For can carry caller-supplied values, so it must never decide who
+// is rate limited. Behind the hosting edge, X-Real-IP is set by the edge itself.
+function remoteAddress(request, trustEdge) {
+  const edgeAddress = trustEdge ? String(request.headers["x-real-ip"] || "").trim() : "";
+  return edgeAddress || request.socket.remoteAddress || "unknown";
 }
 
 function writeSseHeaders(response) {
@@ -323,6 +363,72 @@ export function createBackendServer({
     secureCookies,
   });
   const openLocal = !secureCookies && !normalizedSyncToken && !adminAuth.configured;
+
+  function pruneLoginFailures(now) {
+    for (const [address, entry] of loginFailures) {
+      if (now - entry.startedAt >= LOGIN_WINDOW_MS) loginFailures.delete(address);
+    }
+    while (loginFailures.size > LOGIN_MAX_TRACKED_ADDRESSES) {
+      loginFailures.delete(loginFailures.keys().next().value);
+    }
+  }
+
+  // Serializing and compressing the full public history is expensive. Share one
+  // build between visitors and only rebuild when the stored data has changed.
+  let publicDataCache = null;
+  let publicDataBuild = null;
+
+  async function getPublicDataCache() {
+    const version = database.getPublicDataVersion();
+    if (
+      publicDataCache?.version === version &&
+      Date.now() - publicDataCache.builtAt < PUBLIC_DATA_MAX_AGE_MS
+    ) {
+      return publicDataCache;
+    }
+    if (publicDataBuild?.version !== version) {
+      const build = (async () => {
+        const body = Buffer.from(JSON.stringify(database.createPublicData()));
+        const etag = `"${crypto.createHash("sha256").update(body).digest("base64url")}"`;
+        const compressed = publicDataCache?.etag === etag
+          ? publicDataCache.compressed
+          : await gzipAsync(body, { level: 6 });
+        publicDataCache = { version, builtAt: Date.now(), etag, compressed };
+        return publicDataCache;
+      })();
+      const entry = { version, build };
+      publicDataBuild = entry;
+      build.catch(() => {}).finally(() => {
+        if (publicDataBuild === entry) publicDataBuild = null;
+      });
+    }
+    return publicDataBuild.build;
+  }
+
+  async function sendPublicData(request, response) {
+    const cached = await getPublicDataCache();
+    response.setHeader("Cache-Control", "no-cache");
+    response.setHeader("Vary", "Accept-Encoding");
+    response.setHeader("ETag", cached.etag);
+    // Proxies may weaken the validator (W/"...") when they touch the response.
+    const known = String(request.headers["if-none-match"] || "")
+      .split(",")
+      .map((value) => value.trim().replace(/^W\//, ""));
+    if (known.includes(cached.etag)) {
+      response.statusCode = 304;
+      response.end();
+      return;
+    }
+    response.statusCode = 200;
+    response.setHeader("Content-Type", "application/json; charset=utf-8");
+    if (/\bgzip\b/i.test(String(request.headers["accept-encoding"] || ""))) {
+      response.setHeader("Content-Encoding", "gzip");
+      response.setHeader("Content-Length", cached.compressed.length);
+      response.end(cached.compressed);
+      return;
+    }
+    response.end(JSON.stringify(database.createPublicData()));
+  }
 
   function hasSyncAuthorization(request) {
     if (!normalizedSyncToken) return false;
@@ -378,7 +484,7 @@ export function createBackendServer({
   }
 
   function broadcastLive(payload) {
-    const message = `event: live-match\ndata: ${JSON.stringify(payload)}\n\n`;
+    const message = `event: live-match\ndata: ${JSON.stringify(withoutPrivateLiveData(payload))}\n\n`;
     for (const client of liveClients) client.write(message);
 
     const sessionId = payload?.liveMatch?.sessionId || payload?.sessionId;
@@ -436,6 +542,9 @@ export function createBackendServer({
 
   const server = http.createServer(async (request, response) => {
     setCommonHeaders(response);
+    if (secureCookies) {
+      response.setHeader("Strict-Transport-Security", "max-age=31536000");
+    }
     setCors(response);
 
     if (request.method === "OPTIONS") {
@@ -444,11 +553,20 @@ export function createBackendServer({
       return;
     }
 
-    const url = new URL(request.url || "/", `http://${request.headers.host || `${host}:${port}`}`);
+    // Requests such as "GET //" are not valid URLs. An exception here would be an
+    // unhandled rejection and stop the whole server, so reject them instead.
+    let url;
+    try {
+      url = new URL(request.url || "/", "http://localhost");
+    } catch {
+      sendJson(response, 400, { error: "Malformed request path." });
+      return;
+    }
     const pathname = url.pathname;
 
     try {
       if (request.method === "GET" && pathname === `${API_PREFIX}/health`) {
+        const canSeeDetails = openLocal || hasSyncAuthorization(request) || adminAuth.isAuthenticated(request);
         sendJson(response, 200, {
           ok: true,
           service: "cs-match-tracker-backend",
@@ -492,7 +610,8 @@ export function createBackendServer({
               updatedAt,
               ageMs,
               hasLog: Boolean(status?.hasLog),
-              fileName: status?.fileName || "",
+              // The log name contains the gaming PC's local network address.
+              fileName: canSeeDetails ? status?.fileName || "" : "",
               modifiedAt: status?.modifiedAt || "",
               watching: Boolean(status?.watching),
               message: status?.message || "",
@@ -518,17 +637,24 @@ export function createBackendServer({
           return;
         }
 
-        const address = remoteAddress(request);
+        const address = remoteAddress(request, secureCookies);
+        pruneLoginFailures(Date.now());
         const current = loginFailures.get(address);
         if (current && Date.now() - current.startedAt < LOGIN_WINDOW_MS && current.count >= LOGIN_MAX_FAILURES) {
           sendJson(response, 429, { error: "Too many failed login attempts. Try again later." });
           return;
         }
 
-        const body = await readJsonBody(request);
+        const body = await readJsonBody(request, LOGIN_MAX_BODY_BYTES);
+        const recentFailures = [...loginFailures.values()].reduce((sum, entry) => sum + entry.count, 0);
+        if (recentFailures >= LOGIN_GLOBAL_SLOWDOWN_FAILURES) {
+          await new Promise((resolve) => setTimeout(resolve, LOGIN_SLOWDOWN_MS));
+        }
         if (!adminAuth.passwordMatches(body?.password)) {
-          const active = current && Date.now() - current.startedAt < LOGIN_WINDOW_MS
-            ? current
+          // Re-read: parallel attempts may have failed while this one waited.
+          const latest = loginFailures.get(address);
+          const active = latest && Date.now() - latest.startedAt < LOGIN_WINDOW_MS
+            ? latest
             : { count: 0, startedAt: Date.now() };
           loginFailures.set(address, { ...active, count: active.count + 1 });
           sendJson(response, 401, { error: "Incorrect admin password." });
@@ -724,7 +850,7 @@ export function createBackendServer({
       }
 
       if (request.method === "GET" && pathname === `${API_PREFIX}/public-data`) {
-        sendJson(response, 200, database.createPublicData());
+        await sendPublicData(request, response);
         return;
       }
 
@@ -796,7 +922,7 @@ export function createBackendServer({
         const safety=backupManager?.createBackup?.('before-verified-log-restoration');
         if(!safety?.ok){sendJson(response,500,{error:'Could not create a safety backup before restoration.'});return;}
         try {
-          const result=database.restoreQuarantinedMatchFromLog(decodeURIComponent(restoreLogRoute[1]),body.logText,body.fileName);
+          const result=database.restoreQuarantinedMatchFromLog(decodePathPart(restoreLogRoute[1]),body.logText,body.fileName);
           backupManager?.requestBackup?.('verified-log-restoration');sendJson(response,200,{ok:true,...result});
         }catch(error){sendJson(response,400,{error:error.message});}
         return;
@@ -1091,14 +1217,19 @@ export function createBackendServer({
       }
 
       if (request.method === "GET" && pathname === `${API_PREFIX}/live-match`) {
-        sendJson(response, 200, database.getLiveMatch());
+        const live = database.getLiveMatch();
+        const trusted = openLocal || hasSyncAuthorization(request) || adminAuth.isAuthenticated(request);
+        // Admin resumes its working match from this record, so it needs all of it.
+        sendJson(response, 200, trusted ? live : withoutPrivateLiveData(live));
         return;
       }
 
       const sessionMatch = pathname.match(/^\/api\/v1\/live-matches\/([^/]+)$/);
       if (request.method === "GET" && sessionMatch) {
-        const sessionId = decodeURIComponent(sessionMatch[1]);
-        const result = database.getLiveMatch(sessionId);
+        const sessionId = decodePathPart(sessionMatch[1]);
+        const stored = database.getLiveMatch(sessionId);
+        const trusted = openLocal || hasSyncAuthorization(request) || adminAuth.isAuthenticated(request);
+        const result = trusted ? stored : withoutPrivateLiveData(stored);
         if (!result.liveMatch) {
           sendJson(response, 404, { error: "Live match session not found." });
           return;
@@ -1109,8 +1240,8 @@ export function createBackendServer({
 
       const sessionEvents = pathname.match(/^\/api\/v1\/live-events\/([^/]+)$/);
       if (request.method === "GET" && sessionEvents) {
-        const sessionId = decodeURIComponent(sessionEvents[1]);
-        const initial = database.getLiveMatch(sessionId);
+        const sessionId = decodePathPart(sessionEvents[1]);
+        const initial = withoutPrivateLiveData(database.getLiveMatch(sessionId));
         if (!initial.liveMatch) {
           sendJson(response, 404, { error: "Live match session not found." });
           return;
@@ -1170,7 +1301,7 @@ export function createBackendServer({
       if (request.method === "GET" && pathname === `${API_PREFIX}/live-events`) {
         writeSseHeaders(response);
         liveClients.add(response);
-        response.write(`event: live-match\ndata: ${JSON.stringify(database.getLiveMatch())}\n\n`);
+        response.write(`event: live-match\ndata: ${JSON.stringify(withoutPrivateLiveData(database.getLiveMatch()))}\n\n`);
         request.on("close", () => liveClients.delete(response));
         return;
       }
@@ -1204,6 +1335,11 @@ export function createBackendServer({
 
       sendJson(response, 404, { error: "Not found." });
     } catch (error) {
+      if (response.headersSent) {
+        console.error("Request failed after the response started:", error?.message || error);
+        response.destroy();
+        return;
+      }
       const statusCode = Number(error?.statusCode) || 500;
       sendJson(response, statusCode, {
         error: error?.message || "Backend request failed.",

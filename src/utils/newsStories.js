@@ -1,3 +1,4 @@
+import { rankingTimestamp } from "./rankingTime.js";
 import { calculatePlayerStats, finalizePlayerStats } from "./playerStats.js";
 import { buildMatchHistoryEntries } from "./seriesHistory.js";
 import { sortMatchesChronologically } from "./matchOrdering.js";
@@ -40,13 +41,17 @@ export function newsCategory(item) {
   return "players";
 }
 
+// Newest week first, biggest stories first within a week. Weeks are counted back
+// from the newest story so the order is the same however the list arrives.
 export function sortNewsStories(items) {
-  return [...items].sort((a, b) => {
-    const dateDifference = new Date(b?.date || 0) - new Date(a?.date || 0);
-    const recentWindow = Math.abs(dateDifference) <= 1000 * 60 * 60 * 24 * 7;
-    if (recentWindow) return newsPriority(b) - newsPriority(a) || dateDifference;
-    return dateDifference || newsPriority(b) - newsPriority(a);
-  });
+  const week = 1000 * 60 * 60 * 24 * 7;
+  const dated = items.map((item) => ({ item, time: rankingTimestamp(item?.date) || 0 }));
+  const newest = dated.reduce((latest, { time }) => Math.max(latest, time), 0);
+  const weeksAgo = ({ time }) => Math.floor((newest - time) / week);
+  return dated
+    .sort((a, b) =>
+      weeksAgo(a) - weeksAgo(b) || newsPriority(b.item) - newsPriority(a.item) || b.time - a.time)
+    .map(({ item }) => item);
 }
 
 function playerLabel(player, teamName = "") {
@@ -70,10 +75,14 @@ function buildRecordStories(matchHistory) {
 
   sortMatchesChronologically(matchHistory || []).forEach((savedMatch) => {
     const match = savedMatch?.match || savedMatch;
-    (match?.players || []).forEach((player) => {
+    const rated = (match?.players || []).map((player) => {
       const stats = finalStats(savedMatch, player);
-      const rating = Number(stats.playerRating) || 0;
-      if (rating > Number(ratingRecord?.value || 0)) {
+      return { player, stats, rating: Number(stats.playerRating) || 0 };
+    });
+    // Only the best performance on a map can set the record.
+    const mapBest = Math.max(0, ...rated.map((entry) => entry.rating));
+    rated.forEach(({ player, stats, rating }) => {
+      if (rating === mapBest && rating > Number(ratingRecord?.value || 0)) {
         const previous = ratingRecord;
         ratingRecord = { value: rating, player };
         if (previous) {
@@ -97,10 +106,13 @@ function buildRecordStories(matchHistory) {
       career.set(key, total);
     });
 
-    const rankedKills = [...career.entries()].sort((a, b) => b[1].kills - a[1].kills);
-    const rankedAssists = [...career.entries()].sort((a, b) => b[1].assists - a[1].assists);
-    const nextKillLeader = rankedKills[0];
-    const nextAssistLeader = rankedAssists[0];
+    // Drawing level is not taking the lead: the current leader keeps a tie.
+    const leaderFor = (stat, current) => [...career.entries()].reduce(
+      (best, entry) => (!best || entry[1][stat] > best[1][stat] ? entry : best),
+      current ? [current[0], career.get(current[0])] : null
+    );
+    const nextKillLeader = leaderFor("kills", killLeader);
+    const nextAssistLeader = leaderFor("assists", assistLeader);
     if (killLeader && nextKillLeader && nextKillLeader[0] !== killLeader[0]) {
       stories.push({
         id: `career-kills-leader-${savedMatch.id}-${nextKillLeader[0]}`,

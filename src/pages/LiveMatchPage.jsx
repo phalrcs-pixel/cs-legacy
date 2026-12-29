@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import useCsgoLogTracker from "../hooks/useCsgoLogTracker";
 import { getSpectatorUrl } from "../services/backendClient";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
+import { getCorrectedSideSplits } from "../utils/sideStats.js";
 import {
   buildRoundTimeline,
   getMatchDuels,
@@ -224,6 +225,7 @@ function LiveMatchPage({
       return null;
     }
 
+    const splits = getCorrectedSideSplits(match, player);
     const weaponKills = Object.entries(advanced.weaponKills || {})
       .sort(([, killsA], [, killsB]) => killsB - killsA)
       .slice(0, 6);
@@ -259,14 +261,14 @@ function LiveMatchPage({
         <div>
           <span>CT Split</span>
           <strong>
-            {advanced.ct?.kills || 0}/{advanced.ct?.assists || 0}/{advanced.ct?.deaths || 0} · {(advanced.ct?.adr || 0).toFixed(1)} ADR
+            {splits.ct?.kills || 0}/{splits.ct?.assists || 0}/{splits.ct?.deaths || 0} · {(splits.ct?.adr || 0).toFixed(1)} ADR
           </strong>
         </div>
 
         <div>
           <span>T Split</span>
           <strong>
-            {advanced.t?.kills || 0}/{advanced.t?.assists || 0}/{advanced.t?.deaths || 0} · {(advanced.t?.adr || 0).toFixed(1)} ADR
+            {splits.t?.kills || 0}/{splits.t?.assists || 0}/{splits.t?.deaths || 0} · {(splits.t?.adr || 0).toFixed(1)} ADR
           </strong>
         </div>
 
@@ -680,7 +682,7 @@ function LiveMatchPage({
             <span><strong>Assist events</strong>{logTracker.diagnostics.eventCounters?.assists || 0}</span>
             <span><strong>Bomb plants</strong>{logTracker.diagnostics.eventCounters?.bombPlants || 0}</span>
             <span><strong>Defuses</strong>{logTracker.diagnostics.eventCounters?.bombDefuses || 0}</span>
-            <span><strong>Backend relay</strong>{backendSync?.enabled ? (backendSync.status.state === "offline" ? "offline" : "active") : "off"}</span>
+            <span><strong>Backend relay</strong>{backendSync?.enabled ? (["offline", "conflict"].includes(backendSync.status.state) ? backendSync.status.state : "active") : "off"}</span>
             <span><strong>Relay updated</strong>{backendSync?.status?.lastLiveAt ? new Date(backendSync.status.lastLiveAt).toLocaleTimeString() : "waiting"}</span>
           </div>
 
@@ -772,7 +774,7 @@ function LiveMatchPage({
             {matchLeaders.map((leader) => (
               <div key={leader.teamId}>
                 <span>{leader.teamName} LEADER</span>
-                <strong>{leader.playerName}</strong>
+                <strong>{getPlayerDisplayName({ name: leader.playerName })}</strong>
                 <small>{leader.kills} K · {leader.deaths} D · {leader.adr.toFixed(1)} ADR</small>
               </div>
             ))}

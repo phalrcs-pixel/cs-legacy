@@ -750,9 +750,11 @@ function getRatingLevel(rating) {
 
     completedMatch.players.forEach(
       (player) => {
+// Match MVP always uses the whole match, whatever side is selected.
 const stats = getPlayerStats(
     player,
-    completedMatch
+    completedMatch,
+    "all"
 );
 
         if (
@@ -1581,7 +1583,7 @@ return (
                 <tbody>
                   {careerMatchups.map((matchup) => (
                     <tr key={matchup.key}>
-                      <td><strong>{matchup.name}</strong><small>{matchup.matches} matches</small></td>
+                      <td><strong>{getPlayerDisplayName(matchup)}</strong><small>{matchup.versionLabel ? `${matchup.versionLabel} · ` : ""}{matchup.matches} {matchup.matches === 1 ? "match" : "matches"}</small></td>
                       <td>{matchup.duels}</td>
                       <td><strong>{matchup.kills}-{matchup.deaths}</strong></td>
                       <td>{matchup.winRate.toFixed(1)}%</td>

@@ -53,7 +53,7 @@ export function getPhaseMetadata(rounds = []) {
     if (roundNumber === 16) {
       marker = "HALFTIME";
       isPistol = true;
-    } else if (roundNumber >= 34 && (roundNumber - 34) % 3 === 0) {
+    } else if (roundNumber >= 34 && (roundNumber - 34) % 6 === 0) {
       const overtimeHalf = Math.floor((roundNumber - 31) / 3);
       marker = `OVERTIME ${Math.floor(overtimeHalf / 2) + 1} SIDE SWITCH`;
     } else if (roundNumber === 31) {

@@ -11,7 +11,12 @@ function tournamentExtras(tournament, matchHistory) {
   const finalist = final ? (final.winner?.id === final.team1?.id ? final.team2 : final.team1) : null;
   const semifinal = series.filter((match) => /semi/i.test(match.roundName || ""));
   const semifinalists = semifinal.map((match) => match.winner?.id === match.team1?.id ? match.team2 : match.team1).filter(Boolean);
-  const finalStandings = [tournament.champion, finalist, ...semifinalists].filter((team, index, rows) => team?.name && rows.findIndex((candidate) => candidate?.name === team.name) === index);
+  // Losers-bracket rounds decide third and below in double elimination.
+  const losersBracket = tournament.format === "double-elimination"
+    ? series.filter((match) => /loser/i.test(`${match.bracket || ""} ${match.roundName || ""}`)).reverse()
+        .map((match) => match.winner?.id === match.team1?.id ? match.team2 : match.team1).filter(Boolean).slice(0, 2)
+    : null;
+  const finalStandings = [tournament.champion, finalist, ...(losersBracket || semifinalists)].filter((team, index, rows) => team?.name && rows.findIndex((candidate) => candidate?.name === team.name) === index);
   const bestSeries = [...series].sort((a, b) => {
     const aMaps = a.games?.length || 0; const bMaps = b.games?.length || 0;
     const aMargin = (a.games || []).reduce((sum, game) => sum + Math.abs(Number(game.team1Score || 0) - Number(game.team2Score || 0)), 0) / Math.max(1, aMaps);
@@ -204,8 +209,8 @@ return (
                   <div className="tournament-history-recap-grid">
                     <div><span>Maps</span><strong>{recap.mapsPlayed}</strong></div>
                     <div><span>Highest Rating</span><strong>{recap.highestRated ? getPlayerDisplayName(recap.highestRated) : "—"} {recap.highestRated ? Number(recap.highestRated.rating).toFixed(2) : ""}</strong></div>
-                    <div><span>Kill Leader</span><strong>{recap.killLeader?.name || "—"} {recap.killLeader?.kills || ""}</strong></div>
-                    <div><span>Clutch Leader</span><strong>{recap.clutchLeader?.name || "—"} {recap.clutchLeader?.clutchesWon || 0}</strong></div>
+                    <div><span>Kill Leader</span><strong>{getPlayerDisplayName(recap.killLeader) || "—"} {recap.killLeader?.kills || ""}</strong></div>
+                    <div><span>Clutch Leader</span><strong>{getPlayerDisplayName(recap.clutchLeader) || "—"} {recap.clutchLeader?.clutchesWon || 0}</strong></div>
                     <div><span>Biggest Blowout</span><strong>{recap.biggestBlowout ? `${recap.biggestBlowout.team1Name || recap.biggestBlowout.match?.teams?.[0]?.name || ""} ${recap.biggestBlowout.team1Score}-${recap.biggestBlowout.team2Score} ${recap.biggestBlowout.team2Name || recap.biggestBlowout.match?.teams?.[1]?.name || ""}` : "—"}</strong></div>
                     <div><span>Closest Map</span><strong>{recap.closestMatch ? `${recap.closestMatch.team1Score}-${recap.closestMatch.team2Score}` : "—"}</strong></div>
                   </div>

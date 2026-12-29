@@ -8,8 +8,8 @@ import {
   finalizePlayerStats,
 } from "../utils/playerStats";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
+import { getCorrectedWinnerSide } from "../utils/sideStats.js";
 import {
-  getWinnerSide,
   getWinReasonIcon,
   getWinReasonLabel,
 } from "../utils/matchInsights";
@@ -120,7 +120,7 @@ function RoundHistory({ match }) {
       ) : (
         <div className="spectator-round-grid">
           {completedRounds.map((round) => {
-            const side = getWinnerSide(round);
+            const side = getCorrectedWinnerSide(match, round);
             const winner = match.teams.find((team) => team.id === round.winnerTeamId);
             const sideClass = side === "CT" ? "ct" : side === "TERRORIST" ? "t" : "unknown";
             return (
@@ -211,7 +211,7 @@ function LiveRoundOverview({ match, round }) {
         <span>TEAM LEADERS</span>
         {leaders.map((leader) => (
           <small key={leader.teamId}>
-            <strong>{leader.playerName}</strong> · {leader.kills}K · {leader.adr.toFixed(1)} ADR
+            <strong>{getPlayerDisplayName({ name: leader.playerName })}</strong> · {leader.kills}K · {leader.adr.toFixed(1)} ADR
           </small>
         ))}
       </div>

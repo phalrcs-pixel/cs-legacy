@@ -201,6 +201,7 @@ function GroupStage({
   const [selectedGroupId, setSelectedGroupId] = useState(
     tournament.groupStage?.groups?.[0]?.id || ""
   );
+  const [showMatches, setShowMatches] = useState(false);
   const groups = tournament.groupStage?.groups || [];
   const selectedGroup = groups.find((group) => group.id === selectedGroupId) || groups[0];
 
@@ -208,7 +209,6 @@ function GroupStage({
 
   const standings = getGroupStandings(selectedGroup);
   const advanceCount = tournament.groupStage?.advancePerGroup || 2;
-  const [showMatches, setShowMatches] = useState(false);
 
   return (
     <section className="tournament-group-stage-v18">
@@ -927,7 +927,7 @@ function TournamentPage({
         return <section className="tournament-stakes-v26"><div><span>{tournament.status === "Completed" ? "REWARDS AWARDED" : "WHAT'S AT STAKE"}</span><h2>{tournament.status === "Completed" ? "Tournament awards" : "Tournament rewards"}</h2></div><div><b>{rewards.placementPoints.champion} PTS</b><small>{named("champion", "Champion")}</small></div><div><b>{rewards.placementPoints.runnerUp} PTS</b><small>{named("runnerUp", "Runner-up")}</small></div><div><b>{rewards.placementPoints.semifinal} PTS</b><small>{named("semifinal", "Top 4")}</small></div></section>;
       })()}
 
-      {(tournament.qualificationHistory || []).length > 0 && <details className="tournament-qualification-history-v261"><summary><span><b>Qualified Field</b><small>Why each team reached this tournament</small></span><strong>{tournament.qualificationHistory.length} teams</strong></summary><div>{tournament.qualificationHistory.map((slot) => <p key={slot.id}><b>#{slot.position} {slot.team?.name}</b><span>{slot.source || slot.method}{slot.rankingPosition ? ` #${slot.rankingPosition}` : ""}</span></p>)}</div></details>}
+      {(tournament.qualificationHistory || []).length > 0 && <details className="tournament-qualification-history-v261"><summary><span><b>Qualified Field</b><small>Why each team reached this tournament</small></span><strong>{tournament.qualificationHistory.length} teams</strong></summary><div>{tournament.qualificationHistory.map((slot) => <p key={slot.id}><b>#{slot.position} {slot.team?.name}</b><span>{slot.source || slot.method}{slot.rankingPosition && !String(slot.source || "").includes(`#${slot.rankingPosition}`) ? ` #${slot.rankingPosition}` : ""}</span></p>)}</div></details>}
 
       {tournament.qualificationReward?.targetTournamentId && <section className="tournament-qualifier-destination-v261"><span>QUALIFICATION EVENT</span><b>{tournament.qualificationReward.placement || "Champion"} earn{tournament.qualificationReward.slotsAwarded === 1 ? "s" : ""} {tournament.qualificationReward.slotsAwarded || 1} place{(tournament.qualificationReward.slotsAwarded || 1) === 1 ? "" : "s"} in {(seasonStore?.futureTournaments || []).find((event) => event.id === tournament.qualificationReward.targetTournamentId)?.name || tournament.qualificationReward.targetTournamentName || "the target tournament"}</b></section>}
       {tournament.qualificationReward?.targetTournamentId && (() => { const targetEvent = (seasonStore?.futureTournaments || []).find((event) => event.id === tournament.qualificationReward.targetTournamentId); const awardedSlots = (targetEvent?.slots || []).filter((slot) => slot.sourceTournamentId === tournament.id && slot.team); return awardedSlots.length ? <section className="tournament-qualified-recipients-v262"><span>QUALIFIED FROM THIS EVENT</span><div>{awardedSlots.map((slot) => <p key={slot.id}><b>{slot.team.name}</b><small>{slot.sourcePlacement || slot.source || "Qualified"}</small></p>)}</div></section> : null; })()}

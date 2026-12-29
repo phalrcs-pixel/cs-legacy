@@ -1,11 +1,14 @@
+import { countTournamentTitles } from "../utils/tournamentProgress.js";
 import { useState } from "react";
 import { getTeamComparison } from "../utils/matchInsights";
+import { getCorrectedTeamSide } from "../utils/sideStats.js";
 
 import { calculateTeamElo } from "../utils/teamElo.js";
 export { calculateTeamElo } from "../utils/teamElo.js";
 
 function TeamLeaderboardPage({
   matchHistory,
+  tournamentHistory = [],
   setPage,
   setSelectedTeamName,
   setTeamProfileBackPage,
@@ -174,8 +177,9 @@ eloRankings.forEach((team) => {
 
       (completedMatch.rounds || []).forEach((round) => {
         if (!round.winnerTeamId) return;
-        if (round.teamSides?.[team.id] === "CT") totals.ctRounds += 1;
-        if (round.teamSides?.[team.id] === "TERRORIST") totals.tRounds += 1;
+        const side = getCorrectedTeamSide(completedMatch, round, team.id);
+        if (side === "CT") totals.ctRounds += 1;
+        if (side === "TERRORIST") totals.tRounds += 1;
       });
     });
   });
@@ -224,7 +228,7 @@ return {
   ratingBand: eloStats?.ratingBand ?? "Average",
   peakElo: eloStats?.peakElo ?? 50,
   lowestElo: eloStats?.lowestElo ?? 50,
-  championshipsWon: eloStats?.championshipsWon ?? 0,
+  championshipsWon: countTournamentTitles(tournamentHistory, team.name),
 };
     })
     .sort((teamA, teamB) => {

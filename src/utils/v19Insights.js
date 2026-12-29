@@ -1,3 +1,6 @@
+import { getPlayerDisplayName, getPlayerVersionLabel } from "./playerIdentity.js";
+import { matchKillEvents } from "./archiveSummary.js";
+import { getCorrectedTeamSide } from "./sideStats.js";
 function norm(value) {
   return String(value || "").trim().toLowerCase();
 }
@@ -120,7 +123,7 @@ export function getRoundAliveState(match, round) {
       alive: alivePlayers.length,
       alivePlayers: alivePlayers.map((player) => player.name),
       deadPlayers: roster.filter((player) => dead.has(player.id)).map((player) => player.name),
-      side: round?.teamSides?.[team.id] || "",
+      side: getCorrectedTeamSide(match, round, team.id),
     };
   });
 
@@ -195,6 +198,8 @@ export function getPlayerMatchups(matchHistory = [], playerName = "") {
         opponents.set(key, {
           key,
           name: opponent.name,
+          displayName: getPlayerDisplayName(opponent),
+          versionLabel: getPlayerVersionLabel(opponent),
           matches: 0,
           kills: 0,
           deaths: 0,
@@ -208,8 +213,7 @@ export function getPlayerMatchups(matchHistory = [], playerName = "") {
       opponents.get(key).matches += 1;
     });
 
-    (match.rounds || []).forEach((round) => {
-      (round.killFeed || []).forEach((kill) => {
+    matchKillEvents(match).forEach((kill) => {
         if (kill.killerId === targetPlayer.id) {
           const opponent = players.find((player) => player.id === kill.victimId && player.teamId !== targetPlayer.teamId);
           if (!opponent) return;
@@ -227,7 +231,6 @@ export function getPlayerMatchups(matchHistory = [], playerName = "") {
           entry.deaths += 1;
           if (kill.opening) entry.openingDeaths += 1;
         }
-      });
     });
   });
 
@@ -265,7 +268,7 @@ export function getMatchHighlights(match) {
         playerId: clutch.playerId,
         playerName: clutch.playerName,
         priority: 130 + opponents * 10,
-        title: `${clutch.playerName} wins a 1v${opponents} clutch`,
+        title: `${getPlayerDisplayName({ name: clutch.playerName })} wins a 1v${opponents} clutch`,
         detail: `Round ${round.number}`,
         badge: `1v${opponents}`,
       });
@@ -282,7 +285,7 @@ export function getMatchHighlights(match) {
         playerId: multiKill.playerId,
         playerName: multiKill.playerName,
         priority: kills >= 5 ? 220 : kills === 4 ? 175 : 125,
-        title: kills >= 5 ? `${multiKill.playerName} records an ace` : `${multiKill.playerName} gets a ${kills}K round`,
+        title: kills >= 5 ? `${getPlayerDisplayName({ name: multiKill.playerName })} records an ace` : `${getPlayerDisplayName({ name: multiKill.playerName })} gets a ${kills}K round`,
         detail: `Round ${round.number}`,
         badge: label,
       });

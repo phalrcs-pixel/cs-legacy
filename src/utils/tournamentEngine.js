@@ -1,3 +1,4 @@
+import { rankingTimestamp } from "./rankingTime.js";
 import { defaultTournamentRewards } from "./tournamentRewards.js";
 const DEFAULT_BEST_OF = 3;
 
@@ -981,7 +982,37 @@ export function tournamentFormatLabel(format) {
   return "Single Elimination";
 }
 
+function getChampionshipWinner(tournament) {
+  const finals = (tournament?.rounds || []).flatMap((round) => round.matches || [])
+    .filter((series) => series.isChampionship);
+  const decided = finals.find((series) => series.status === "Completed" && series.winner?.name);
+  return decided?.winner || null;
+}
+
 export function reconcileTournamentFromMatchHistory(inputTournament, matchHistory = []) {
+  let tournament = inputTournament;
+  let repaired = 0;
+  const links = [];
+  // Finishing one round reveals the pairings of the next, so keep going until
+  // a pass finds nothing new.
+  for (let pass = 0; tournament && pass < 12; pass += 1) {
+    const result = reconcileTournamentPass(tournament, matchHistory);
+    if (!result.repaired) break;
+    tournament = result.tournament;
+    repaired += result.repaired;
+    links.push(...result.links);
+  }
+  if (tournament && tournament.status !== "Completed") {
+    const champion = getChampionshipWinner(tournament);
+    if (champion) {
+      tournament = { ...tournament, champion, status: "Completed" };
+      repaired += 1;
+    }
+  }
+  return { tournament, repaired, links };
+}
+
+function reconcileTournamentPass(inputTournament, matchHistory = []) {
   if (!inputTournament) return { tournament: inputTournament, repaired: 0, links: [] };
   let tournament = structuredClone(inputTournament);
   let repaired = 0;
@@ -1062,7 +1093,7 @@ export function reconcileTournamentFromMatchHistory(inputTournament, matchHistor
       return sameSeriesId || (stage && savedStage && stage === savedStage) || nameCarriesTournamentContext;
     }).sort((a, b) => {
       const gameOrder = (Number(a.tournamentMatch?.gameNumber) || 999) - (Number(b.tournamentMatch?.gameNumber) || 999);
-      return gameOrder || new Date(a.completedAt || 0) - new Date(b.completedAt || 0);
+      return gameOrder || (rankingTimestamp(a.completedAt) || 0) - (rankingTimestamp(b.completedAt) || 0);
     });
 
     for (const savedMatch of candidates) {

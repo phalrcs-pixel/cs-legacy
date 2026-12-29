@@ -1,3 +1,4 @@
+import {fileURLToPath} from "node:url";
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {parseBotProfile,analyzeBotProfileStore,getBotProfileCalibrationMatches} from '../src/utils/botProfileCenter.js';
@@ -47,7 +48,7 @@ if(process.env.REVIEW_PUBLIC_FILE){
 const db=new TrackerDatabase(':memory:');try{db.setMeta('extraBackupData',{botProfileStore:base});const first=db.setLiveMatch({sessionId:'session',status:'live',match:oldMap.match});db.setMeta('extraBackupData',{botProfileStore:changed});const follow=db.setLiveMatch({sessionId:'session',status:'live',match:{...oldMap.match,botProfileSnapshot:undefined}});assert.deepEqual(follow.liveMatch.match.botProfileSnapshot,first.liveMatch.match.botProfileSnapshot,'live sync never relabels an in-progress map after a profile import');}finally{db.close();}
 console.log('✓ per-player calibration: effective inheritance, settings changes, cosmetic imports, shared templates, separate periods, recovery evidence, unchanged historical samples and live snapshot preservation');
 const {createServer}=await import('vite');const React=(await import('react')).default;const {renderToString}=await import('react-dom/server');
-const server=await createServer({root:new URL('..',import.meta.url).pathname,server:{middlewareMode:true},appType:'custom'});
+const server=await createServer({root:fileURLToPath(new URL("..",import.meta.url)),server:{middlewareMode:true},appType:'custom'});
 try{const {default:Page}=await server.ssrLoadModule('/src/pages/BotProfileCenterPage.jsx');const html=renderToString(React.createElement(Page,{store:changed,setStore:()=>{},playerDatabase:players,teamDatabase:[{id:'t1',name:'T1'},{id:'t2',name:'T2'}],matchHistory:history,seasonStore:{seasons:[]},tournamentHistory:[]}));assert(html.includes('preserves unchanged bots'));assert(html.includes('previous settings periods'));assert(html.includes('player-map samples under current settings'));console.log('✓ calibration page renders current and preserved sample controls');}finally{await server.close();}
 const {createBackendServer}=await import('../backend/httpApi.js');const httpDb=new TrackerDatabase(':memory:');
 const http=createBackendServer({database:httpDb,host:'127.0.0.1',port:0,syncToken:'calibration-test-token'});

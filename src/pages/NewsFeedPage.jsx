@@ -1,3 +1,4 @@
+import { formatEventTime, getSavedMatchMvpName } from "../utils/tournamentProgress.js";
 import { calculateTournamentSummary } from "../utils/seasonEngine.js";
 import {
   calculatePlayerStats,
@@ -161,7 +162,7 @@ chronologicalMatches.forEach(
         career.matches += 1;
 
         if (
-          savedMatch.mvpName
+          getSavedMatchMvpName(savedMatch)
             ?.trim()
             .toLowerCase() ===
           player.name
@@ -475,7 +476,8 @@ teamName,
               : savedMatch.team1Name
           }`,
         description:
-          `${savedMatch.eloDifference} rating difference • ` +
+          // Season 1 used an older rating scale, so its gap has no meaning today.
+          `${Number(savedMatch.eloDifference) > 0 && Number(savedMatch.eloDifference) <= 100 ? `${Number(savedMatch.eloDifference).toFixed(1)} rating difference • ` : ""}` +
           `${savedMatch.team1Score}-${savedMatch.team2Score}`,
 
           target: "match",
@@ -483,9 +485,10 @@ savedMatch,
       });
     }
 
-    if (savedMatch.mvpName) {
+    const mvpName = getSavedMatchMvpName(savedMatch);
+    if (mvpName) {
       const mvpPlayer = completedMatch?.players?.find(
-        (player) => player.name?.trim().toLowerCase() === savedMatch.mvpName.trim().toLowerCase()
+        (player) => player.name?.trim().toLowerCase() === mvpName.trim().toLowerCase()
       );
       let mvpDescription =
         `${savedMatch.matchName || "Match"} • ${savedMatch.map || "Unknown Map"}`;
@@ -503,10 +506,10 @@ savedMatch,
         id: `mvp-${savedMatch.id}`,
         type: "mvp",
         date: savedMatch.completedAt,
-        headline: `${savedMatch.mvpName} earns Match MVP`,
+        headline: `${getPlayerDisplayName(mvpPlayer) || getPlayerDisplayName({ name: mvpName })} earns Match MVP`,
         description: mvpDescription,
         target: "player",
-        playerName: savedMatch.mvpName,
+        playerName: mvpName,
       });
     }
   });
@@ -977,7 +980,7 @@ return (
 
                       {news.date && (
                         <small>
-                          {news.date}
+                          {formatEventTime(news.date)}
                         </small>
                       )}
                     </div>

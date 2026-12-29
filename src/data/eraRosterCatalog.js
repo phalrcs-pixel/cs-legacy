@@ -100,6 +100,19 @@ export function renameCatalogTeamName(value) {
   return TEAM_NAME_MIGRATIONS.get(norm(value)) || value;
 }
 
+// Teams were renamed after some matches were saved. A stale winner name matches
+// neither team, which hides the winner and drops the win from team records.
+function repairWinnerName(savedMatch) {
+  const saved = norm(savedMatch?.winnerName);
+  const names = [savedMatch?.team1Name, savedMatch?.team2Name];
+  if (!saved || saved === "tie" || !names[0] || !names[1]) return;
+  if (names.some((name) => norm(name) === saved)) return;
+  const score1 = Number(savedMatch.team1Score);
+  const score2 = Number(savedMatch.team2Score);
+  if (!Number.isFinite(score1) || !Number.isFinite(score2) || score1 === score2) return;
+  savedMatch.winnerName = score1 > score2 ? names[0] : names[1];
+}
+
 export function migrateSavedMatchTeamNames(savedMatch) {
   const migrated = structuredClone(savedMatch);
   const match = migrated?.match || migrated;
@@ -109,6 +122,7 @@ export function migrateSavedMatchTeamNames(savedMatch) {
   ["team1Name", "team2Name", "winnerTeamName", "loserTeamName"].forEach((key) => {
     if (typeof migrated?.[key] === "string") migrated[key] = renameCatalogTeamName(migrated[key]);
   });
+  repairWinnerName(migrated);
   return migrated;
 }
 

@@ -266,6 +266,9 @@ export function awardTournamentQualifications(event, tournament, { scope = "cham
   let recipients = getQualificationRecipients(tournament, scope).slice(0, requested);
   if (!recipients.length && tournament?.champion?.name) recipients = [{ team: tournament.champion, placement: "Champion" }];
   const outcomes = [];
+  // Decided once: places filled by this loop must not look like reserved ones.
+  const isOwnSlot = slot=>slot.sourceTournamentId===tournament.id || (tournament.futureEventId && slot.sourceFutureEventId===tournament.futureEventId) || (slot.method==='Tournament result' && slot.sourceTournamentName===tournament.name);
+  const hasReservedSlots = normalized.slots.some(isOwnSlot);
   const allPlacements = (tournament?.teams || []).filter((team) => team?.name).map((team) => ({ team, placement: getTournamentPlacement(tournament, team.name) })).sort((a,b) => placementRank(a.placement)-placementRank(b.placement));
 
   for (let index = 0; index < requested; index += 1) {
@@ -295,8 +298,7 @@ export function awardTournamentQualifications(event, tournament, { scope = "cham
       normalized = { ...normalized, audit: [...normalized.audit, { id: uid("audit"), at: new Date().toISOString(), action: "Qualification passed down", sourceTournamentId: tournament.id, fromTeam: recipient.team.name, toTeam: next.team.name, resolution: `${recipient.team.name} was already qualified` }] };
       recipient = next;
     }
-    const ownSlots=normalized.slots.filter(slot=>slot.sourceTournamentId===tournament.id || (tournament.futureEventId && slot.sourceFutureEventId===tournament.futureEventId) || (slot.method==='Tournament result' && slot.sourceTournamentName===tournament.name));
-    const slot = ownSlots.length ? ownSlots.find(slot=>!slot.team) : normalized.slots.find(candidate=>!candidate.team && candidate.method==='Tournament result' && !candidate.sourceTournamentId && !candidate.sourceFutureEventId) || normalized.slots.find(isUnreservedQualificationSlot);
+    const slot = hasReservedSlots ? normalized.slots.find(slot=>isOwnSlot(slot) && !slot.team) : normalized.slots.find(candidate=>!candidate.team && candidate.method==='Tournament result' && !candidate.sourceTournamentId && !candidate.sourceFutureEventId) || normalized.slots.find(isUnreservedQualificationSlot);
     if (!slot) {
       normalized = qualificationIssue(normalized, tournament, "Field full", `${recipient.team.name} earned qualification through ${tournament.name}, but the target field is already full.`);
       outcomes.push("Field full");

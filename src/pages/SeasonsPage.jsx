@@ -82,7 +82,7 @@ function PlayerMini({ player, scoreLabel = "Score", awardType = "overall" }) {
             ) : isImpact ? (
               <>
                 <ScoreComponent label="Round Swing rank" weight="80%" value={breakdown.roundSwing} />
-                <ScoreComponent label="Rating stability" weight="20%" value={breakdown.rating} />
+                <ScoreComponent label="Rating rank" weight="20%" value={breakdown.rating} />
               </>
             ) : isSeason ? (
               <>
@@ -373,8 +373,8 @@ export default function SeasonsPage({
                     <span><strong>{check.label}</strong><small>{check.detail}</small></span>
                   </div>
                 ))}
-                <div className={backendSync?.enabled && backendSync?.status?.state !== "offline" ? "pass" : "warn"}>
-                  <b>{backendSync?.enabled && backendSync?.status?.state !== "offline" ? "✓" : "!"}</b>
+                <div className={backendSync?.enabled && !["offline", "conflict"].includes(backendSync?.status?.state) ? "pass" : "warn"}>
+                  <b>{backendSync?.enabled && !["offline", "conflict"].includes(backendSync?.status?.state) ? "✓" : "!"}</b>
                   <span><strong>Database protection</strong><small>{backendSync?.enabled ? `Automatic sync: ${backendSync.status?.state || "checking"}.` : "Automatic database sync is paused."}</small></span>
                 </div>
               </div>
@@ -484,7 +484,7 @@ export default function SeasonsPage({
           <section className="season-panel">
             <div className="season-panel-heading"><div><span>SEASON ARCHIVE</span><h2>Tournaments</h2></div></div>
             <div className="season-archive-grid">
-              {displayedTournaments.map((tournament) => <button key={tournament.id} onClick={() => viewTournamentReplay(tournament)}><span>🏆 {tournament.champion?.name || "Unknown"}</span><strong>{tournament.name}</strong><small>{tournament.teamCount} teams · {tournamentTierLabel(tournament, true)} · {tournament.completedAt || "Completed"}</small></button>)}
+              {displayedTournaments.map((tournament) => <button key={tournament.id} onClick={() => viewTournamentReplay(tournament)}><span>{tournament.status === "Completed" ? `🏆 ${tournament.champion?.name || "Unknown"}` : "In progress"}</span><strong>{tournament.name}</strong><small>{tournament.teamCount} teams · {tournamentTierLabel(tournament, true)} · {tournament.status === "Completed" ? tournament.completedAt || "Completed" : "Not finished"}</small></button>)}
               {!displayedTournaments.length && <p>No tournaments assigned.</p>}
             </div>
           </section>

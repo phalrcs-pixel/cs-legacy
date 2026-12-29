@@ -51,7 +51,8 @@ function getFirstKnownTeamSides(match) {
  * assignment to repair that historical off-by-one issue for display/stats.
  *
  * Regulation: R1-R15 first-half sides, R16-R30 switched sides.
- * MR3 overtime: three rounds per side, starting with the second-half side.
+ * MR3 overtime: three rounds per side, starting with the second-half side. Teams
+ * swap at the middle of each overtime but not between overtimes.
  */
 export function getCorrectedTeamSide(match, round, teamId) {
   const roundNumber = Number(round?.number) || 0;
@@ -68,7 +69,7 @@ export function getCorrectedTeamSide(match, round, teamId) {
 
   if (startingSide && roundNumber >= 31) {
     const overtimeHalf = Math.floor((roundNumber - 31) / 3);
-    return overtimeHalf % 2 === 0
+    return [0, 3].includes(overtimeHalf % 4)
       ? oppositeSide(startingSide)
       : startingSide;
   }
@@ -157,6 +158,9 @@ export function buildPlayerStatsForSide(match, player, sideFilter = "all") {
 
   const targetSide = sideNameForFilter(filter);
 
+  const summarized = match?.archiveCompact ? match.archiveSummary?.sides?.[player?.id]?.[filter] : null;
+  if (summarized) return structuredClone(summarized);
+
   // Hosted Admin bootstrap intentionally omits per-round kill feeds and
   // per-round damage rows from historical matches. For those compact archive
   // objects, use the durable aggregate CT/T split stored on each player
@@ -196,7 +200,15 @@ export function buildPlayerStatsForSide(match, player, sideFilter = "all") {
     (a, b) => Number(a?.number || 0) - Number(b?.number || 0)
   );
 
+  const teamByPlayer = new Map((match?.players || []).map((item) => [item.id, item.teamId]));
+  const clutchByRound = new Map(
+    (player?.advancedStats?.clutchDetails || []).map((detail) => [Number(detail.round), detail])
+  );
+  const matchFinished = Boolean(match?.logTracking?.gameOver) || Boolean(match?.archiveCompact);
+
   rounds.forEach((round) => {
+    // A finished log can end with an opened round that was never played.
+    if (matchFinished && !round?.winnerTeamId) return;
     const cumulative = round?.playerStats?.[player.id];
     const perRound = round?.playerRoundStats?.[player.id];
 
@@ -254,7 +266,7 @@ export function buildPlayerStatsForSide(match, player, sideFilter = "all") {
     if (round?.openingKill?.victimId === player.id) raw.openingDeaths += 1;
 
     (round?.killFeed || []).forEach((kill) => {
-      if (kill.killerId === player.id) {
+      if (kill.killerId === player.id && teamByPlayer.get(kill.victimId) !== player.teamId) {
         if (kill.trade) raw.tradeKills += 1;
         const weapon = kill.weapon || "unknown";
         raw.weaponKills[weapon] = (raw.weaponKills[weapon] || 0) + 1;
@@ -263,13 +275,17 @@ export function buildPlayerStatsForSide(match, player, sideFilter = "all") {
 
     if (perRound?.wasTraded) raw.tradedDeaths += 1;
 
-    if (round?.clutch?.playerId === player.id) {
+    // round.clutch only records clutches that were won. The player's own list
+    // also has the lost attempts.
+    const clutch = clutchByRound.get(Number(round.number)) ||
+      (round?.clutch?.playerId === player.id ? round.clutch : null);
+    if (clutch) {
       raw.clutchAttempts += 1;
-      if (round.clutch.won) raw.clutchesWon += 1;
+      if (clutch.won) raw.clutchesWon += 1;
       raw.clutchDetails.push({
         round: round.number,
-        opponents: Number(round.clutch.opponents) || 1,
-        won: Boolean(round.clutch.won),
+        opponents: Number(clutch.opponents) || 1,
+        won: Boolean(clutch.won),
       });
     }
 
@@ -315,6 +331,21 @@ export function buildPlayerStatsForSide(match, player, sideFilter = "all") {
     tSplit: filter === "t" ? selectedSplit : null,
     selectedSide: targetSide,
     selectedDamage: totalDamage,
+  };
+}
+
+// Stored CT/T splits from older companion builds put round 15 on the wrong side.
+// Always derive them from the rounds, and only trust the stored split when a
+// match has no per-round player rows at all.
+export function getCorrectedSideSplits(match, player) {
+  const stored = { ct: player?.advancedStats?.ct || null, t: player?.advancedStats?.t || null };
+  const hasRoundRows = match?.archiveCompact
+    ? Boolean(match.archiveSummary?.sides?.[player?.id])
+    : (match?.rounds || []).some((round) => round?.playerRoundStats?.[player?.id]);
+  if (!hasRoundRows) return stored;
+  return {
+    ct: buildPlayerStatsForSide(match, player, "ct").ctSplit,
+    t: buildPlayerStatsForSide(match, player, "t").tSplit,
   };
 }
 

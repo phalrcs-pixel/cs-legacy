@@ -1,3 +1,6 @@
+import { getSavedMatchMvpName } from "../utils/tournamentProgress.js";
+import { rankingTimestamp } from "../utils/rankingTime.js";
+import { sortMatchesChronologically } from "../utils/matchOrdering.js";
 import {
   calculatePlayerStats,
   finalizePlayerStats,
@@ -53,7 +56,7 @@ function RecordsPage({
       return;
     }
 
-    let matchMvpName = savedMatch.mvpName || "";
+    let matchMvpName = getSavedMatchMvpName(savedMatch);
     let highestMatchRating = -Infinity;
 
     match.players.forEach((player) => {
@@ -219,7 +222,7 @@ function RecordsPage({
   const seriesStreaks = {};
   buildMatchHistoryEntries(matchHistory)
     .filter((entry) => entry.kind === "series" && entry.winnerName)
-    .sort((a, b) => (Date.parse(a.completedAt || "") || 0) - (Date.parse(b.completedAt || "") || 0))
+    .sort((a, b) => (rankingTimestamp(a.completedAt) || 0) - (rankingTimestamp(b.completedAt) || 0))
     .forEach((entry) => {
       const teamsInSeries = [entry.team1Name, entry.team2Name].filter(Boolean);
       teamsInSeries.forEach((teamName) => {
@@ -236,7 +239,7 @@ function RecordsPage({
   const longestSeriesWinStreak = Object.values(seriesStreaks).sort((a, b) => b.best - a.best)[0] || null;
 
   const streaks = {};
-  [...matchHistory].reverse().forEach((savedMatch) => {
+  sortMatchesChronologically(matchHistory).forEach((savedMatch) => {
     const match = savedMatch.match || savedMatch;
     const teamsInMatch = [savedMatch.team1Name || match?.teams?.[0]?.name, savedMatch.team2Name || match?.teams?.[1]?.name].filter(Boolean);
     const winner = savedMatch.winnerName || "";

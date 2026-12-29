@@ -1,4 +1,7 @@
+import { rankingTimestamp } from "../utils/rankingTime.js";
+import { countTournamentTitles, formatEventTime } from "../utils/tournamentProgress.js";
 import { getTeamComparison } from "../utils/matchInsights";
+import { getCorrectedSideSplits, getCorrectedTeamSide } from "../utils/sideStats.js";
 import { calculateTeamElo } from "../utils/teamElo.js";
 import { getTeamMapPool } from "../utils/v21MatchIntelligence.js";
 import { getTournamentPlacement, tournamentTierLabel } from "../utils/tournamentTier.js";
@@ -180,8 +183,8 @@ teamMatches.push({
 
 
   teamMatches.sort((a, b) => {
-    const aTime = Date.parse(a.date || a.savedMatch?.completedAt || "") || 0;
-    const bTime = Date.parse(b.date || b.savedMatch?.completedAt || "") || 0;
+    const aTime = rankingTimestamp(a.date || a.savedMatch?.completedAt) || 0;
+    const bTime = rankingTimestamp(b.date || b.savedMatch?.completedAt) || 0;
     return bTime - aTime;
   });
 
@@ -215,10 +218,6 @@ teamMatches.push({
     return mapB.matches - mapA.matches;
   });
 
-const bestMap =
-  mapStats.length === 0
-    ? null
-    : mapStats[0];
 
   const totalMatches = teamMatches.length;
 
@@ -480,7 +479,8 @@ teamMatches.forEach((teamMatch) => {
         teamAdvancedTotals.multiKills[key] += Number(advanced.multiKills?.[key]) || 0;
       });
 
-      [["ct", advanced.ct], ["t", advanced.t]].forEach(([side, split]) => {
+      const splits = getCorrectedSideSplits(match, player);
+      [["ct", splits.ct], ["t", splits.t]].forEach(([side, split]) => {
         if (!split) return;
         teamAdvancedTotals[side].kills += Number(split.kills) || 0;
         teamAdvancedTotals[side].assists += Number(split.assists) || 0;
@@ -570,9 +570,10 @@ const teamSideRoundCounts = teamMatches.reduce(
         return;
       }
 
-      if (round.teamSides?.[team.id] === "CT") {
+      const side = getCorrectedTeamSide(match, round, team.id);
+      if (side === "CT") {
         counts.ct += 1;
-      } else if (round.teamSides?.[team.id] === "TERRORIST") {
+      } else if (side === "TERRORIST") {
         counts.t += 1;
       }
     });
@@ -634,6 +635,8 @@ mapStats.forEach((map) => {
   map.mapRatingProvisional = intelligence?.provisional ?? true;
 });
 mapStats.sort((a, b) => b.mapRating - a.mapRating || b.winPercentage - a.winPercentage);
+// The header and the map list must name the same map: the highest map rating.
+const bestMap = mapStats[0] || null;
 const recentRatingEvents = [...(ratingStats?.ratingHistory || [])]
   .slice(-5)
   .reverse();
@@ -863,7 +866,7 @@ return (
               <div><span>Peak</span><strong>{ratingStats.peakElo}</strong></div>
               <div><span>Low</span><strong>{ratingStats.lowestElo}</strong></div>
               <div><span>Rating Events</span><strong>{ratingStats.ratingEvents}</strong></div>
-              <div><span>Tournament Titles</span><strong>{ratingStats.championshipsWon}</strong></div>
+              <div><span>Tournament Titles</span><strong>{countTournamentTitles(tournamentHistory, selectedTeamName)}</strong></div>
             </div>
 
             {recentRatingEvents.length > 0 && (
@@ -1165,7 +1168,7 @@ return (
                       </div>
 
                       <div className="team-map-v21-badges">
-                        {mapStats[0]?.name === map.name && (
+                        {bestMap?.name === map.name && (
                           <span className="team-best-map-badge">BEST MAP</span>
                         )}
                         <span className={`team-map-grade-v21 grade-${String(map.mapGrade || "C").toLowerCase()}`}>
@@ -1359,7 +1362,8 @@ return (
                         </div>
                       )}
 
-                      {tournament.elo && (
+                      {/* Season 1 seeded on an older rating scale that means nothing today. */}
+                      {tournament.elo && Number(tournament.elo) <= 100 && (
                         <div>
                           <span>Seeding Rating</span>
 
@@ -1448,7 +1452,7 @@ return (
                     <span>
                       {teamMatch.map}
                       {teamMatch.date &&
-                        ` • ${teamMatch.date}`}
+                        ` • ${formatEventTime(teamMatch.date)}`}
                     </span>
                   </div>
 

@@ -71,6 +71,8 @@ if (!database.getMeta("restoredOriginalSeasonOne26125", false) || database.getTo
 if (database.restoreOriginalSeasonOne(startupRecoverySnapshots)) console.log("Restored original frozen Season 1 snapshot.");
 const awardRepair = database.repairTournamentAwards();
 if (awardRepair.tournaments || awardRepair.seasons) console.log("Updated tournament and season awards:", awardRepair);
+const progressRepair = database.repairTournamentProgress();
+if (progressRepair.matches || progressRepair.tournaments) console.log("Tournament progress repair:", progressRepair);
 const rankingRepair=database.repairRankingPolicy();
 console.log("Ranking policy migration:", rankingRepair);
 if(!database.getMeta('seasonTwoWorlds261211',null) && database.getMeta('extraBackupData',{})?.seasonStore?.futureTournaments?.some(e=>e.id==='ff191f12-0a93-4392-b2f9-f0f4c8dbdd2e')){

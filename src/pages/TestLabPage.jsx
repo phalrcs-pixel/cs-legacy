@@ -79,7 +79,7 @@ function TestSeriesResults({ series, viewTestStats }) {
                     <strong>{savedMatch.map || "Unknown map"}</strong>
                     <small>
                       {savedMatch.mvpName
-                        ? `MVP: ${savedMatch.mvpName}`
+                        ? `MVP: ${getPlayerDisplayName({ name: savedMatch.mvpName })}`
                         : "MVP unavailable"}
                     </small>
                   </div>

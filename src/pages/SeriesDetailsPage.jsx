@@ -753,7 +753,7 @@ const team2Name =
         profileMatchHistory,
       })
     : null;
-  const upsetAnalysis = getSeriesUpsetScore(selectedSeries, matchHistory);
+  const upsetAnalysis = getSeriesUpsetScore(selectedSeries, matchHistory, seriesPrediction);
   const vetoLocked = seriesGames.length > 0;
   const manualTarget = Number(selectedSeries.bestOf || 3);
   const displayedSidePlan = effectiveVeto?.selectedMaps?.length
@@ -1372,7 +1372,7 @@ return (
           <small>{upsetAnalysis.label}</small>
         </div>
         <p>
-          {selectedSeries.winner?.name} entered with only {(upsetAnalysis.winnerChance * 100).toFixed(1)}% projected series win probability.
+          {selectedSeries.winner?.name} entered with {upsetAnalysis.winnerChance < 0.5 ? "only " : ""}{(upsetAnalysis.winnerChance * 100).toFixed(1)}% projected series win probability.
         </p>
       </section>
     )}
@@ -1658,7 +1658,7 @@ return (
                     </strong>
 
                     <span>
-                      {savedMatch ? game.winner : "Stats missing"}
+                      {!savedMatch ? "Stats missing" : game.scoreUnavailable || Number(game.team1Score) === Number(game.team2Score) ? game.winner : Number(game.team1Score) > Number(game.team2Score) ? team1Name : team2Name}
                     </span>
                   </div>
 
@@ -1716,7 +1716,7 @@ return (
 
           <div>
             <strong>
-              {mvpPlayerName}
+              {getPlayerDisplayName({ name: mvpPlayerName })}
             </strong>
 
             <span>

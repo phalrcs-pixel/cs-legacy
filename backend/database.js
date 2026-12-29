@@ -1,4 +1,6 @@
 import {RawLogArchive} from './rawLogArchive.js';
+import {archiveCtRoundRate, buildArchiveSummary, buildArchiveSwing} from '../src/utils/archiveSummary.js';
+import { getMatchMvpName, getUpsetFields, reconcileTournamentProgress } from '../src/utils/tournamentProgress.js';
 import {recoverBotCalibration, snapshotBotProfileForMatch} from '../src/utils/botCalibration.js';
 import {LEGACY_BOT_CALIBRATION_EVIDENCE} from '../src/data/legacyBotCalibrationEvidence.js';
 import {applyRosterProfileRelease, ROSTER_PROFILE_MARKER} from '../src/utils/rosterProfileRelease.js';
@@ -16,7 +18,7 @@ import { TOURNAMENT_AWARD_VERSION } from "../src/utils/tournamentAwardRules.js";
 import { repairSavedMatchReferences, findSavedLiveResult, reconcileCompletedLiveMatch } from "../src/utils/stateRepairs.js";
 import fs from "node:fs";
 import path from "node:path";
-import readline from "node:readline";
+import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { calculateTeamElo } from "../src/utils/teamElo.js";
@@ -36,6 +38,52 @@ function json(value) {
   return JSON.stringify(value ?? null);
 }
 
+// Log file names contain the owner's network address, and stored bot settings
+// are Admin data. Visitors need neither.
+export function withoutPrivateMatchData(match) {
+  if (!match || typeof match !== "object") return match;
+  const { botProfileSnapshot, logTracking, ...rest } = match;
+  if (botProfileSnapshot) {
+    rest.botProfileSnapshot = {
+      revisionId: botProfileSnapshot.revisionId || null,
+      recordedAt: botProfileSnapshot.recordedAt || null,
+      profiles: Object.fromEntries(Object.entries(botProfileSnapshot.profiles || {}).map(([key, profile]) =>
+        [key, { tier: profile?.tier, role: profile?.role, configSignature: profile?.configSignature }])),
+    };
+  }
+  if (logTracking) {
+    const { fileName, ...tracking } = logTracking;
+    rest.logTracking = tracking;
+  }
+  return rest;
+}
+
+export function withoutPrivateLiveData(result) {
+  if (!result?.liveMatch?.match) return result;
+  return { ...result, liveMatch: { ...result.liveMatch, match: withoutPrivateMatchData(result.liveMatch.match) } };
+}
+
+// Reads one line at a time without giving up the event loop, so nothing else can
+// write into (or read from) a half-finished restore.
+function* readLinesSync(filePath) {
+  const descriptor = fs.openSync(filePath, "r");
+  try {
+    const decoder = new StringDecoder("utf8");
+    const chunk = Buffer.allocUnsafe(1024 * 1024);
+    let pending = "";
+    for (;;) {
+      const size = fs.readSync(descriptor, chunk, 0, chunk.length, null);
+      pending += size ? decoder.write(chunk.subarray(0, size)) : decoder.end();
+      const lines = pending.split("\n");
+      pending = size ? lines.pop() : "";
+      yield* lines;
+      if (!size) return;
+    }
+  } finally {
+    fs.closeSync(descriptor);
+  }
+}
+
 function parseJson(value, fallback = null) {
   if (value == null || value === "") return fallback;
   try {
@@ -45,10 +93,29 @@ function parseJson(value, fallback = null) {
   }
 }
 
-function compactArchivedSavedMatch(savedMatch) {
+const archiveSummaryCache = new Map();
+
+// Keyed by the stored text: an edited match always gets a fresh summary.
+function cachedArchiveSummary(savedMatch, payload) {
+  const digest = createHash("sha1").update(payload).digest("base64");
+  const cached = archiveSummaryCache.get(savedMatch.id);
+  if (cached?.digest === digest) return cached;
+  const entry = { digest, summary: buildArchiveSummary(savedMatch.match), swingRate: null, swing: null };
+  archiveSummaryCache.set(savedMatch.id, entry);
+  return entry;
+}
+
+function compactArchivedSavedMatch(savedMatch, payload, matchHistory) {
   if (!savedMatch || typeof savedMatch !== "object") return savedMatch;
   const match = savedMatch.match;
   if (!match || !Array.isArray(match.rounds)) return savedMatch;
+
+  const entry = cachedArchiveSummary(savedMatch, payload);
+  const rate = archiveCtRoundRate(matchHistory, match);
+  if (entry.swingRate !== rate) {
+    entry.swing = buildArchiveSwing(match, rate);
+    entry.swingRate = rate;
+  }
 
   return {
     ...savedMatch,
@@ -56,6 +123,7 @@ function compactArchivedSavedMatch(savedMatch) {
     match: {
       ...match,
       archiveCompact: true,
+      archiveSummary: { ...entry.summary, swing: entry.swing },
       rounds: match.rounds.map((round) => {
         if (!round || typeof round !== "object") return round;
         const { killFeed: _killFeed, playerRoundStats: _playerRoundStats, ...summaryRound } = round;
@@ -83,6 +151,7 @@ function mergeCompactArchivedSavedMatch(existing, incoming) {
       merged.match.rounds = existingMatch.rounds;
     }
     delete merged.match.archiveCompact;
+    delete merged.match.archiveSummary;
   }
   delete merged._archiveCompact;
   return merged;
@@ -984,13 +1053,39 @@ export class TrackerDatabase {
     return { currentMatch, updatedAt: now };
   }
 
+  // Cheap fingerprint of everything createPublicData() reads.
+  getPublicDataVersion() {
+    const tables = ["matches", "teams", "players", "tournaments"].map((table) => {
+      const row = this.db.prepare(`SELECT COUNT(*) AS count, MAX(updated_at) AS latest FROM ${table}`).get();
+      return `${row.count}:${row.latest || ""}`;
+    });
+    const extras = this.db.prepare("SELECT updated_at FROM app_meta WHERE key = 'extraBackupData'").get();
+    return [this.getStateRevision(), extras?.updated_at || "", ...tables].join("|");
+  }
+
   createPublicData() {
     const backup = this.createBackup({includeRawLogs:false});
     const sanitizeMatch = (item) => {
       if (!item || typeof item !== "object") return item;
       const { notes, favorite, ...rest } = item;
-      return rest;
+      if (rest.dataQuality?.fileName) rest.dataQuality = { ...rest.dataQuality, fileName: undefined };
+      return rest.match ? { ...rest, match: withoutPrivateMatchData(rest.match) } : rest;
     };
+    // Event recaps embed whole match records, but pages only show their scores.
+    const recapMap = (item) => {
+      if (!item?.match) return item;
+      const saved = sanitizeMatch(item);
+      return { ...saved, match: { map: saved.match.map, teams: saved.match.teams } };
+    };
+    const sanitizeTournament = (item) => item?.recap ? {
+      ...item,
+      recap: { ...item.recap, biggestBlowout: recapMap(item.recap.biggestBlowout), closestMatch: recapMap(item.recap.closestMatch) },
+    } : item;
+    const sanitizeSeason = (season) => season?.finalSnapshot?.tournaments ? {
+      ...season,
+      finalSnapshot: { ...season.finalSnapshot, tournaments: season.finalSnapshot.tournaments.map(sanitizeTournament) },
+    } : season;
+    const seasonStore = backup.data.seasonStore || { version: 22, activeSeasonId: null, seasons: [] };
     return {
       kind: "cs-match-tracker-public-data",
       version: 1,
@@ -1000,9 +1095,9 @@ export class TrackerDatabase {
         dataQualityIssues: this.getDataQualityIssues(),
         teamDatabase: backup.data.teamDatabase || [],
         playerDatabase: backup.data.playerDatabase || [],
-        tournament: backup.data.tournament || null,
-        tournamentHistory: backup.data.tournamentHistory || [],
-        seasonStore: backup.data.seasonStore || { version: 22, activeSeasonId: null, seasons: [] },
+        tournament: sanitizeTournament(backup.data.tournament || null),
+        tournamentHistory: (backup.data.tournamentHistory || []).map(sanitizeTournament),
+        seasonStore: { ...seasonStore, seasons: (seasonStore.seasons || []).map(sanitizeSeason) },
         powerRankingSnapshots: backup.data.powerRankingSnapshots || [],
         calibrationRecovery: this.getMeta('botCalibrationRecovery261213', null),
         lineupProfiles: (backup.data.botProfileStore?.profiles || []).map((profile) => ({
@@ -1155,7 +1250,59 @@ export class TrackerDatabase {
     return {recovered,quarantined:quarantined.length,changed:updates.length};
   }
 
-  repairRankingPolicy() {
+  // Saved maps are the evidence for a bracket. If Admin could not store its own
+  // bracket update, rebuild it here from those maps. Locked seasons are skipped.
+  repairTournamentProgress({ bump = true, activeOnly = false } = {}) {
+    const history = this.getCollection('matches');
+    const locked = lockedSeasonTournaments(this.getMeta('extraBackupData', {})?.seasonStore);
+    const tournaments = this.getTournaments({ activeOnly }).filter(t => t?.id && !locked.has(t.id));
+    let merged = history;
+    const changedTournaments = [];
+    for (const tournament of tournaments) {
+      const usable = merged.filter(m => !isQuarantinedMatch(m) && !m.testMode && !m.ratingProtected && !m.match?.testMode);
+      const result = reconcileTournamentProgress(tournament, usable);
+      if (JSON.stringify(result.tournament) !== JSON.stringify(tournament)) changedTournaments.push(result.tournament);
+      const linked = new Map(result.matchHistory.filter((m, i) => m !== usable[i]).map(m => [m.id, m]));
+      if (linked.size) merged = merged.map(m => linked.get(m.id) || m);
+    }
+
+    // Matches archived without Admin have no MVP or upset record yet.
+    if (!activeOnly) {
+      const ordered = merged.filter(m => !isQuarantinedMatch(m))
+        .sort((a, b) => rankingTimestamp(a.completedAt) - rankingTimestamp(b.completedAt));
+      const filled = new Map();
+      ordered.forEach((m, index) => {
+        if (!m.archivedByBackend || locked.has(m.tournamentId)) return;
+        const next = {
+          ...m,
+          ...(m.mvpName ? {} : { mvpName: getMatchMvpName(m.match) }),
+          ...(typeof m.isUpset === 'boolean' ? {} : getUpsetFields(m, ordered.slice(0, index))),
+        };
+        if (next.mvpName !== m.mvpName || next.isUpset !== m.isUpset) filled.set(m.id, next);
+      });
+      if (filled.size) merged = merged.map(m => filled.get(m.id) || m);
+    }
+
+    const changedMatches = merged.filter((m, i) => m !== history[i]);
+    if (!changedMatches.length && !changedTournaments.length) return { matches: 0, tournaments: 0, completed: [] };
+    const now = new Date().toISOString();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const updateMatch = this.db.prepare('UPDATE matches SET payload = ?, updated_at = ? WHERE id = ?');
+      changedMatches.forEach(m => updateMatch.run(json(m), now, m.id));
+      const updateTournament = this.db.prepare('UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?');
+      changedTournaments.forEach(t => updateTournament.run(json(t), now, t.id));
+      if (bump) this.bumpStateRevision(now);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+    return {
+      matches: changedMatches.length,
+      tournaments: changedTournaments.length,
+      completed: changedTournaments.filter(t => t.status === 'Completed').map(t => t.name),
+    };
+  }
+
+  repairRankingPolicy({ bump = true } = {}) {
     const history=this.getCollection('matches'),tournaments=this.getTournaments();
     const extras=this.getMeta('extraBackupData',{}) || {};
     const locked=lockedSeasonTournaments(extras.seasonStore);
@@ -1186,7 +1333,7 @@ export class TrackerDatabase {
       changedTournaments.forEach(t=>updateTournament.run(json(t),now,t.id));
       this.setMeta('extraBackupData',{...extras,powerRankingSnapshots:snapshots},now);
       this.setMeta('rankingPolicyInput',signature,now);
-      this.bumpStateRevision(now);this.db.exec('COMMIT');
+      if(bump)this.bumpStateRevision(now);this.db.exec('COMMIT');
     } catch(error){this.db.exec('ROLLBACK');throw error;}
     return {matches:changedMatches.length,tournaments:changedTournaments.length,snapshots:rebuilt};
   }
@@ -1521,7 +1668,7 @@ export class TrackerDatabase {
       team1Score,
       team2Score,
       winnerName,
-      mvpName: "",
+      mvpName: getMatchMvpName(match),
       completedAt: livePayload?.updatedAt || new Date().toISOString(),
       tournamentRound: activeTournamentMatch?.stageName || null,
       seriesBestOf: activeTournamentMatch?.seriesBestOf || null,
@@ -1529,6 +1676,7 @@ export class TrackerDatabase {
       archivedByBackend: true,
       match,
     };
+    Object.assign(savedMatch, getUpsetFields(savedMatch, existing.filter(m => !isQuarantinedMatch(m))));
 
     const now = new Date().toISOString();
     this.db.prepare(`
@@ -1536,7 +1684,11 @@ export class TrackerDatabase {
       ON CONFLICT(id) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
     `).run(sessionId, json(savedMatch), now);
     this.setMeta("lastSyncedAt", now, now);
-    this.repairRankingPolicy();
+    // Admin saves its own copy of this result moments later, guarded by the
+    // revision it loaded. Advancing the revision here made every one of those
+    // saves fail with a conflict, so nothing after the first map was stored.
+    this.repairTournamentProgress({ bump: false, activeOnly: true });
+    this.repairRankingPolicy({ bump: false });
     return { archived: true, id: sessionId };
   }
 
@@ -2724,10 +2876,15 @@ export class TrackerDatabase {
     const tournaments = this.getTournaments();
     const activeId = active?.id || null;
     const history = tournaments.filter((item) => !activeId || item?.id !== activeId || item?.status === "Completed");
-    const matchHistory = this.db
+    const records = this.db
       .prepare("SELECT payload FROM matches ORDER BY rowid DESC")
       .all()
-      .map((row) => parseJson(row.payload, {})).filter(m=>!isQuarantinedMatch(m)).map(compactArchivedSavedMatch);
+      .map((row) => ({ payload: row.payload, saved: parseJson(row.payload, {}) }))
+      .filter(({ saved }) => !isQuarantinedMatch(saved));
+    const fullHistory = records.map(({ saved }) => saved);
+    const matchHistory = records.map(({ saved, payload }) => compactArchivedSavedMatch(saved, payload, fullHistory));
+    const currentIds = new Set(fullHistory.map((saved) => saved?.id));
+    for (const id of archiveSummaryCache.keys()) if (!currentIds.has(id)) archiveSummaryCache.delete(id);
 
     return {
       kind: "cs-match-tracker-admin-bootstrap",
@@ -2749,6 +2906,8 @@ export class TrackerDatabase {
 
   *iterateBackupStreamRecords() {
     const exportedAt = new Date().toISOString();
+    const counts = Object.fromEntries(["matches", "teams", "players", "tournaments"].map((table) =>
+      [table, Number(this.db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get().count)]));
     yield {
       type: "header",
       kind: "cs-legacy-backup-stream",
@@ -2780,7 +2939,7 @@ export class TrackerDatabase {
       };
     }
     for(const value of this.rawLogs.exportRecords())yield {type:"rawLogArchive",value};
-    yield { type: "end", exportedAt };
+    yield { type: "end", exportedAt, counts };
   }
 
   async replaceBackupStream(filePath) {
@@ -2794,8 +2953,7 @@ export class TrackerDatabase {
     let lineNumber = 0;
     const counts = { matches: 0, teams: 0, players: 0, tournaments: 0 };
 
-    const input = fs.createReadStream(filePath, { encoding: "utf8" });
-    const lines = readline.createInterface({ input, crlfDelay: Infinity });
+    let end = null;
 
     this.db.exec("BEGIN IMMEDIATE");
     try {
@@ -2812,7 +2970,7 @@ export class TrackerDatabase {
       const insertPlayer = this.db.prepare("INSERT INTO players(id, payload, updated_at) VALUES (?, ?, ?)");
       const insertTournament = this.db.prepare("INSERT INTO tournaments(id, payload, is_active, updated_at) VALUES (?, ?, ?, ?)");
 
-      for await (const rawLine of lines) {
+      for (const rawLine of readLinesSync(filePath)) {
         lineNumber += 1;
         const line = String(rawLine || "").trim();
         if (!line) continue;
@@ -2870,13 +3028,20 @@ export class TrackerDatabase {
         } else if (record?.type === "rawLogArchive") {
           this.rawLogs.importRecord(record.value);
         } else if (record?.type === "end") {
-          // Marker is informational; the transaction is committed after EOF.
+          end = record;
         } else {
           throw new Error(`Backup stream line ${lineNumber} has an unknown record type.`);
         }
       }
 
       if (!header) throw new Error("Backup stream is empty or missing its header.");
+      // A cut-off download would otherwise replace everything with part of a backup.
+      if (!end) throw new Error("This backup file is incomplete, so nothing was changed. Download it again.");
+      for (const [name, expected] of Object.entries(end.counts || {})) {
+        if (name in counts && counts[name] !== Number(expected)) {
+          throw new Error(`This backup file is missing ${name}, so nothing was changed. Download it again.`);
+        }
+      }
 
       const insertSingleton = this.db.prepare(`
         INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
@@ -2898,7 +3063,6 @@ export class TrackerDatabase {
         stats: this.getStats(),
       };
     } catch (error) {
-      try { lines.close(); } catch { /* best effort */ }
       this.db.exec("ROLLBACK");
       throw error;
     }
