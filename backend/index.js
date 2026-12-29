@@ -44,7 +44,7 @@ const backupManager = new BackupManager({
 // Recovery gets first access to every legacy backup before the tiered
 // retention policy prunes redundant snapshots. This preserves the best
 // possible chance of repairing an already-missing historical tournament map.
-const startupRecoverySnapshots = backupManager.readBackupPayloads({ limit: 1000 });
+let startupRecoverySnapshots = backupManager.readBackupPayloads({ limit: 1000 });
 const startupBackupRecovery = database.recoverMissingTournamentMatchesFromBackups(
   startupRecoverySnapshots
 );
@@ -91,6 +91,7 @@ if (!database.getMeta('botCalibrationRecovery261213', null) && database.getMeta(
   if(!snapshot.ok)throw new Error('Cannot back up before calibration recovery.');
   console.log('Per-player calibration recovery:',database.recoverBotCalibrationOnce(startupRecoverySnapshots));
 }
+startupRecoverySnapshots = null; // Free the backup copies; the server no longer needs them.
 console.log('Raw log archive:',database.seedRawLogArchives());
 backupManager.start();
 const startupStorageMaintenance = database.runStorageMaintenance({ keepRecentSessions: 12 });

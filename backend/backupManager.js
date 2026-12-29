@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 function safeStamp(date = new Date()) {
@@ -37,6 +38,27 @@ function parseBackupFile(filePath) {
   const raw = fs.readFileSync(filePath);
   const decoded = filePath.endsWith(".gz") ? gunzipSync(raw) : raw;
   return JSON.parse(decoded.toString("utf8"));
+}
+
+// Consecutive backups repeat almost every record. Keeping one copy of each
+// distinct record lets recovery inspect all of them without holding the whole
+// history once per backup, which exhausts the server's memory.
+function createRecordSharer() {
+  const shared = new Map();
+  const share = (value) => {
+    if (!value || typeof value !== "object") return value;
+    const key = createHash("sha256").update(JSON.stringify(value)).digest("base64");
+    if (!shared.has(key)) shared.set(key, value);
+    return shared.get(key);
+  };
+  return (data) => Object.fromEntries(Object.entries(data).map(([key, value]) => {
+    if (Array.isArray(value)) return [key, value.map(share)];
+    if (key === "seasonStore" && value) {
+      return [key, Object.fromEntries(Object.entries(value).map(([name, item]) =>
+        [name, Array.isArray(item) ? item.map(share) : share(item)]))];
+    }
+    return [key, share(value)];
+  }));
 }
 
 export class BackupManager {
@@ -86,13 +108,18 @@ export class BackupManager {
       .sort((a, b) => b.modifiedAt - a.modifiedAt);
   }
 
+  // For recovery only: raw logs are left out because no recovery reads them, and
+  // records are shared between payloads, so callers must not modify them.
   readBackupPayloads({ limit = this.retention } = {}) {
+    const shareRecords = createRecordSharer();
     return this.listBackups()
       .slice(0, Math.max(0, Number(limit) || this.retention))
       .map((item) => {
         try {
-          const payload = parseBackupFile(item.filePath);
-          if (payload?.kind !== "cs-legacy-backup" || !payload?.data) return null;
+          const parsed = parseBackupFile(item.filePath);
+          if (parsed?.kind !== "cs-legacy-backup" || !parsed?.data) return null;
+          const { rawLogArchives: _rawLogs, ...rest } = parsed;
+          const payload = { ...rest, data: shareRecords(parsed.data) };
           return {
             ...item,
             payload,

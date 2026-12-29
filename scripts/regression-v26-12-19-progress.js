@@ -114,3 +114,25 @@ console.log('✓ archive-safe saves, bracket and link repair, locked seasons, pr
 assert.deepEqual(['xiELO_2026','m0NESY_2023_g2','910','TaZ','a_b'].map(name=>getPlayerDisplayName({name})),['xiELO','m0NESY','910','TaZ','a_b']);
 assert.equal(getPlayerDisplayName({name:'x_2026',displayName:'Shown'}),'Shown');
 console.log('✓ player names never show internal IDs');
+
+{
+  // Startup reads every backup at once: repeated records must be held only once.
+  const {BackupManager}=await import('../backend/backupManager.js');
+  const {mkdtempSync,rmSync,writeFileSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const directory=mkdtempSync(join(tmpdir(),'csmt-shared-backups-'));
+  try{
+    const data=n=>({matchHistory:[{id:'same',match:{rounds:[1,2]}},{id:'edited',score:n}],seasonStore:{activeSeasonId:'s',seasons:[{id:'s1'}],futureTournaments:[{id:'f',slots:[n]}]},botProfileStore:{profiles:[{name:'a'}]},tournament:null});
+    for(const n of [1,2])writeFileSync(join(directory,`backup-${n}.json`),JSON.stringify({kind:'cs-legacy-backup',version:1,exportedAt:'x',rawLogArchives:[{text:'private'}],data:data(n)}));
+    writeFileSync(join(directory,'backup-broken.json'),'{');
+    const snapshots=new BackupManager({database:{},directory}).readBackupPayloads({limit:1000}).sort((a,b)=>a.name.localeCompare(b.name));
+    assert.deepEqual(snapshots.map(s=>s.payload.data),[data(1),data(2)],'every backup keeps its exact contents');
+    const [a,b]=snapshots.map(s=>s.payload.data);
+    assert.equal(a.matchHistory[0],b.matchHistory[0]);
+    assert.equal(a.seasonStore.seasons[0],b.seasonStore.seasons[0]);
+    assert.notEqual(a.matchHistory[1],b.matchHistory[1]);
+    assert.ok(snapshots.every(s=>!('rawLogArchives' in s.payload)));
+  }finally{rmSync(directory,{recursive:true,force:true});}
+  console.log('✓ recovery backups share repeated records without losing any');
+}
