@@ -3630,6 +3630,7 @@ setSummaryBackPage={
   setTournamentReplayBackPage
   }
   setSelectedSeries={setSelectedSeries}
+  setSeriesDetailsBackPage={setSeriesDetailsBackPage}
   powerRankingSnapshots={powerRankingSnapshots}
   seasonStore={seasonStore}
 />

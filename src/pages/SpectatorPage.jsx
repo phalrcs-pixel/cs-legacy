@@ -373,7 +373,9 @@ export default function SpectatorPage({ sessionId }) {
     };
   }, [sessionId, retryCount]);
 
-  const liveMatch = snapshot?.liveMatch || null;
+  // Admin receives test matches from the server; the public viewer never shows them.
+  const receivedMatch = snapshot?.liveMatch || null;
+  const liveMatch = receivedMatch?.match?.testMode || receivedMatch?.match?.ratingProtected ? null : receivedMatch;
   const match = liveMatch?.match || null;
   const currentRound = useMemo(() => getCurrentRound(liveMatch), [liveMatch]);
 

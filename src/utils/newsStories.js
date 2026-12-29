@@ -2,6 +2,7 @@ import { rankingTimestamp } from "./rankingTime.js";
 import { calculatePlayerStats, finalizePlayerStats } from "./playerStats.js";
 import { buildMatchHistoryEntries } from "./seriesHistory.js";
 import { sortMatchesChronologically } from "./matchOrdering.js";
+import { getSeriesMvp } from "./seriesMvp.js";
 import { getCanonicalPlayerKey } from "./playerCareerStats.js";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "./playerIdentity.js";
 
@@ -141,27 +142,6 @@ function buildRecordStories(matchHistory) {
   return stories;
 }
 
-function getSeriesMvp(entry) {
-  const totals = new Map();
-  (entry.matches || []).forEach((savedMatch) => {
-    const match = savedMatch?.match || savedMatch;
-    const rounds = Math.max(1, (match?.rounds || []).filter((round) => round?.winnerTeamId).length);
-    (match?.players || []).forEach((player) => {
-      const stats = finalStats(savedMatch, player);
-      const key = getCanonicalPlayerKey(player);
-      const total = totals.get(key) || { player, weightedRating: 0, rounds: 0, kills: 0 };
-      total.weightedRating += (Number(stats.playerRating) || 0) * rounds;
-      total.rounds += rounds;
-      total.kills += Number(stats.totalKills) || 0;
-      totals.set(key, total);
-    });
-  });
-  return [...totals.values()].map((total) => ({
-    ...total,
-    rating: total.rounds ? total.weightedRating / total.rounds : 0,
-  })).sort((a, b) => b.rating - a.rating || b.kills - a.kills)[0] || null;
-}
-
 function buildSeriesStories(matchHistory) {
   const stories = [];
   buildMatchHistoryEntries(matchHistory || []).forEach((entry) => {
@@ -176,7 +156,7 @@ function buildSeriesStories(matchHistory) {
       target: "series",
       series: entry.series,
     });
-    const mvp = getSeriesMvp(entry);
+    const mvp = getSeriesMvp(entry.matches);
     if (mvp) {
       stories.push({
         id: `series-mvp-${entry.id}`,

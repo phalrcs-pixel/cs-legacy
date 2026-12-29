@@ -535,6 +535,10 @@ export default function PublicPortal() {
       setSummaryBackPage={setSummaryBackPage}
       setSelectedTournament={setSelectedTournament}
       setTournamentReplayBackPage={setTournamentReplayBackPage}
+      setSelectedSeries={setSelectedSeries}
+      setSeriesDetailsBackPage={setSeriesDetailsBackPage}
+      powerRankingSnapshots={powerRankingSnapshots}
+      seasonStore={seasonStore}
       publicView
     />
   );

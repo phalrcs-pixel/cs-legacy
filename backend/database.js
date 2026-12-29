@@ -59,8 +59,11 @@ export function withoutPrivateMatchData(match) {
   return rest;
 }
 
+// Test Lab matches are practice runs: visitors are told there is no live match.
 export function withoutPrivateLiveData(result) {
-  if (!result?.liveMatch?.match) return result;
+  const match = result?.liveMatch?.match;
+  if (!match) return result;
+  if (match.testMode || match.ratingProtected) return { liveMatch: null, updatedAt: null };
   return { ...result, liveMatch: { ...result.liveMatch, match: withoutPrivateMatchData(result.liveMatch.match) } };
 }
 

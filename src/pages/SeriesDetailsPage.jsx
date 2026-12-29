@@ -11,6 +11,7 @@ import {
 import {
   finalizePlayerStats,
 } from "../utils/playerStats";
+import { averageMapRating, getSeriesMvp } from "../utils/seriesMvp.js";
 import { buildPlayerStatsForSide } from "../utils/sideStats.js";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
 import { getBotProfileCalibrationMatches } from "../utils/botProfileCenter.js";
@@ -984,6 +985,7 @@ function getPlayerTotals(playerName, sideFilter = seriesSideFilter) {
   let totalDamage = 0;
   let trackedMaps = 0;
   let mapsPlayed = 0;
+  const mapRatings = [];
 
   seriesMatches.forEach((savedMatch, matchIndex) => {
     const currentMatch = savedMatch.match;
@@ -1008,6 +1010,7 @@ function getPlayerTotals(playerName, sideFilter = seriesSideFilter) {
       sideFilter
     );
 
+    mapRatings.push(mapStats.playerRating);
     combinedStats.totalKills += Number(mapStats.totalKills) || 0;
     combinedStats.totalAssists += Number(mapStats.totalAssists) || 0;
     combinedStats.totalDeaths += Number(mapStats.totalDeaths) || 0;
@@ -1063,8 +1066,16 @@ function getPlayerTotals(playerName, sideFilter = seriesSideFilter) {
       ? 0
       : (combinedStats.openingRoundWins / combinedStats.openingKills) * 100;
 
+  const pooled = finalizePlayerStats(combinedStats, averageAdr, mapsPlayed);
+  // Same rule as careers and events: the average of the map ratings. One side
+  // stays pooled over its rounds, since a map can have only a round or two on it.
+  const ratingValue = sideFilter === "all"
+    ? averageMapRating(mapRatings)
+    : averageMapRating([pooled.playerRating]);
   const result = {
-    ...finalizePlayerStats(combinedStats, averageAdr, mapsPlayed),
+    ...pooled,
+    playerRating: ratingValue === null ? "N/A" : ratingValue.toFixed(2),
+    ratingValue,
     totalWpa: combinedStats.totalWpa,
   };
   playerTotalsCache.set(cacheKey, result);
@@ -1119,32 +1130,12 @@ function getPlayerMapStats(playerName, sideFilter = seriesSideFilter) {
 }
 
   function sortPlayersByRating(players) {
-    return [...players].sort(
-      (playerA, playerB) => {
-        const ratingA =
-          getPlayerTotals(
-            playerA.name
-          ).playerRating;
-
-        const ratingB =
-          getPlayerTotals(
-            playerB.name
-          ).playerRating;
-
-        if (ratingA === "N/A") {
-          return 1;
-        }
-
-        if (ratingB === "N/A") {
-          return -1;
-        }
-
-        return (
-          Number(ratingB) -
-          Number(ratingA)
-        );
-      }
-    );
+    const value = (player) => getPlayerTotals(player.name).ratingValue ?? -Infinity;
+    return [...players].sort((a, b) => {
+      const ratingA = value(a), ratingB = value(b);
+      if (ratingA === ratingB) return getPlayerTotals(b.name).totalKills - getPlayerTotals(a.name).totalKills;
+      return ratingB - ratingA;
+    });
   }
 
   function getRatingClass(rating) {
@@ -1172,30 +1163,9 @@ function getPlayerMapStats(playerName, sideFilter = seriesSideFilter) {
   const sortedTeam2Players =
     sortPlayersByRating(team2Players);
 
-  const allPlayers = [
-    ...team1Players,
-    ...team2Players,
-  ];
-
-  let mvpPlayerName = null;
-  let highestRating = -Infinity;
-
-  allPlayers.forEach((player) => {
-    const totals =
-      getPlayerTotals(player.name, "all");
-
-    if (
-      totals.playerRating !== "N/A" &&
-      Number(totals.playerRating) >
-        highestRating
-    ) {
-      highestRating = Number(
-        totals.playerRating
-      );
-
-      mvpPlayerName = player.name;
-    }
-  });
+  const seriesMvp = getSeriesMvp(seriesMatches);
+  const mvpPlayerName = seriesMvp?.player.name || null;
+  const highestRating = seriesMvp?.rating ?? 0;
   const isHistoricalSeries = ["match-history", "news-feed"].includes(backPage) && Boolean(selectedSeries.winner);
 
 return (
