@@ -73,6 +73,13 @@ const awardRepair = database.repairTournamentAwards();
 if (awardRepair.tournaments || awardRepair.seasons) console.log("Updated tournament and season awards:", awardRepair);
 const progressRepair = database.repairTournamentProgress();
 if (progressRepair.matches || progressRepair.tournaments) console.log("Tournament progress repair:", progressRepair);
+if (!database.getMeta('seasonTwoStats261220', null) && database.getCollection('teams').length) {
+  const snapshot = backupManager.createBackup('before-season-two-stats-v26.12.20');
+  if (!snapshot.ok) throw new Error('Cannot back up before the Season 2 recalculation.');
+  // A failed recalculation rolls back and must not keep the site offline.
+  try { console.log('Season 2 stats recalculation:', database.recalculateSeasonTwoStatsOnce()); }
+  catch (error) { console.error('Season 2 recalculation was left unapplied:', error.message); }
+}
 const rankingRepair=database.repairRankingPolicy();
 console.log("Ranking policy migration:", rankingRepair);
 if(!database.getMeta('seasonTwoWorlds261211',null) && database.getMeta('extraBackupData',{})?.seasonStore?.futureTournaments?.some(e=>e.id==='ff191f12-0a93-4392-b2f9-f0f4c8dbdd2e')){

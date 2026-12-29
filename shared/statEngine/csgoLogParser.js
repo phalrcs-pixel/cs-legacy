@@ -378,7 +378,21 @@ function awardAssist(round, playerTotals, playerById, kill, assisterId) {
   kill.assistName = assister.name;
 }
 
+// A clutch ends when the round is decided. Kills after a defuse, an explosion
+// or the winner line still count as kills, but cannot start, win or lose one.
+function lockClutchSurvivors(round) {
+  if (round.clutchSurvivors) return;
+  // Saved so a match can be recalculated later without its log: line times only
+  // have whole seconds, which cannot order a kill against a defuse.
+  round.killsBeforeDecision = round.killFeed.length;
+  round.clutchSurvivors = Object.fromEntries(
+    Object.entries(round.aliveByTeam).map(([teamId, alive]) => [teamId, new Set(alive)])
+  );
+}
+
 function maybeStartClutchAttempts(round, playersByTeam) {
+  if (round.clutchSurvivors) return;
+
   Object.entries(round.aliveByTeam).forEach(([teamId, alivePlayers]) => {
     const otherTeamId = Object.keys(playersByTeam).find(
       (candidateTeamId) => candidateTeamId !== teamId
@@ -512,7 +526,7 @@ function finalizeRound(round, playerTotals, playerById) {
       totals.clutchAttempts += 1;
 
       const playerSurvived =
-        round.aliveByTeam[teamId]?.has(clutchAttempt.playerId) || false;
+        (round.clutchSurvivors || round.aliveByTeam)[teamId]?.has(clutchAttempt.playerId) || false;
 
       const won =
         round.winnerTeamId === teamId && playerSurvived;
@@ -544,6 +558,7 @@ function finalizeRound(round, playerTotals, playerById) {
   round.recentKills = undefined;
   round.playerHealth = undefined;
   round.clutchAttemptsByTeam = undefined;
+  round.clutchSurvivors = undefined;
 
 }
 
@@ -947,6 +962,7 @@ export function parseCsgoLog(
       currentRound.bomb.defuserName = defuser?.name || linePlayers[0]?.name || "";
       currentRound.bomb.defuseTime = getLineTimeLabel(line);
       currentRound.winReason = "bomb_defused";
+      lockClutchSurvivors(currentRound);
       eventCounters.bombDefuses += 1;
 
       if (defuser) {
@@ -1077,6 +1093,7 @@ export function parseCsgoLog(
         teamIds
       );
       eventCounters.roundWinners += 1;
+      lockClutchSurvivors(currentRound);
 
       if (line.includes("SFUI_Notice_Bomb_Defused")) {
         currentRound.winReason = "bomb_defused";
@@ -1163,6 +1180,7 @@ export function parseCsgoLog(
     currentRound.recentKills = undefined;
     currentRound.playerHealth = undefined;
     currentRound.clutchAttemptsByTeam = undefined;
+    currentRound.clutchSurvivors = undefined;
   }
 
   const playerResults = {};

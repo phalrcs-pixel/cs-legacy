@@ -12,6 +12,7 @@ import { prepareRankingPolicy, RANKING_POLICY_VERSION } from "../src/utils/ranki
 import { auditSavedMatch, reusedCompletedLog, isQuarantinedMatch, mappedRoundScore, verifiedRecoveryCandidate } from "../src/utils/matchDataQuality.js";
 import { createPowerRankingSnapshot } from "../src/utils/competitiveBalance.js";
 import { findOriginalSeasonOne, ORIGINAL_SEASON_ONE_ID } from "./migrations/originalSeasonOne.js";
+import { SEASON_TWO_ID, SEASON_TWO_STATS_MARKER, recalculateSavedMatch } from "./migrations/seasonTwoStats.js";
 import { lockedSeasonTournaments, lockTournamentAwards } from "../src/utils/seasonAwardLocks.js";
 import { calculateTournamentSummary } from "../src/utils/seasonEngine.js";
 import { TOURNAMENT_AWARD_VERSION } from "../src/utils/tournamentAwardRules.js";
@@ -1300,6 +1301,57 @@ export class TrackerDatabase {
       tournaments: changedTournaments.length,
       completed: changedTournaments.filter(t => t.status === 'Completed').map(t => t.name),
     };
+  }
+
+  // One time: trades, KAST and clutches of every Season 2 map, plus the event
+  // awards and recaps that store copies of them. Locked seasons are never read.
+  recalculateSeasonTwoStatsOnce() {
+    if (this.getMeta(SEASON_TWO_STATS_MARKER, null)) return { applied: false, reason: 'already-applied' };
+    const seasonStore = this.getMeta('extraBackupData', {})?.seasonStore;
+    const season = seasonStore?.seasons?.find(s => s.id === SEASON_TWO_ID);
+    const locked = lockedSeasonTournaments(seasonStore);
+    const ids = new Set((season?.tournamentIds || []).filter(id => !locked.has(id)));
+    if (!ids.size) return { applied: false, reason: 'no-open-season-two' };
+
+    const history = this.getCollection('matches');
+    const skipped = [], changed = [];
+    let mvps = 0;
+    const merged = history.map(saved => {
+      if (!ids.has(saved.tournamentId) || isQuarantinedMatch(saved)) return saved;
+      const result = recalculateSavedMatch(saved);
+      if (result.status !== 'recalculated') { skipped.push({ id: saved.id, reason: result.status }); return saved; }
+      let next = result.savedMatch;
+      const mvpName = getMatchMvpName(next.match);
+      if (saved.mvpName && mvpName && mvpName !== saved.mvpName) { next = { ...next, mvpName }; mvps++; }
+      changed.push(next);
+      return next;
+    });
+    if (!changed.length) return { applied: false, reason: 'no-matches', skipped };
+
+    const now = new Date().toISOString();
+    const tournaments = [];
+    for (const tournament of this.getTournaments()) {
+      if (!ids.has(tournament.id) || tournament.status !== 'Completed' || tournament.awardsLocked) continue;
+      const summary = calculateTournamentSummary(tournament, merged);
+      if (!summary.awardPolicy) continue;
+      const { mvp = null, allStarTeam = [], evps = [] } = tournament;
+      tournaments.push({ ...tournament, mvp: summary.mvp, allStarTeam: summary.allStarTeam, evps: summary.evps,
+        recap: summary.recap, awardPolicy: summary.awardPolicy,
+        awardHistory: [...(tournament.awardHistory || []), { version: tournament.awardPolicy?.version || 1, mvp, allStarTeam, evps, replacedAt: now, reason: SEASON_TWO_STATS_MARKER }] });
+    }
+    const report = { at: now, matches: changed.length, mvps, tournaments: tournaments.length, skipped };
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const updateMatch = this.db.prepare('UPDATE matches SET payload = ?, updated_at = ? WHERE id = ?');
+      changed.forEach(m => updateMatch.run(json(m), now, m.id));
+      const updateTournament = this.db.prepare('UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?');
+      tournaments.forEach(t => updateTournament.run(json(t), now, t.id));
+      this.setMeta(SEASON_TWO_STATS_MARKER, report, now);
+      this.setMeta('lastSyncedAt', now, now);
+      this.bumpStateRevision(now);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+    return { applied: true, ...report };
   }
 
   repairRankingPolicy({ bump = true } = {}) {
