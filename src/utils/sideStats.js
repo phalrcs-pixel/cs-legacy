@@ -15,32 +15,29 @@ export function oppositeSide(side) {
   return "";
 }
 
+// This runs for every round of every map, so it makes one pass without sorting or copying the rounds.
 function getFirstKnownTeamSides(match) {
-  const rounds = [...(match?.rounds || [])].sort(
-    (a, b) => Number(a?.number || 0) - Number(b?.number || 0)
-  );
-
-  for (const round of rounds) {
-    const sides = round?.teamSides || {};
-    const entries = Object.entries(sides).filter(([, side]) =>
-      side === "CT" || side === "TERRORIST"
-    );
-
-    if (entries.length > 0) {
-      const result = { ...sides };
-      const teamIds = (match?.teams || []).map((team) => team.id);
-
-      if (teamIds.length === 2 && entries.length === 1) {
-        const [knownTeamId, knownSide] = entries[0];
-        const otherTeamId = teamIds.find((teamId) => teamId !== knownTeamId);
-        if (otherTeamId) result[otherTeamId] = oppositeSide(knownSide);
-      }
-
-      return result;
+  let first = null;
+  let firstNumber = Infinity;
+  for (const round of match?.rounds || []) {
+    const number = Number(round?.number || 0);
+    if (first && number >= firstNumber) continue;
+    const sides = round?.teamSides;
+    if (!sides) continue;
+    for (const teamId in sides) {
+      if (sides[teamId] !== "CT" && sides[teamId] !== "TERRORIST") continue;
+      first = sides;
+      firstNumber = number;
+      break;
     }
   }
+  if (!first) return {};
 
-  return {};
+  const known = Object.keys(first).filter((teamId) => first[teamId] === "CT" || first[teamId] === "TERRORIST");
+  const teams = match?.teams || [];
+  if (known.length !== 1 || teams.length !== 2) return first;
+  const other = teams.find((team) => team.id !== known[0]);
+  return other?.id ? { ...first, [other.id]: oppositeSide(first[known[0]]) } : first;
 }
 
 /**

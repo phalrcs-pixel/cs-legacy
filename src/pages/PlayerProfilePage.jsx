@@ -19,6 +19,15 @@ import { getHistoricalOpponentRank, getTournamentStageMetadata } from "../utils/
 import PlayerProfileView from "../site/PlayerProfileView.jsx";
 import "../site/profiles.css";
 
+// Every profile shows the same event awards, so they are worked out once for the loaded history.
+const awardsByHistory = new WeakMap();
+function tournamentAwards(tournament, matchHistory) {
+  let known = awardsByHistory.get(matchHistory);
+  if (known?.size !== matchHistory.length) awardsByHistory.set(matchHistory, known = { size: matchHistory.length, events: new WeakMap() });
+  if (!known.events.has(tournament)) known.events.set(tournament, calculateTournamentSummary(tournament, matchHistory));
+  return known.events.get(tournament);
+}
+
 function clampSkill(value) {
   return Math.max(0, Math.min(100, Number(value) || 0));
 }
@@ -895,7 +904,7 @@ const playerMilestones = [
 ];
 
 const resolvedTournamentHistory = (tournamentHistory || []).map((tournament) => {
-  const derived = calculateTournamentSummary(tournament, matchHistory || []);
+  const derived = tournamentAwards(tournament, matchHistory || []);
   const tournamentPlayerMatch = (matchHistory || []).find((savedMatch) => {
     if (savedMatch?.tournamentId !== tournament.id) return false;
     const completedMatch = savedMatch?.match || savedMatch;

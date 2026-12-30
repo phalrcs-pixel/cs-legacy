@@ -1,3 +1,5 @@
+import { unpackData } from "../utils/packedData.js";
+
 const configuredBackendUrl = String(
   import.meta.env.VITE_CSMT_BACKEND_URL || ""
 ).trim();
@@ -89,13 +91,15 @@ export function logoutAdmin() {
 }
 
 
+// `packed` is a smaller, exact form of the same data. A server without it answers with the plain form.
 let publicDataTag = "";
 
 // The full history is large, so ask the server to answer only when it changed.
 // Returns null when the data this page already shows is still current.
 export async function getPublicData({ onlyIfChanged = false } = {}) {
-  const response = await fetch(endpoint("/public-data"), {
-    cache: "no-store",
+  const response = await fetch(endpoint("/public-data?packed=1"), {
+    // A returning visitor keeps their copy, and the server only confirms it is still current.
+    cache: onlyIfChanged ? "no-store" : "no-cache",
     credentials: "include",
     headers: onlyIfChanged && publicDataTag ? { "If-None-Match": publicDataTag } : {},
   });
@@ -103,7 +107,7 @@ export async function getPublicData({ onlyIfChanged = false } = {}) {
   if (!response.ok) throw new Error(`Backend request failed (${response.status}).`);
   const payload = await response.json();
   publicDataTag = response.headers.get("etag") || "";
-  return payload;
+  return payload?.packed ? unpackData(payload) : payload;
 }
 
 export function getBackendStats() {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {unpackData} from '../src/utils/packedData.js';
 import net from 'node:net';
 import {TrackerDatabase} from '../backend/database.js';
 import {createBackendServer} from '../backend/httpApi.js';
@@ -67,6 +68,9 @@ try{
   const first=await fetch(`${origin}/api/v1/public-data`),tag=first.headers.get('etag');
   const publicMatch=(await first.json()).data.matchHistory[0];assert(publicMatch);assert(tag);
   assert.equal((await fetch(`${origin}/api/v1/public-data`,{headers:{'If-None-Match':`W/${tag}`}})).status,304);
+  const small=await fetch(`${origin}/api/v1/public-data?packed=1`),smallTag=small.headers.get('etag');
+  assert.notEqual(smallTag,tag,'the two forms are cached apart');assert.equal((await fetch(`${origin}/api/v1/public-data?packed=1`,{headers:{'If-None-Match':smallTag}})).status,304);
+  assert.deepEqual(unpackData(await small.json()).data.matchHistory[0],publicMatch,'the packed form holds the same match');
   db.applyStateDelta({collections:{teams:{upsert:[{id:'team-3',name:'C'}],delete:[]}},replaceCollections:[]});
   const changed=await fetch(`${origin}/api/v1/public-data`,{headers:{'If-None-Match':tag}});
   assert.equal(changed.status,200);assert.equal((await changed.json()).data.teamDatabase.length,3,'changes are published immediately');

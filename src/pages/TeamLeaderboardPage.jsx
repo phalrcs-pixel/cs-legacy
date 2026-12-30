@@ -7,6 +7,13 @@ import { getTeamComparison } from "../utils/matchInsights";
 import { getCorrectedTeamSide } from "../utils/sideStats.js";
 
 import { calculateTeamElo } from "../utils/teamElo.js";
+
+// A finished map always compares the same way, so sorting and searching do not work it out again.
+const comparisons = new WeakMap();
+function matchComparison(match) {
+  if (!comparisons.has(match)) comparisons.set(match, getTeamComparison(match));
+  return comparisons.get(match);
+}
 export { calculateTeamElo } from "../utils/teamElo.js";
 
 const signed = (value) => `${value > 0 ? "+" : ""}${value}`;
@@ -191,7 +198,7 @@ eloRankings.forEach((team) => {
         totals.aces += Number(advanced.multiKills?.five) || 0;
       });
 
-      const comparison = getTeamComparison(completedMatch).find(
+      const comparison = matchComparison(completedMatch).find(
         (entry) => entry.id === team.id
       );
 

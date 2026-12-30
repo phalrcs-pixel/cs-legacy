@@ -126,6 +126,19 @@ export function migrateSavedMatchTeamNames(savedMatch) {
   return migrated;
 }
 
+// The same renames without a deep copy, for a freshly downloaded history that nothing else holds.
+export function renameSavedMatchTeams(savedMatch) {
+  if (!savedMatch) return savedMatch;
+  const match = savedMatch.match || savedMatch;
+  const teams = match.teams?.map((team) => ({ ...team, name: renameCatalogTeamName(team.name) }));
+  const renamed = savedMatch.match ? { ...savedMatch, match: teams ? { ...match, teams } : match } : { ...savedMatch, ...(teams && { teams }) };
+  ["team1Name", "team2Name", "winnerTeamName", "loserTeamName"].forEach((key) => {
+    if (typeof renamed[key] === "string") renamed[key] = renameCatalogTeamName(renamed[key]);
+  });
+  repairWinnerName(renamed);
+  return renamed;
+}
+
 export function migrateMatchHistoryTeamNames(matchHistory = []) {
   return (Array.isArray(matchHistory) ? matchHistory : []).map(migrateSavedMatchTeamNames);
 }

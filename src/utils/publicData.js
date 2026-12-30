@@ -1,10 +1,10 @@
 import {
   applyEraRosterCatalog,
   isEraRosterCatalogCurrent,
-  migrateMatchHistoryTeamNames,
   migrateSeasonStoreTeamNames,
   migrateTournamentHistoryTeamNames,
   migrateTournamentTeamNames,
+  renameSavedMatchTeams,
 } from "../data/eraRosterCatalog.js";
 import { normalizeSeasonStore } from "./seasonEngine.js";
 
@@ -17,7 +17,7 @@ export function normalizePublicTrackerData(payload) {
     : applyEraRosterCatalog(savedTeams, savedPlayers);
 
   return {
-    matchHistory: migrateMatchHistoryTeamNames((data.matchHistory || []).filter(m=>m.dataQuality?.status!=="quarantined")),
+    matchHistory: (data.matchHistory || []).filter(m=>m.dataQuality?.status!=="quarantined").map(renameSavedMatchTeams),
     dataQualityIssues: Array.isArray(data.dataQualityIssues) ? data.dataQualityIssues : [],
     teamDatabase: roster.teams,
     playerDatabase: roster.players,

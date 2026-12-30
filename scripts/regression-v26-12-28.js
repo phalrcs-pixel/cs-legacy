@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { buildSiteDirectory } from "../src/utils/siteLinks.js";
+import { packData, unpackData } from "../src/utils/packedData.js";
+import { getCorrectedTeamSide } from "../src/utils/sideStats.js";
+import { aggregatePlayers } from "../src/utils/seasonEngine.js";
+import { calculateMatchSwing, calculatePlayerRoundSwing } from "../src/utils/matchSwing.js";
 
 // Names on the public site open their own page.
 const event = { id: "worlds", name: "CS Legacy World Championship" };
@@ -43,4 +47,35 @@ for (const folder of ["pages", "top20", "wrapped"]) for (const file of fs.readdi
   const bad = "<button type=\"button\"><TeamLink name={name} /></button>".replace(/<button\b[^<]*?\/>/g, "");
   assert.match(bad, /<button[\s\S]*TeamLink/, "the check above still sees a link inside a button");
 }
-console.log("v26.12.28 name links regression passed");
+
+// The smaller download must open to exactly the data it was made from, key order included.
+{
+  const data = { a: "", list: [[], {}, [1, -1, 0, 2.5], "same", "same", null, true, false], nested: { id: "same", kills: [{ id: "x", hs: false }, { id: "y", hs: true }, { hs: true, id: "x" }] }, gone: undefined, holes: [undefined, NaN], when: new Date(0), 7: "number key" };
+  const plain = JSON.stringify(data);
+  assert.equal(JSON.stringify(unpackData(JSON.parse(JSON.stringify(packData(data))))), plain);
+}
+
+// Starting sides come from the lowest numbered round that knows them, in whatever order rounds were saved.
+{
+  const teams = [{ id: "team-1" }, { id: "team-2" }];
+  const match = { teams, rounds: [{ number: 16, teamSides: { "team-1": "CT", "team-2": "TERRORIST" } }, { number: 1, teamSides: {} }, { number: 2, teamSides: { "team-1": "TERRORIST" } }] };
+  assert.deepEqual([1, 15, 16, 31, 34].map((number) => getCorrectedTeamSide(match, { number }, "team-2")), ["CT", "CT", "TERRORIST", "TERRORIST", "CT"]);
+  assert.equal(getCorrectedTeamSide({ teams, rounds: [{ number: 1 }] }, { number: 1, teamSides: { "team-1": "CT" } }, "team-1"), "CT");
+}
+
+// Player totals skip the map win probabilities, but Round Swing must equal the full calculation on a match page.
+{
+  const players = ["team-1", "team-2"].flatMap((teamId) => [1, 2].map((n) => ({ id: `${teamId}-${n}`, name: `${teamId}-${n}`, teamId, advancedStats: { source: "csgo-log", roundsPlayed: 20 } })));
+  const rounds = Array.from({ length: 20 }, (_, index) => {
+    const winnerTeamId = index % 5 ? "team-1" : "team-2", loser = winnerTeamId === "team-1" ? "team-2" : "team-1";
+    return { number: index + 1, winnerTeamId, playerRoundStats: {}, playerStats: {}, teamSides: { "team-1": index < 15 ? "CT" : "TERRORIST", "team-2": index < 15 ? "TERRORIST" : "CT" }, killFeed: [1, 2].map((n) => ({ killerId: `${winnerTeamId}-1`, victimId: `${loser}-${n}` })), bomb: { planted: index % 2 === 0 } };
+  });
+  const match = { map: "Mirage", teams: [{ id: "team-1", name: "A", score: 16 }, { id: "team-2", name: "B", score: 4 }], players, rounds };
+  const history = [{ id: "m", map: "Mirage", team1Name: "A", team2Name: "B", team1Score: 16, team2Score: 4, match }];
+  const full = calculatePlayerRoundSwing(match, calculateMatchSwing({ match, matchHistory: history }));
+  const totals = aggregatePlayers(history, history);
+  const list = Array.isArray(totals) ? totals : Object.values(totals);
+  for (const player of full.players) assert.ok(Math.abs(list.find((item) => item.name === player.playerName).roundSwing - player.wpa * 100) < 1e-9, player.playerName);
+  assert.ok(full.players.some((player) => player.wpa > 0));
+}
+console.log("v26.12.28 name links, exact packed data, starting sides and Round Swing regression passed");

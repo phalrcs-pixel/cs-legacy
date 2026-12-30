@@ -305,7 +305,10 @@ export default function PublicPortal() {
     };
   }, []);
 
+  // Only Home shows the live match. Asking for it elsewhere redrew every page every five seconds.
+  const onHome = page === "home";
   useEffect(() => {
+    if (!onHome) return undefined;
     let disposed = false;
     async function refresh() {
       try {
@@ -321,7 +324,7 @@ export default function PublicPortal() {
       disposed = true;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [onHome]);
 
   function viewHistoryStats(savedMatch) {
     setSelectedHistoryMatch(savedMatch);

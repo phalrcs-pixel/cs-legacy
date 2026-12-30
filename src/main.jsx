@@ -1,12 +1,14 @@
 import "./site/theme.js";
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import "./App.css";
-import App from "./App.jsx";
 import PublicPortal from "./pages/PublicPortal.jsx";
-import SpectatorPage from "./pages/SpectatorPage.jsx";
-import AdminPortal from "./pages/AdminPortal.jsx";
+
+// Visitors never open these, so their code only loads on their own pages.
+const App = lazy(() => import("./App.jsx"));
+const SpectatorPage = lazy(() => import("./pages/SpectatorPage.jsx"));
+const AdminPortal = lazy(() => import("./pages/AdminPortal.jsx"));
 
 function getSpectatorSessionId() {
   const match = window.location.pathname.match(/^\/live(?:\/([^/]+))?\/?$/);
@@ -40,5 +42,5 @@ if (isSpectatorRoute) {
 }
 
 createRoot(document.getElementById("root")).render(
-  <StrictMode>{content}</StrictMode>,
+  <StrictMode><Suspense fallback={null}>{content}</Suspense></StrictMode>,
 );

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
-import { gzip } from "node:zlib";
+import { brotliCompress, constants as zlib, gunzip, gzip } from "node:zlib";
 import { promisify } from "node:util";
 import path from "node:path";
 import { URL } from "node:url";
@@ -15,6 +15,7 @@ import {
   withCompanionMetadata,
 } from "../shared/csgoProtocol.js";
 import { sameLiveMatchIdentity } from "../shared/statEngine/liveMatchIdentity.js";
+import { packData } from "../src/utils/packedData.js";
 import {
   bindCompanionLiveMatchToActiveSession,
   canonicalizeLivePayload,
@@ -33,8 +34,10 @@ const LOGIN_MAX_TRACKED_ADDRESSES = 5000;
 // every attempt down instead of locking the real administrator out.
 const LOGIN_GLOBAL_SLOWDOWN_FAILURES = 50;
 const LOGIN_SLOWDOWN_MS = 1500;
-const PUBLIC_DATA_MAX_AGE_MS = 30 * 1000;
+const PUBLIC_DATA_MAX_AGE_MS = 10 * 60 * 1000;
 const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
+const brotliAsync = promisify(brotliCompress);
 
 const CONTENT_TYPES = Object.freeze({
   ".css": "text/css; charset=utf-8",
@@ -262,17 +265,33 @@ function isInsideDirectory(root, target) {
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
+// Built code never changes under the same name, so each file is compressed once and kept.
+const compressedAssets = new Map();
+
+function compressedAsset(filePath, encoding) {
+  const key = `${encoding}:${filePath}`;
+  if (!compressedAssets.has(key)) {
+    const work = fs.promises.readFile(filePath).then((body) => encoding === "br"
+      ? brotliAsync(body, { params: { [zlib.BROTLI_PARAM_QUALITY]: 9, [zlib.BROTLI_PARAM_SIZE_HINT]: body.length } })
+      : gzipAsync(body, { level: 9 }));
+    compressedAssets.set(key, work);
+    work.catch(() => compressedAssets.delete(key));
+  }
+  return compressedAssets.get(key);
+}
+
 function sendStaticFile(request, response, filePath) {
   const extension = path.extname(filePath).toLowerCase();
   const contentType = CONTENT_TYPES[extension] || "application/octet-stream";
   const isAsset = filePath.includes(`${path.sep}assets${path.sep}`);
+  const isPicture = filePath.includes(`${path.sep}art${path.sep}`);
 
   setCommonHeaders(response);
   response.statusCode = 200;
   response.setHeader("Content-Type", contentType);
   response.setHeader(
     "Cache-Control",
-    isAsset ? "public, max-age=31536000, immutable" : "no-cache"
+    isAsset ? "public, max-age=31536000, immutable" : isPicture ? "public, max-age=86400" : "no-cache"
   );
 
   if (request.method === "HEAD") {
@@ -280,9 +299,17 @@ function sendStaticFile(request, response, filePath) {
     return;
   }
 
-  fs.createReadStream(filePath)
-    .on("error", () => response.destroy())
-    .pipe(response);
+  const sendPlain = () => fs.createReadStream(filePath).on("error", () => response.destroy()).pipe(response);
+  if (!isAsset || ![".js", ".css"].includes(extension)) { sendPlain(); return; }
+  response.setHeader("Vary", "Accept-Encoding");
+  const accepted = String(request.headers["accept-encoding"] || "");
+  const encoding = /\bbr\b/i.test(accepted) ? "br" : /\bgzip\b/i.test(accepted) ? "gzip" : "";
+  if (!encoding) { sendPlain(); return; }
+  compressedAsset(filePath, encoding).then((body) => {
+    response.setHeader("Content-Encoding", encoding);
+    response.setHeader("Content-Length", body.length);
+    response.end(body);
+  }, sendPlain);
 }
 
 function serveFrontend(request, response, staticDir, pathname) {
@@ -374,60 +401,74 @@ export function createBackendServer({
   }
 
   // Serializing and compressing the full public history is expensive. Share one
-  // build between visitors and only rebuild when the stored data has changed.
+  // build between visitors and only make them wait for it when the data has changed.
   let publicDataCache = null;
   let publicDataBuild = null;
 
-  async function getPublicDataCache() {
-    const version = database.getPublicDataVersion();
-    if (
-      publicDataCache?.version === version &&
-      Date.now() - publicDataCache.builtAt < PUBLIC_DATA_MAX_AGE_MS
-    ) {
+  function buildPublicData(version) {
+    if (publicDataBuild?.version === version) return publicDataBuild.build;
+    const build = (async () => {
+      const body = Buffer.from(JSON.stringify(packData(database.createPublicData())));
+      const etag = `"${crypto.createHash("sha256").update(body).digest("base64url")}"`;
+      const previous = publicDataCache?.etag === etag ? publicDataCache : null;
+      publicDataCache = {
+        version,
+        builtAt: Date.now(),
+        etag,
+        gzip: previous?.gzip || await gzipAsync(body, { level: 6 }),
+        brotli: previous?.brotli || await brotliAsync(body, { params: { [zlib.BROTLI_PARAM_QUALITY]: 7, [zlib.BROTLI_PARAM_SIZE_HINT]: body.length } }),
+      };
       return publicDataCache;
-    }
-    if (publicDataBuild?.version !== version) {
-      const build = (async () => {
-        const body = Buffer.from(JSON.stringify(database.createPublicData()));
-        const etag = `"${crypto.createHash("sha256").update(body).digest("base64url")}"`;
-        const compressed = publicDataCache?.etag === etag
-          ? publicDataCache.compressed
-          : await gzipAsync(body, { level: 6 });
-        publicDataCache = { version, builtAt: Date.now(), etag, compressed };
-        return publicDataCache;
-      })();
-      const entry = { version, build };
-      publicDataBuild = entry;
-      build.catch(() => {}).finally(() => {
-        if (publicDataBuild === entry) publicDataBuild = null;
-      });
-    }
-    return publicDataBuild.build;
+    })();
+    const entry = { version, build };
+    publicDataBuild = entry;
+    build.catch(() => {}).finally(() => {
+      if (publicDataBuild === entry) publicDataBuild = null;
+    });
+    return build;
   }
 
-  async function sendPublicData(request, response) {
+  async function getPublicDataCache() {
+    const version = database.getPublicDataVersion();
+    if (publicDataCache?.version !== version) return buildPublicData(version);
+    // The stored data is unchanged. Refresh an old copy for the next visitor, not this one.
+    if (Date.now() - publicDataCache.builtAt >= PUBLIC_DATA_MAX_AGE_MS) {
+      setTimeout(() => buildPublicData(version).catch(() => {}), 0).unref?.();
+    }
+    return publicDataCache;
+  }
+
+  async function sendPublicData(request, response, packed) {
     const cached = await getPublicDataCache();
+    // The two forms have different bodies, so they need different tags.
+    const etag = packed ? cached.etag : cached.etag.replace(/"$/, '-plain"');
     response.setHeader("Cache-Control", "no-cache");
     response.setHeader("Vary", "Accept-Encoding");
-    response.setHeader("ETag", cached.etag);
+    response.setHeader("ETag", etag);
     // Proxies may weaken the validator (W/"...") when they touch the response.
     const known = String(request.headers["if-none-match"] || "")
       .split(",")
       .map((value) => value.trim().replace(/^W\//, ""));
-    if (known.includes(cached.etag)) {
+    if (known.includes(etag)) {
       response.statusCode = 304;
       response.end();
       return;
     }
     response.statusCode = 200;
     response.setHeader("Content-Type", "application/json; charset=utf-8");
-    if (/\bgzip\b/i.test(String(request.headers["accept-encoding"] || ""))) {
-      response.setHeader("Content-Encoding", "gzip");
-      response.setHeader("Content-Length", cached.compressed.length);
-      response.end(cached.compressed);
-      return;
+    const accepted = String(request.headers["accept-encoding"] || "");
+    const encoding = packed && /\bbr\b/i.test(accepted) ? "br" : /\bgzip\b/i.test(accepted) ? "gzip" : "";
+    let body;
+    if (packed) {
+      body = encoding === "br" ? cached.brotli : encoding === "gzip" ? cached.gzip : await gunzipAsync(cached.gzip);
+    } else {
+      // Only pages opened before an update still ask for this form.
+      cached.plain ||= gzipAsync(Buffer.from(JSON.stringify(database.createPublicData())), { level: 6 });
+      body = encoding === "gzip" ? await cached.plain : await gunzipAsync(await cached.plain);
     }
-    response.end(JSON.stringify(database.createPublicData()));
+    if (encoding) response.setHeader("Content-Encoding", encoding);
+    response.setHeader("Content-Length", body.length);
+    response.end(body);
   }
 
   function hasSyncAuthorization(request) {
@@ -850,7 +891,7 @@ export function createBackendServer({
       }
 
       if (request.method === "GET" && pathname === `${API_PREFIX}/public-data`) {
-        await sendPublicData(request, response);
+        await sendPublicData(request, response, url.searchParams.get("packed") === "1");
         return;
       }
 
@@ -1355,6 +1396,8 @@ export function createBackendServer({
         server.listen(port, host, () => {
           server.off("error", reject);
           resolve({ host, port });
+          // Prepare the public history now, so the first visitor does not wait for it.
+          if (staticDir) setTimeout(() => getPublicDataCache().catch(() => {}), 250).unref?.();
         });
       });
     },

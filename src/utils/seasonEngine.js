@@ -7,7 +7,7 @@ import { getPlayerIdentityFields } from "./playerIdentity.js";
 import { calculateTeamElo } from "./teamElo.js";
 import { tournamentResumeWeight } from "./tournamentTier.js";
 import { renameCatalogTeamName } from "../data/eraRosterCatalog.js";
-import { calculateMatchSwing, calculatePlayerRoundSwing } from "./matchSwing.js";
+import { calculatePlayerRoundSwing, historicalCtRoundRate } from "./matchSwing.js";
 import { normalizeTournamentRewards, tournamentPlacementAwards } from "./tournamentRewards.js";
 import { normalizeFutureTournament } from "./qualificationEngine.js";
 
@@ -17,12 +17,13 @@ const seasonRoundSwingCache = new WeakMap();
 
 function cachedRoundSwing(match, matchHistory) {
   if (!match?.rounds?.some((round) => round?.winnerTeamId)) return null;
+  // Round Swing only needs the CT rate, so the map win probabilities are not worked out here.
   // Compact Admin matches carry the totals calculated from their full record.
   if (match.archiveCompact) return match.archiveSummary?.swing || null;
   const historySize = matchHistory?.length || 0;
   const cached = seasonRoundSwingCache.get(match);
   if (cached?.historySize === historySize) return cached.value;
-  const value = calculatePlayerRoundSwing(match, calculateMatchSwing({ match, matchHistory, initialTeam1Probability: 0.5 }));
+  const value = calculatePlayerRoundSwing(match, { ctRoundRate: historicalCtRoundRate(matchHistory, match.map).rate });
   seasonRoundSwingCache.set(match, { historySize, value });
   return value;
 }
