@@ -10,7 +10,6 @@ const LOGOS = {
   APK: "apex", SAW: "saw", NEM: "nemi",
 };
 const MAPS = { mirage: "mirage", inferno: "inferno", cache: "cache", anubis: "anubis", ancient: "ancient", dustii: "dust2", dust2: "dust2", nuke: "nuke", overpass: "overpass" };
-const NICKNAMES = { pashabiceps: "pasha" };
 const plain = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export function teamLogo(name) {
@@ -18,11 +17,12 @@ export function teamLogo(name) {
   return file ? `/art/logos/${file}.svg` : null;
 }
 
-// A portrait only when it shows the player with this team, so nobody appears in another club's shirt.
+// A portrait only when there is one of this player with this exact team and year.
 export function playerPortrait(player, team) {
-  const name = plain(typeof player === "string" ? player : player?.displayName || player?.name).replace(/20\d\d$/, "");
-  const file = NICKNAMES[name] || name;
-  return team && PORTRAITS.get(file) === teamTag(team) ? `/art/players/${file}.webp` : null;
+  const names = typeof player === "string" ? [player] : [player?.displayName, player?.name];
+  const pictures = PORTRAITS[String(team || "").trim()];
+  const file = pictures && names.map((name) => pictures[plain(String(name || "").replace(/[_ ]20\d\d$/, ""))]).find(Boolean);
+  return file ? `/art/players/${file}.webp` : null;
 }
 
 export function mapPhoto(name, small = false) {

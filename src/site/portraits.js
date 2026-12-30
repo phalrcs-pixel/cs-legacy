@@ -1,8 +1,14 @@
-// The game's portraits are from about 2015 to 2017. Each one was checked by eye and belongs to one club only:
-// the club on the shirt, or for a plain shirt the club that player was at. Other clubs show their logo instead.
-const BY_CLUB = {
-  AST: "device dupreeh gla1ve xyp9x", C9: "skadoodle stewie2k", FAZE: "rain", FNC: "flusha jw krimz olofmeister",
-  GMB: "adren dosia mou", LG: "boltz", NIP: "friberg getright xizt", NV: "apex happy kennys nbk",
-  RNG: "azr jks", TL: "elige", VP: "byali neo pasha snax taz",
+// One picture per player, team and year, so every version of a player has their own.
+// Each was checked by eye: the right club's shirt, and taken within about two years of that line-up.
+// A player missing here shows their team's logo instead.
+export const PORTRAITS = {
+  // From the game's own files, 2015 to 2017.
+  "Astralis 2018": { device: "device", dupreeh: "dupreeh", gla1ve: "gla1ve", xyp9x: "xyp9x" },
+  "Cloud9 2018": { skadoodle: "skadoodle", stewie2k: "stewie2k" },
+  "EnVyUs 2015": { apex: "apex", happy: "happy", kennys: "kennys", nbk: "nbk" },
+  "Fnatic 2015": { flusha: "flusha", jw: "jw", krimz: "krimz", olofmeister: "olofmeister" },
+  "Gambit 2017": { adren: "adren", dosia: "dosia", mou: "mou" },
+  "Luminosity 2016": { boltz: "boltz" },
+  "NiP 2014": { friberg: "friberg", getright: "getright", xizt: "xizt" },
+  "Virtus.pro 2014": { byali: "byali", neo: "neo", pashabiceps: "pasha", snax: "snax", taz: "taz" },
 };
-export const PORTRAITS = new Map(Object.entries(BY_CLUB).flatMap(([club, names]) => names.split(" ").map((name) => [name, club])));

@@ -1,7 +1,8 @@
 // This file exports a slide builder, not a component, so fast refresh does not apply.
 /* oxlint-disable react/only-export-components */
 import { EventLink, LinkedText, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
-import { PlayerFace } from "../site/parts.jsx";
+import { playerPortrait } from "../site/art.js";
+import { TeamTag } from "../site/parts.jsx";
 import { Action, Fit, Headline, Lead, Note } from "../wrapped/parts.jsx";
 import "../wrapped/personal.css";
 import "./countdown.css";
@@ -23,6 +24,7 @@ export function buildCountdownSlides(data, actions) {
 
   [...players].reverse().forEach((player, index) => {
     const { place, name, key, team, role, reason, bestMap } = player;
+    const photo = playerPortrait(name, team);
     // Neighbouring slides never share a colour.
     const theme = THEMES[index % THEMES.length], next = THEMES[(index + 2) % THEMES.length], last = THEMES[(index + 4) % THEMES.length];
     if (place === 1) {
@@ -34,7 +36,7 @@ export function buildCountdownSlides(data, actions) {
       </>);
     }
     add(`reveal-${place}`, place === 1 ? "sand" : theme, place === 1 ? 9 : 7, place, <>
-      <div className="t20s-top"><p className={`t20s-number ${place === 1 ? "is-first" : ""}`} aria-label={`Number ${place}`}><span>{place}</span></p><div className="t20s-face w-in" style={delay(5)}><PlayerFace player={name} team={team} /></div></div>
+      <div className="t20s-top"><div className={photo ? "t20s-face w-in" : "t20s-face is-logo w-in"} style={delay(5)}>{photo ? <img src={photo} alt="" /> : <TeamTag name={team} size="is-bare" />}</div><p className={`t20s-number ${place === 1 ? "is-first" : ""}`} aria-label={`Number ${place}`}><span>{place}</span></p></div>
       <div>
         <Fit max={place === 1 ? 84 : 66} d={6} link={<PlayerLink name={key}>{name}</PlayerLink>}>{name}</Fit>
         <p className="t20s-team w-in" style={delay(8)}><b><TeamLink name={team} /></b> {role}</p>

@@ -16,5 +16,6 @@
 @keyframes t20s-drop { from { transform: translateY(105%); } }
 @media (max-height: 660px) { .t20s-number { font-size: min(50cqw, 180px); } .t20s-reason { font-size: 16px; } .t20s-honours li { min-height: 42px; } .t20s-all button { min-height: 38px; } .t20s-clues b { font-size: 32px; } }
 @media (prefers-reduced-motion: reduce) { .t20s-number span { animation: none; } }
-/* The player's portrait, or their team's logo, beside the number. */
-.t20s-top { position: relative; } .t20s-face { position: absolute; top: 50%; right: 0; margin-top: calc(min(30cqw, 124px) / -2); } .t20s-face :is(.player-face, .team-tag) { width: min(30cqw, 124px); height: min(30cqw, 124px); }
+/* The player's portrait, or their team's logo, large above their name with the number in front. */
+.t20s-top { position: relative; } .t20s-face { height: min(78cqw, 42vh, 420px); border-radius: 26px; overflow: hidden; background: #202227; } .t20s-face img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; }
+.t20s-face.is-logo { box-sizing: border-box; padding: 30px 26px 30px 36%; } .t20s-top .t20s-number { color: #ffd257; position: absolute; bottom: -.08em; left: 14px; font-size: min(38cqw, 160px); text-shadow: 0 2px 22px rgb(0 0 0 / .55); }

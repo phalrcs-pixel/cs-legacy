@@ -1,5 +1,6 @@
 import { EventLink, LinkedText, TeamLink } from "../components/SiteLinks.jsx";
-import { PlayerFace } from "../site/parts.jsx";
+import { playerPortrait } from "../site/art.js";
+import { TeamTag } from "../site/parts.jsx";
 import "./card.css";
 
 const show = (item) => `${item.value.toFixed(item.digits)}${item.unit}`;
@@ -37,19 +38,18 @@ function StatShape({ bars }) {
 
 export default function Top20Card({ player, year, onOpenPlayer, onOpenTeam, onOpenMatch }) {
   const { place, name, team, role, maps, kills, reason, bars, notable, bestEvent, bestMap } = player;
-  const era = /^\d{4}/.exec(player.label || "")?.[0];
+  const photo = playerPortrait(name, team);
   return (
     <article className="t20-card" aria-labelledby={`t20-name-${place}`}>
       <div className="t20-grid">
         <div className={place > 9 ? "t20-poster is-long" : "t20-poster"} aria-hidden="true">
-          {era && <div className="t20-era"><span>{era.slice(0, 2)}</span><span>{era.slice(2)}</span></div>}
+          <div className={photo ? "t20-photo" : "t20-photo is-logo"}>{photo ? <img src={photo} alt="" /> : <TeamTag name={team} size="is-bare" />}</div>
           <StatShape bars={bars} />
           <p className="t20-key">Each corner is one stat, and further out is better. The dashed ring is the average qualified player.</p>
           <div className="t20-place"><span>#{place}</span></div>
         </div>
 
         <header className="t20-head">
-          <PlayerFace player={name} team={team} size="is-big" />
           <h2 id={`t20-name-${place}`} className="t20-name" style={{ "--t20-letters": Math.max(5, name.length) }}>
             <span className="t20-sr">Number {place} of {year}: </span>{name}
           </h2>

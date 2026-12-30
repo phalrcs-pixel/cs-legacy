@@ -11,7 +11,7 @@ import { useMemo } from "react";
 import "../site/home.css";
 
 const MINIMUM_MAPS = 20;
-const POSTER_FACES = [["elige", "Liquid 2019"], ["getright", "NiP 2014"], ["device", "Astralis 2018"], ["pasha", "Virtus.pro 2014"]]; // All in the Top 20, in no order.
+const POSTER_FACES = [["getright", "NiP 2014"], ["device", "Astralis 2018"], ["pasha", "Virtus.pro 2014"]]; // All in the Top 20, in no order.
 const time = (value) => Date.parse(value) || 0;
 const day = (value) => (time(value) ? new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
 
