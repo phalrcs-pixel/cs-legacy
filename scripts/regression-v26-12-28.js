@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { buildSiteDirectory } from "../src/utils/siteLinks.js";
 import { packData, unpackData } from "../src/utils/packedData.js";
 import { getCorrectedTeamSide } from "../src/utils/sideStats.js";
@@ -78,4 +79,56 @@ for (const folder of ["pages", "top20", "wrapped"]) for (const file of fs.readdi
   for (const player of full.players) assert.ok(Math.abs(list.find((item) => item.name === player.playerName).roundSwing - player.wpa * 100) < 1e-9, player.playerName);
   assert.ok(full.players.some((player) => player.wpa > 0));
 }
-console.log("v26.12.28 name links, exact packed data, starting sides and Round Swing regression passed");
+
+// The admin shows the public site's own pages. Every control is added to them, and visitors never see one.
+{
+  const app = fs.readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
+  assert.match(app, /<SiteLinksContext\.Provider value=\{siteLinks\}>/, "every admin page gets the public look");
+  assert.match(app, /<PublicHomePage\b/, "the admin home includes the public home page");
+  const { createServer } = await import("vite");
+  const React = (await import("react")).default;
+  const { renderToString } = await import("react-dom/server");
+  const vite = await createServer({ root: fileURLToPath(new URL("..", import.meta.url)), server: { middlewareMode: true }, appType: "custom" });
+  try {
+    const { SiteLinksContext } = await vite.ssrLoadModule("/src/components/SiteLinks.jsx");
+    const load = async (name) => (await vite.ssrLoadModule(`/src/pages/${name}.jsx`)).default;
+    const none = () => {};
+    const show = (Page, props) => renderToString(React.createElement(SiteLinksContext.Provider, { value: { resolve: none, open: none } }, React.createElement(Page, { setPage: none, setSelectedSeries: none, setSeriesDetailsBackPage: none, setSelectedHistoryMatch: none, setSummaryBackPage: none, setSelectedPlayerName: none, setPlayerProfileBackPage: none, setSelectedTeamName: none, setTeamProfileBackPage: none, ...props }))).replaceAll("<!-- -->", "");
+    const check = (name, visitor, admin, look, controls) => {
+      for (const html of [visitor, admin]) assert.ok(html.includes(look), `${name} has the public look`);
+      for (const text of controls) { assert.ok(admin.includes(text), `${name} admin control: ${text}`); assert.ok(!visitor.includes(text), `${name} hides from visitors: ${text}`); }
+    };
+    const teams = [{ id: "team-1", name: "A" }, { id: "team-2", name: "B" }];
+    const players = Array.from({ length: 10 }, (_, i) => ({ id: `p${i}`, name: `Player${i}`, teamId: i < 5 ? "team-1" : "team-2", adr: 75 }));
+    const rounds = [1, 2].map((number) => ({ number, finalized: true, winnerTeamId: "team-1", teamSides: { "team-1": "CT", "team-2": "TERRORIST" }, playerStats: {}, playerRoundStats: {}, killFeed: [] }));
+    const match = { matchName: "A vs B", map: "Nuke", teams, players, rounds };
+    const saved = { id: "m1", matchName: "A vs B", map: "Nuke", completedAt: "2026-12-16T20:00:00Z", team1Name: "A", team2Name: "B", team1Score: 2, team2Score: 0, winnerName: "A", match };
+    const series = { id: "s1", team1: teams[0], team2: teams[1], bestOf: 3, status: "Pending", games: [] };
+    const tournament = { id: "t1", name: "Cup", tier: "B", status: "In Progress", rounds: [{ id: "r1", name: "Final", matches: [series] }] };
+
+    const History = await load("MatchHistoryPage"), history = { matchHistory: [saved], viewHistoryStats: none, viewHistorySeries: none };
+    check("Matches", show(History, { ...history, readOnly: true }), show(History, history), "site-title", ["Favorites only", "Add a note", "Delete all matches", "ad-match"]);
+    const Events = await load("TournamentHistoryPage"), events = { tournamentHistory: [{ ...tournament, status: "Completed", champion: teams[0], completedAt: saved.completedAt }], matchHistory: [], viewTournamentReplay: none, viewTournamentStats: none };
+    check("Tournaments", show(Events, { ...events, readOnly: true }), show(Events, events), "site-title", ["Delete all tournaments", ">Delete<"]);
+    const Event = await load("TournamentPage"), event = { tournament, matchHistory: [], teamDatabase: teams, seasonStore: { seasons: [] }, setSeasonStore: none, tournamentHistory: [], backPage: "home" };
+    check("Tournament", show(Event, { ...event, readOnly: true }), show(Event, event), "ev-hero", ["Start best of 3", "Create new tournament"]);
+    const Series = await load("SeriesDetailsPage"), one = { selectedSeries: { ...series, tournamentId: "t1", tournamentName: "Cup" }, matchHistory: [], teamDatabase: teams, playerDatabase: players };
+    check("Series", show(Series, one), show(Series, { ...one, onUpdateVeto: none, onStartSeries: none }), "mx-hero", ["Series controls", "Generate Automatic Veto", "Save Manual Veto"]);
+    const Seasons = await load("SeasonsPage"), seasons = { seasonStore: { activeSeasonId: "s", seasons: [{ id: "s", name: "Season 1", status: "Active", tournamentIds: [] }] }, setSeasonStore: none, tournamentHistory: [], matchHistory: [], teamDatabase: teams, playerDatabase: players };
+    check("Seasons", show(Seasons, { ...seasons, readOnly: true }), show(Seasons, seasons), "Season 1", ["Season controls", "New season", "Complete Season"]);
+    const Summary = await load("SummaryPage"), summary = { match, setMatch: none, matchHistory: [], resetMatch: none, updatePlayerAdr: none };
+    check("Match", show(Summary, { ...summary, readOnly: true }), show(Summary, summary), "mx-hero", ["Start new match", "Enter ADR by hand"]);
+  } finally { await vite.close(); }
+}
+
+// Every portrait file exists, belongs to one team and year only, and is credited unless it comes from the game.
+{
+  const { PORTRAITS } = await import("../src/site/portraits.js"), { PHOTO_CREDITS } = await import("../src/site/photoCredits.js");
+  const used = Object.values(PORTRAITS).flatMap((players) => Object.values(players));
+  assert.equal(new Set(used).size, used.length, "no picture is shared between two line-ups");
+  const files = fs.readdirSync(new URL("../public/art/players", import.meta.url)).map((file) => file.replace(".webp", "")).sort();
+  assert.deepEqual([...used].sort(), files, "every picture is used and every entry has its picture");
+  for (const file of Object.keys(PHOTO_CREDITS)) assert.ok(used.includes(file), `credit without a picture: ${file}`);
+  for (const credit of Object.values(PHOTO_CREDITS)) for (const field of ["player", "year", "by", "license", "licenseUrl", "source", "tone"]) assert.ok(credit[field], `${credit.player} ${field}`);
+}
+console.log("v26.12.28 shared admin pages, name links, exact packed data, starting sides and Round Swing regression passed");

@@ -1,3 +1,4 @@
+import { AdminHead } from "../site/adminParts.jsx";
 import RawLogArchivePanel from '../components/RawLogArchivePanel.jsx';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { analyzeDataIntegrity } from "../utils/dataPortability";
@@ -367,15 +368,7 @@ function DataCenterPage({
 
   return (
     <section className="data-center-page">
-      <div className="data-center-top-bar">
-        <button type="button" onClick={() => setPage("home")}>← Home</button>
-      </div>
-
-      <header className="data-center-hero">
-        <span>DATA & PORTABILITY</span>
-        <h1>Data Center</h1>
-        <p>Move matches safely, back up the whole tracker, and check saved data for problems.</p>
-      </header>
+      <AdminHead map="Cache" title="Data Center" onBack={() => setPage("home")}>Import, back up, restore and check your data.</AdminHead>
 
       {message && (
         <div className={`data-center-message ${messageType}`}>{message}</div>

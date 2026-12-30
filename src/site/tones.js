@@ -2,6 +2,7 @@
 // White, black and grey logos have no colour of their own, so they are left out and the page stays neutral.
 import { useLayoutEffect } from "react";
 import { playerPortrait } from "./art.js";
+import { PHOTO_CREDITS } from "./photoCredits.js";
 import { teamTag } from "./teamTag.js";
 
 const MAPS = { ancient: "#4f7030", anubis: "#946b40", cache: "#4f86a3", dust2: "#a87f4c", dustii: "#a87f4c", inferno: "#94512a", mirage: "#966c33", nuke: "#3f78b8", overpass: "#8a6c3e" };
@@ -12,12 +13,15 @@ const TEAMS = {
   LVG: "#b78e38", M80: "#a8b020", MIBR: "#e0ba06", MGLZ: "#c5a354", MOUZ: "#ff0000", NAVI: "#e6b000", NEM: "#ff1a22", "9Z": "#7a3fff", NIP: "#93b800", NRG: "#f63d0a", OUT: "#9227dc",
   PAIN: "#ee2524", PARI: "#00c7b1", RNG: "#a3122a", TYL: "#b7312e", VIT: "#f0b400", VP: "#fc5000",
 };
-const PORTRAIT = "#5b7590"; // The blue studio wall behind every game portrait.
+const PORTRAIT = "#5b7590"; // The blue studio wall behind every game portrait. Other photos carry their own colour.
 
 export const mapTone = (map) => MAPS[String(map || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^de/, "")] || null;
 export const teamTone = (team) => TEAMS[teamTag(team)] || null;
 // A player's picture sets the colour; without one their team's logo does.
-export const playerTone = (player, team) => (playerPortrait(player, team) ? PORTRAIT : teamTone(team));
+export const playerTone = (player, team) => {
+  const file = playerPortrait(player, team)?.match(/([^/]+)\.webp$/)[1];
+  return file ? PHOTO_CREDITS[file]?.tone || PORTRAIT : teamTone(team);
+};
 
 // Tints the page while the calling component is on screen. The latest caller wins.
 const callers = [];

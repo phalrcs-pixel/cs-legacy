@@ -1,3 +1,4 @@
+import { AdminTools } from "../site/adminParts.jsx";
 import {formatRoundSwing} from '../utils/matchSwing.js';
 import {compactSeriesMatches,loadSeriesDetails} from '../utils/seriesMatchDetails.js';
 import {
@@ -800,6 +801,10 @@ const team2Name =
         previousSidePlan: effectiveVeto?.sidePlan || [],
       })
     : [];
+  // A won series has no more maps to choose sides for. The saved plan itself keeps them.
+  const shownSidePlan = selectedSeries.winner
+    ? displayedSidePlan.filter((entry) => Number(entry.gameNumber) <= seriesGames.length)
+    : displayedSidePlan;
 
   function withSidePlan(veto) {
     return {
@@ -1209,6 +1214,233 @@ function getPlayerMapStats(playerName, sideFilter = seriesSideFilter) {
   const highestRating = seriesMvp?.rating ?? 0;
   const isHistoricalSeries = ["match-history", "news-feed"].includes(backPage) && Boolean(selectedSeries.winner);
 
+// Everything the admin can change about a series. Visitors get none of these handlers.
+const fixable = isHistoricalSeries ? [] : seriesGames.map((game) => ({ game, saved: resolveSeriesGameMatch(matchHistory, selectedSeries, game) })).filter(({ saved }) => (saved ? onRepairCompletedMap || onVoidGroupMap : onRecoverMissingMap));
+const adminTools = !onStartSeries && !onUpdateVeto ? null : (
+  <>
+    {(!selectedSeries.winner || reconnectCandidates.length > 0) && <AdminTools title="Series controls">
+    {!isHistoricalSeries && onStartSeries && !selectedSeries.winner && selectedSeries.team1 && selectedSeries.team2 && (
+      <section className="match-center-start-v25">
+        <div>
+          <span>NEXT MAP</span>
+          <strong>{predictionMaps[seriesGames.length] || `Map ${seriesGames.length + 1}`}</strong>
+          <small>Choose the starting side below, then prepare the tournament map in New Match to copy the server commands.</small>
+        </div>
+        <button type="button" onClick={() => onStartSeries(selectedSeries.sourceRef || { matchId: selectedSeries.id })}>Start Map {seriesGames.length + 1}</button>
+      </section>
+    )}
+    {!isHistoricalSeries && reconnectCandidates.length > 0 && (
+      <section className="series-map-repair-tools series-history-reconnect">
+        <strong>Saved tournament match found</strong>
+        <small>
+          A completed match between these teams exists in Match History but is not attached to this series.
+          Use this after an update/restore rolled the bracket back. No log file is required.
+        </small>
+        <div className="series-repair-candidates">
+          {reconnectCandidates.map((savedMatch) => (
+            <button
+              type="button"
+              className="series-repair-log-button"
+              disabled={reconnectBusy}
+              key={savedMatch.id}
+              onClick={async () => {
+                setReconnectBusy(true);
+                setReconnectMessage("Reattaching the saved result and syncing the tournament...");
+                try {
+                  const result = await onReconnectSavedMatch(selectedSeries, savedMatch);
+                  setReconnectMessage(`Restored ${result?.game?.map || "map"}: ${result?.game?.team1Score ?? "?"}-${result?.game?.team2Score ?? "?"}.`);
+                } catch (error) {
+                  setReconnectMessage(error?.message || "Could not reconnect the saved match.");
+                } finally {
+                  setReconnectBusy(false);
+                }
+              }}
+            >
+              {reconnectBusy ? "Restoring..." : `Restore ${savedMatch.map || savedMatch.match?.map || "match"} · ${savedMatch.team1Score ?? "?"}-${savedMatch.team2Score ?? "?"}`}
+            </button>
+          ))}
+        </div>
+        {reconnectMessage && <strong className="series-map-repair-status">{reconnectMessage}</strong>}
+      </section>
+    )}
+{!selectedSeries.winner && (
+    <section className="match-center-veto-v21">
+      <div className="series-section-heading">
+        <span>MAP VETO</span>
+        <h2>{effectiveVeto?.completed ? effectiveVeto.mode === "automatic" ? "Automatic veto" : "Manual veto" : "Build the Series Map Pool"}</h2>
+      </div>
+
+      {effectiveVeto?.steps?.length > 0 && (
+        <div className="match-center-veto-steps-v21">
+          {effectiveVeto.steps.map((step, index) => (
+            <div className={`match-center-veto-step-v21 on-photo ${step.type}`} key={`${step.type}-${step.map}-${index}`}>
+              <MapPhoto map={step.map} />
+              <span>{step.type === "ban" ? "Ban" : step.type === "pick" ? "Pick" : "Decider"}</span>
+              <strong>{step.map}</strong>
+              <small><TeamLink name={step.teamName} /></small>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {shownSidePlan.length > 0 && (
+        <div className="match-center-side-plan-v215">
+          <div className="match-center-side-plan-heading-v215">
+            <div>
+              <span>STARTING SIDE PLAN</span>
+              <strong>Map picker gives side choice to the opponent. Deciders use one locked 50/50 coin flip.</strong>
+            </div>
+            <small>Historical CT-start rates are recommendations only. They do not change the bots.</small>
+          </div>
+
+          <div className="match-center-side-plan-grid-v215">
+            {shownSidePlan.map((entry) => {
+              const history = entry.history || {};
+              const sideEntryLocked = Number(entry.gameNumber) <= seriesGames.length;
+              const sideEntryAvailable = Boolean(onUpdateVeto) && !selectedSeries.winner && Number(entry.gameNumber) === seriesGames.length + 1;
+              const useMapEvidence = history.evidenceScope === "map";
+              const ctRate = useMapEvidence ? history.mapCtWinRate : history.overallCtWinRate;
+              const ctPercent = Number.isFinite(Number(ctRate)) ? `${(Number(ctRate) * 100).toFixed(1)}%` : "50.0%";
+              const evidenceMatches = history.evidenceMatches || 0;
+              const recommendation = history.recommendedSide === "TERRORIST" ? "T" : "CT";
+
+              return (
+                <article className={`match-center-side-card-v215 ${entry.locked ? "locked" : ""}`} key={`${entry.gameNumber}-${entry.map}`}>
+                  <div className="match-center-side-card-top-v215">
+                    <div>
+                      <span>MAP {entry.gameNumber}</span>
+                      <strong>{entry.map}</strong>
+                    </div>
+                    <span className="match-center-side-method-v215">
+                      {entry.method === "coin-flip" ? "50/50 COIN FLIP" : "OPPONENT CHOOSES"}
+                    </span>
+                  </div>
+
+                  {entry.method === "opponent-choice" ? (
+                    <>
+                      <p>
+                        <strong><TeamLink name={entry.pickedByTeamName} /></strong> picked the map, so <strong><TeamLink name={entry.chooserTeamName} /></strong> chooses its starting side.
+                      </p>
+                      <div className="match-center-side-history-v215">
+                        <span>{useMapEvidence ? `${entry.map} history` : "Overall history"}</span>
+                        <strong>CT starters won {ctPercent}</strong>
+                        <small>{evidenceMatches} saved match{evidenceMatches === 1 ? "" : "es"} · recommendation: {recommendation}</small>
+                      </div>
+                      <div className="match-center-side-choice-v215">
+                        <button
+                          type="button"
+                          className={entry.chosenSide === "CT" ? "active" : ""}
+                          disabled={!sideEntryAvailable}
+                          onClick={() => chooseOpponentStartingSide(entry.gameNumber, "CT")}
+                        >
+                          {entry.chooserTeamName} starts CT
+                        </button>
+                        <button
+                          type="button"
+                          className={entry.chosenSide === "TERRORIST" ? "active" : ""}
+                          disabled={!sideEntryAvailable}
+                          onClick={() => chooseOpponentStartingSide(entry.gameNumber, "TERRORIST")}
+                        >
+                          {entry.chooserTeamName} starts T
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p>No team owns the decider map. One coin flip determines who starts CT.</p>
+                      <div className="match-center-side-history-v215">
+                        <span>{useMapEvidence ? `${entry.map} history` : "Overall history"}</span>
+                        <strong>CT starters won {ctPercent}</strong>
+                        <small>{evidenceMatches} saved match{evidenceMatches === 1 ? "" : "es"} · informational only</small>
+                      </div>
+                      {entry.locked && entry.ctStartTeamName ? (
+                        <div className="match-center-coin-result-v215">
+                          <span>COIN FLIP RESULT</span>
+                          <strong><TeamLink name={entry.ctStartTeamName} /> starts CT</strong>
+                          <small><TeamLink name={entry.tStartTeamName} /> starts T · result is locked</small>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="match-center-coin-flip-v215"
+                          disabled={!sideEntryAvailable}
+                          onClick={() => flipDeciderStartingSide(entry.gameNumber)}
+                        >
+                          Flip Coin for Map {entry.gameNumber}
+                        </button>
+                      )}
+                    </>
+                  )}
+
+                  {!sideEntryLocked && !sideEntryAvailable && !selectedSeries.winner && (
+                    <small className="match-center-side-wait-v215">Side decision opens when Map {entry.gameNumber} is next to play.</small>
+                  )}
+
+                  {entry.ctStartTeamName && entry.tStartTeamName && entry.method === "opponent-choice" && (
+                    <div className="match-center-side-result-v215">
+                      <span>CT · <strong><TeamLink name={entry.ctStartTeamName} /></strong></span>
+                      <span>T · <strong><TeamLink name={entry.tStartTeamName} /></strong></span>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {!vetoLocked && onUpdateVeto && (
+        <div className="match-center-veto-controls-v21">
+          <button type="button" className="view-series-button" onClick={generateAutomaticVeto}>
+            Generate Automatic Veto
+          </button>
+          <button type="button" className="series-recover-log-button" onClick={generateAutomaticVetoAndSides}>
+            Auto Veto + Sides
+          </button>
+          <div className="match-center-manual-veto-v21">
+            <strong>Manual Veto</strong>
+            <div className="match-center-manual-maps-v21">
+              {Array.from({ length: manualTarget }, (_, index) => (
+                <label key={index}>
+                  <span>{index === manualTarget - 1 && manualTarget > 1 ? `Map ${index + 1} · Decider` : `Map ${index + 1}`}</span>
+                  <select
+                    value={manualMaps[index] || ""}
+                    onChange={(event) => {
+                      const next = [...manualMaps];
+                      next[index] = event.target.value;
+                      setManualMaps(next);
+                    }}
+                  >
+                    <option value="">Select map</option>
+                    {V21_MAP_POOL.map((mapName) => (
+                      <option key={mapName} value={mapName}>{mapName}</option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <button type="button" className="series-recover-log-button" onClick={saveManualVeto}>
+              Save Manual Veto
+            </button>
+          </div>
+        </div>
+      )}
+
+      {vetoLocked && <small className="match-center-veto-lock-v21">Veto locked after Map 1. Future maps will use the saved order.</small>}
+      {vetoMessage && <small className="match-center-veto-message-v21">{vetoMessage}</small>}
+    </section>
+    )}
+    </AdminTools>}
+    {fixable.length > 0 && <details className="admin-tools" open={fixable.some(({ saved }) => !saved) || undefined}><summary>Fix a map</summary>
+      {fixable.map(({ game, saved }) => <div key={game.completedMatchId || game.gameNumber}>
+        <h3>Map {game.gameNumber}, {game.map || "unknown map"}</h3>
+        {saved ? <CompletedMapRepairControls game={game} selectedSeries={selectedSeries} onRepairCompletedMap={onRepairCompletedMap} onVoidGroupMap={onVoidGroupMap} />
+          : <MissingMapRecoveryButton game={game} selectedSeries={selectedSeries} onRecoverMissingMap={onRecoverMissingMap} />}
+      </div>)}
+    </details>}
+  </>
+);
+
 if (publicSite) {
   const teams = [team1Name, team2Name], bestOf = selectedSeries.bestOf || 3;
   const winner = selectedSeries.winner?.name || "", leadTeam = winner || team1Name;
@@ -1230,6 +1462,7 @@ if (publicSite) {
         {played && <span>{played}</span>}
         {mvpPlayerName && <span className="mx-mvp"><PlayerFace player={mvpPlayerName} team={mvpTeam} /><span>MVP <PlayerLink name={mvpPlayerName}>{getPlayerDisplayName({ name: mvpPlayerName })}</PlayerLink></span><b>{highestRating.toFixed(2)}</b></span>}
       </ScoreHero>
+      {adminTools}
 
       {!upcoming && <ol className="mx-series">{seriesGames.map((game, index) => {
         const savedMap = resolveSeriesGameMatch(matchHistory, selectedSeries, game);
@@ -1261,10 +1494,10 @@ if (publicSite) {
         {upsetAnalysis && <p>Before the series, <TeamLink name={winner} /> had a {percent(upsetAnalysis.winnerChance)} chance. Upset score {upsetAnalysis.score} of 10, {upsetAnalysis.label.toLowerCase()}.</p>}
         {liveSeriesPrediction && <PublicForecast title="Forecast from here" forecast={liveSeriesPrediction} teams={teams} bestOf={bestOf} from={completedSeriesMaps} open />}
         <PublicForecast title="Forecast before the series" forecast={seriesPrediction} teams={teams} bestOf={bestOf} open={upcoming} />
-        {(effectiveVeto?.steps?.length > 0 || displayedSidePlan.length > 0) && <details open={upcoming || undefined}>
+        {(effectiveVeto?.steps?.length > 0 || shownSidePlan.length > 0) && <details open={upcoming || undefined}>
           <summary>Map veto</summary>
           <ol className="mx-veto">{(effectiveVeto.steps || []).map((step, index) => <li className={`on-photo is-${step.type}`} key={`${step.map}-${index}`}><MapPhoto map={step.map} /><strong>{step.map}</strong><small>{step.type === "ban" ? "Banned" : step.type === "pick" ? "Picked" : "Decider"}{step.type !== "decider" && step.teamName && <> by <TeamLink name={step.teamName} /></>}</small></li>)}</ol>
-          <ol className="mx-sides">{displayedSidePlan.map((entry) => {
+          <ol className="mx-sides">{shownSidePlan.map((entry) => {
             const history = entry.history || {}, onMap = history.evidenceScope === "map", rate = Number(onMap ? history.mapCtWinRate : history.overallCtWinRate), count = history.evidenceMatches || 0;
             return <li key={`${entry.gameNumber}-${entry.map}`}>
               <strong>Map {entry.gameNumber}, {entry.map}</strong>
@@ -1312,16 +1545,6 @@ return (
     </header>
     <StatGlossary terms={["Lineup Edge", "Round Swing", "BO1 protection"]} />
 
-    {!isHistoricalSeries && onStartSeries && !selectedSeries.winner && selectedSeries.team1 && selectedSeries.team2 && (
-      <section className="match-center-start-v25">
-        <div>
-          <span>NEXT MAP</span>
-          <strong>{predictionMaps[seriesGames.length] || `Map ${seriesGames.length + 1}`}</strong>
-          <small>Choose the starting side below, then prepare the tournament map in New Match to copy the server commands.</small>
-        </div>
-        <button type="button" onClick={() => onStartSeries(selectedSeries.sourceRef || { matchId: selectedSeries.id })}>Start Map {seriesGames.length + 1}</button>
-      </section>
-    )}
 
     <section className="match-center-prediction-v21">
       <div className="series-section-heading">
@@ -1457,205 +1680,7 @@ return (
       </section>
     )}
 
-    <section className="match-center-veto-v21">
-      <div className="series-section-heading">
-        <span>MAP VETO</span>
-        <h2>{effectiveVeto?.completed ? `${String(effectiveVeto.mode || "manual").toUpperCase()} Veto` : "Build the Series Map Pool"}</h2>
-      </div>
 
-      {effectiveVeto?.steps?.length > 0 && (
-        <div className="match-center-veto-steps-v21">
-          {effectiveVeto.steps.map((step, index) => (
-            <div className={`match-center-veto-step-v21 ${step.type}`} key={`${step.type}-${step.map}-${index}`}>
-              <span>{step.type === "ban" ? "BAN" : step.type === "pick" ? "PICK" : "DECIDER"}</span>
-              <strong>{step.map}</strong>
-              <small><TeamLink name={step.teamName} /></small>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {displayedSidePlan.length > 0 && (
-        <div className="match-center-side-plan-v215">
-          <div className="match-center-side-plan-heading-v215">
-            <div>
-              <span>STARTING SIDE PLAN</span>
-              <strong>Map picker gives side choice to the opponent. Deciders use one locked 50/50 coin flip.</strong>
-            </div>
-            <small>Historical CT-start rates are recommendations only. They do not change the bots.</small>
-          </div>
-
-          <div className="match-center-side-plan-grid-v215">
-            {displayedSidePlan.map((entry) => {
-              const history = entry.history || {};
-              const sideEntryLocked = Number(entry.gameNumber) <= seriesGames.length;
-              const sideEntryAvailable = Boolean(onUpdateVeto) && !selectedSeries.winner && Number(entry.gameNumber) === seriesGames.length + 1;
-              const useMapEvidence = history.evidenceScope === "map";
-              const ctRate = useMapEvidence ? history.mapCtWinRate : history.overallCtWinRate;
-              const ctPercent = Number.isFinite(Number(ctRate)) ? `${(Number(ctRate) * 100).toFixed(1)}%` : "50.0%";
-              const evidenceMatches = history.evidenceMatches || 0;
-              const recommendation = history.recommendedSide === "TERRORIST" ? "T" : "CT";
-
-              return (
-                <article className={`match-center-side-card-v215 ${entry.locked ? "locked" : ""}`} key={`${entry.gameNumber}-${entry.map}`}>
-                  <div className="match-center-side-card-top-v215">
-                    <div>
-                      <span>MAP {entry.gameNumber}</span>
-                      <strong>{entry.map}</strong>
-                    </div>
-                    <span className="match-center-side-method-v215">
-                      {entry.method === "coin-flip" ? "50/50 COIN FLIP" : "OPPONENT CHOOSES"}
-                    </span>
-                  </div>
-
-                  {entry.method === "opponent-choice" ? (
-                    <>
-                      <p>
-                        <strong><TeamLink name={entry.pickedByTeamName} /></strong> picked the map, so <strong><TeamLink name={entry.chooserTeamName} /></strong> chooses its starting side.
-                      </p>
-                      <div className="match-center-side-history-v215">
-                        <span>{useMapEvidence ? `${entry.map} history` : "Overall history"}</span>
-                        <strong>CT starters won {ctPercent}</strong>
-                        <small>{evidenceMatches} saved match{evidenceMatches === 1 ? "" : "es"} · recommendation: {recommendation}</small>
-                      </div>
-                      <div className="match-center-side-choice-v215">
-                        <button
-                          type="button"
-                          className={entry.chosenSide === "CT" ? "active" : ""}
-                          disabled={!sideEntryAvailable}
-                          onClick={() => chooseOpponentStartingSide(entry.gameNumber, "CT")}
-                        >
-                          {entry.chooserTeamName} starts CT
-                        </button>
-                        <button
-                          type="button"
-                          className={entry.chosenSide === "TERRORIST" ? "active" : ""}
-                          disabled={!sideEntryAvailable}
-                          onClick={() => chooseOpponentStartingSide(entry.gameNumber, "TERRORIST")}
-                        >
-                          {entry.chooserTeamName} starts T
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <p>No team owns the decider map. One coin flip determines who starts CT.</p>
-                      <div className="match-center-side-history-v215">
-                        <span>{useMapEvidence ? `${entry.map} history` : "Overall history"}</span>
-                        <strong>CT starters won {ctPercent}</strong>
-                        <small>{evidenceMatches} saved match{evidenceMatches === 1 ? "" : "es"} · informational only</small>
-                      </div>
-                      {entry.locked && entry.ctStartTeamName ? (
-                        <div className="match-center-coin-result-v215">
-                          <span>COIN FLIP RESULT</span>
-                          <strong><TeamLink name={entry.ctStartTeamName} /> starts CT</strong>
-                          <small><TeamLink name={entry.tStartTeamName} /> starts T · result is locked</small>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="match-center-coin-flip-v215"
-                          disabled={!sideEntryAvailable}
-                          onClick={() => flipDeciderStartingSide(entry.gameNumber)}
-                        >
-                          Flip Coin for Map {entry.gameNumber}
-                        </button>
-                      )}
-                    </>
-                  )}
-
-                  {!sideEntryLocked && !sideEntryAvailable && !selectedSeries.winner && (
-                    <small className="match-center-side-wait-v215">Side decision opens when Map {entry.gameNumber} is next to play.</small>
-                  )}
-
-                  {entry.ctStartTeamName && entry.tStartTeamName && entry.method === "opponent-choice" && (
-                    <div className="match-center-side-result-v215">
-                      <span>CT · <strong><TeamLink name={entry.ctStartTeamName} /></strong></span>
-                      <span>T · <strong><TeamLink name={entry.tStartTeamName} /></strong></span>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {!vetoLocked && onUpdateVeto && (
-        <div className="match-center-veto-controls-v21">
-          <button type="button" className="view-series-button" onClick={generateAutomaticVeto}>
-            Generate Automatic Veto
-          </button>
-          <button type="button" className="series-recover-log-button" onClick={generateAutomaticVetoAndSides}>
-            Auto Veto + Sides
-          </button>
-          <div className="match-center-manual-veto-v21">
-            <strong>Manual Veto</strong>
-            <div className="match-center-manual-maps-v21">
-              {Array.from({ length: manualTarget }, (_, index) => (
-                <label key={index}>
-                  <span>{index === manualTarget - 1 && manualTarget > 1 ? `Map ${index + 1} · Decider` : `Map ${index + 1}`}</span>
-                  <select
-                    value={manualMaps[index] || ""}
-                    onChange={(event) => {
-                      const next = [...manualMaps];
-                      next[index] = event.target.value;
-                      setManualMaps(next);
-                    }}
-                  >
-                    <option value="">Select map</option>
-                    {V21_MAP_POOL.map((mapName) => (
-                      <option key={mapName} value={mapName}>{mapName}</option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-            </div>
-            <button type="button" className="series-recover-log-button" onClick={saveManualVeto}>
-              Save Manual Veto
-            </button>
-          </div>
-        </div>
-      )}
-
-      {vetoLocked && <small className="match-center-veto-lock-v21">Veto locked after Map 1. Future maps will use the saved order.</small>}
-      {vetoMessage && <small className="match-center-veto-message-v21">{vetoMessage}</small>}
-    </section>
-
-    {!isHistoricalSeries && reconnectCandidates.length > 0 && (
-      <section className="series-map-repair-tools series-history-reconnect">
-        <strong>Saved tournament match found</strong>
-        <small>
-          A completed match between these teams exists in Match History but is not attached to this series.
-          Use this after an update/restore rolled the bracket back. No log file is required.
-        </small>
-        <div className="series-repair-candidates">
-          {reconnectCandidates.map((savedMatch) => (
-            <button
-              type="button"
-              className="series-repair-log-button"
-              disabled={reconnectBusy}
-              key={savedMatch.id}
-              onClick={async () => {
-                setReconnectBusy(true);
-                setReconnectMessage("Reattaching the saved result and syncing the tournament...");
-                try {
-                  const result = await onReconnectSavedMatch(selectedSeries, savedMatch);
-                  setReconnectMessage(`Restored ${result?.game?.map || "map"}: ${result?.game?.team1Score ?? "?"}-${result?.game?.team2Score ?? "?"}.`);
-                } catch (error) {
-                  setReconnectMessage(error?.message || "Could not reconnect the saved match.");
-                } finally {
-                  setReconnectBusy(false);
-                }
-              }}
-            >
-              {reconnectBusy ? "Restoring..." : `Restore ${savedMatch.map || savedMatch.match?.map || "match"} · ${savedMatch.team1Score ?? "?"}-${savedMatch.team2Score ?? "?"}`}
-            </button>
-          ))}
-        </div>
-        {reconnectMessage && <strong className="series-map-repair-status">{reconnectMessage}</strong>}
-      </section>
-    )}
 
     <section className="series-score-card">
       <span className="series-score-label">

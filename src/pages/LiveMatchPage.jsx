@@ -1,3 +1,6 @@
+import "../site/admin.css";
+import { PlayerFace, TeamTag } from "../site/parts.jsx";
+import { ScoreHero } from "../site/matchParts.jsx";
 import { useEffect, useRef, useState } from "react";
 import useCsgoLogTracker from "../hooks/useCsgoLogTracker";
 import { getSpectatorUrl } from "../services/backendClient";
@@ -295,7 +298,7 @@ function LiveMatchPage({
       return (
         <div className="live-team-card">
           <div className="live-team-header live-team-header-tracked">
-            <h2>{teamName}</h2>
+            <h2 className="ad-team"><TeamTag name={teamName} />{teamName}</h2>
             <span>K</span>
             <span>A</span>
             <span>D</span>
@@ -325,7 +328,8 @@ function LiveMatchPage({
                         )
                       }
                     >
-                      <strong className="live-player-name">
+                      <strong className="live-player-name ad-team">
+                        <PlayerFace player={player.name} team={teamName} />
                         {getPlayerDisplayName(player)}
                       </strong>
                       <span>{isOpen ? "▲" : "▼"}</span>
@@ -352,7 +356,7 @@ function LiveMatchPage({
     return (
       <div className="live-team-card">
         <div className="live-team-header">
-          <h2>{teamName}</h2>
+          <h2 className="ad-team"><TeamTag name={teamName} />{teamName}</h2>
           <span>K</span>
           <span>A</span>
           <span>D</span>
@@ -370,7 +374,8 @@ function LiveMatchPage({
 
             return (
               <div className="live-player-row" key={player.id}>
-                <strong className="live-player-name">
+                <strong className="live-player-name ad-team">
+                  <PlayerFace player={player.name} team={teamName} />
                   {getPlayerDisplayName(player)}
                 </strong>
 
@@ -440,16 +445,11 @@ function LiveMatchPage({
         </div>
       </div>
 
-      <header className="live-match-header">
-        <span className="live-label">LIVE MATCH</span>
-
-        <h1>
-          {match.matchName ||
-            `${match.teams[0].name} vs ${match.teams[1].name}`}
-        </h1>
-
-        <p>{match.map || "Map not selected"}</p>
-      </header>
+      <div className="mx">
+      <ScoreHero map={match.map} teams={match.teams.map((team) => team.name)} scores={[team1Score, team2Score]}>
+        <span>{match.matchName || "Live match"}</span><span>{match.map || "Map not selected"}</span>
+      </ScoreHero>
+      </div>
 
       {plannedStartingSides?.ctStartTeamName && (
         <section className={`live-starting-sides-v215 ${startingSideMismatch ? "mismatch" : ""}`}>
@@ -724,20 +724,6 @@ function LiveMatchPage({
           over completed rounds only. Keep <code>mp_logdetail 1</code> enabled.
         </small>
       </section>
-
-      <div className="live-scoreboard">
-        <div className="live-score-team">
-          <span>{match.teams[0].name}</span>
-          <strong>{team1Score}</strong>
-        </div>
-
-        <span className="live-score-divider">-</span>
-
-        <div className="live-score-team right">
-          <strong>{team2Score}</strong>
-          <span>{match.teams[1].name}</span>
-        </div>
-      </div>
 
       {automaticTracking && (
         <section className="live-broadcast-overview-v19">

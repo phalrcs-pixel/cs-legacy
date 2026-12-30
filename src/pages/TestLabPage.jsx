@@ -1,3 +1,4 @@
+import { AdminHead } from "../site/adminParts.jsx";
 import { useMemo, useState } from "react";
 import { buildTestLabPlayerStats } from "../utils/testLabStats.js";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
@@ -233,24 +234,7 @@ function TestLabPage({
 
   return (
     <section className="new-match-page test-lab-page">
-      <div className="new-match-top-bar">
-        <button
-          type="button"
-          className="new-match-back"
-          onClick={() => setPage("home")}
-        >
-          ← Home
-        </button>
-      </div>
-
-      <header className="new-match-hero test-lab-hero">
-        <span className="new-match-label">BOT TESTING · RATING SAFE</span>
-        <h1>Testing Lab</h1>
-        <p>
-          Run controlled matches with your saved rosters without changing
-          Team Rating, map ratings, records, career stats, or tournament data.
-        </p>
-      </header>
+      <AdminHead map="Nuke" title="Testing Lab" onBack={() => setPage("home")}>Test matches never count in ratings, records or tournaments.</AdminHead>
 
       <div className="test-lab-protection-banner">
         <strong>🧪 Test matches are isolated.</strong>

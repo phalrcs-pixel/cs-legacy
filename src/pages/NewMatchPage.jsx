@@ -1,3 +1,5 @@
+import { PlayerFace } from "../site/parts.jsx";
+import { AdminHead } from "../site/adminParts.jsx";
 import { useMemo, useState } from "react";
 import { buildCsBotConsoleCommandGroups, getPlannedTeamOneSide } from "../utils/csConsoleSetup.js";
 
@@ -43,30 +45,7 @@ async function copyConsoleCommand(group) {
 
 return (
   <section className="new-match-page">
-    <div className="new-match-top-bar">
-      <button
-        type="button"
-        className="new-match-back"
-        onClick={() =>
-          setPage("home")
-        }
-      >
-        ← Home
-      </button>
-    </div>
-
-    <header className="new-match-hero">
-      <span className="new-match-label">
-        CS LEGACY
-      </span>
-
-      <h1>New Match</h1>
-
-      <p>
-        Set up the teams, map, and roster
-        before starting the match.
-      </p>
-    </header>
+    <AdminHead map={match.map || "Mirage"} title="New Match" teams={match.teams.map((team) => team.name).filter(Boolean)} onBack={() => setPage("home")}>Pick the teams, the map and the players.</AdminHead>
 
     <section className="new-match-section">
       <div className="new-match-section-heading">
@@ -226,9 +205,7 @@ return (
                   className="new-match-player-row"
                   key={player.id}
                 >
-                  <span>
-                    {index + 1}
-                  </span>
+                  <PlayerFace player={player.name} team={match.teams[0].name} />
 
                   <input
                     type="text"
@@ -343,9 +320,7 @@ return (
                   className="new-match-player-row"
                   key={player.id}
                 >
-                  <span>
-                    {index + 1}
-                  </span>
+                  <PlayerFace player={player.name} team={match.teams[1].name} />
 
                   <input
                     type="text"

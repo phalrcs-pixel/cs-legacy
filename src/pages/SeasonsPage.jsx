@@ -1,3 +1,4 @@
+import { AdminTools } from "../site/adminParts.jsx";
 import { useContext, useMemo, useState } from "react";
 import {
   activateSeasonInStore,
@@ -388,6 +389,71 @@ export default function SeasonsPage({
     onPlayer: openPlayer,
   });
 
+  const adminTools = readOnly ? null : (
+    <AdminTools title="Season controls">
+      <div className="ad-row"><input aria-label="New season name" value={draftName} onChange={(event) => setDraftName(event.target.value)} /><button type="button" className="ad-button is-main" onClick={createNewSeason}>New season</button></div>
+      {selectedSeason && <>
+          {!readOnly && !isCompleted && (
+            <section className="season-panel season-readiness">
+              <div className="season-panel-heading">
+                <div><span>PRESEASON CHECK</span><h2>Season Readiness</h2></div>
+                <strong className={readiness.ready ? "ready" : "attention"}>{readiness.ready ? "Ready" : "Needs attention"}</strong>
+              </div>
+              <div className="season-readiness-grid">
+                {readiness.checks.map((check) => (
+                  <div className={check.ok ? "pass" : "fail"} key={check.id}>
+                    <b>{check.ok ? "✓" : "!"}</b>
+                    <span><strong>{check.label}</strong><small>{check.detail}</small></span>
+                  </div>
+                ))}
+                <div className={backendSync?.enabled && !["offline", "conflict"].includes(backendSync?.status?.state) ? "pass" : "warn"}>
+                  <b>{backendSync?.enabled && !["offline", "conflict"].includes(backendSync?.status?.state) ? "✓" : "!"}</b>
+                  <span><strong>Database protection</strong><small>{backendSync?.enabled ? `Automatic sync: ${backendSync.status?.state || "checking"}.` : "Automatic database sync is paused."}</small></span>
+                </div>
+              </div>
+              <small className="season-formula">An empty tournament list is allowed before the season begins. New tournaments are assigned to the Active season when they are created, so completed maps update season statistics immediately.</small>
+            </section>
+          )}
+          {!readOnly && (
+            <section className="season-panel season-management">
+              <div className="season-panel-heading"><div><span>SEASON CONTROL</span><h2>Tournaments</h2></div><div className="season-control-actions">
+                {selectedSeason.status === SEASON_STATUSES.completed && <button onClick={activateSeason}>Reopen</button>}
+                {selectedSeason.status === SEASON_STATUSES.planned && <button onClick={activateSeason}>Activate Season</button>}
+                {selectedSeason.status === SEASON_STATUSES.active && <button onClick={completeSeason}>Complete Season</button>}
+              </div></div>
+              <p className="season-note">Each tournament can belong to only one season. Completed seasons are locked until reopened.</p>
+              <div className="season-tournament-picker">
+                {availableTournaments.map((listedTournament) => {
+                  const owner = getTournamentSeasonOwner(seasonStore, listedTournament.id);
+                  const lockedElsewhere = owner?.id !== selectedSeason.id && owner?.status === SEASON_STATUSES.completed;
+                  return (
+                    <label className={lockedElsewhere ? "locked" : ""} key={listedTournament.id}>
+                      <input
+                        type="checkbox"
+                        checked={seasonTournamentIds.has(listedTournament.id)}
+                        disabled={isCompleted || lockedElsewhere}
+                        onChange={() => toggleTournament(listedTournament.id)}
+                      />
+                      <span>
+                        <strong>{listedTournament.name}</strong>
+                        <small>{listedTournament.status === "Completed" ? listedTournament.champion?.name || "Completed" : "In progress"}{owner?.id !== selectedSeason.id ? ` · ${owner ? `Assigned to ${owner.name}` : "Unassigned"}` : " · Assigned here"}</small>
+                      </span>
+                    </label>
+                  );
+                })}
+                {!availableTournaments.length && <p className="season-note">No tournaments are available yet.</p>}
+              </div>
+            </section>
+          )}
+
+          {isCompleted && <section className="season-panel">
+            <div className="season-panel-heading"><div><h2>Change an award winner</h2></div></div>
+            <div className="season-awards-grid">{awardRows.map(([type, icon, label, player, race, scoreLabel]) => <AwardCard key={type} icon={icon} label={label} player={player} {...awardProps(type, player, race)} race={race} scoreLabel={scoreLabel} awardType={type} canOverride onOverride={(candidate) => overrideFinalAward(type, candidate)} />)}</div>
+          </section>}
+      </>}
+    </AdminTools>
+  );
+
   if (publicSite) {
     const [leader, ...chasers] = displayedTeams;
     const best = (displayedAwards?.top20 || displayedAwards?.ranked || []).slice(0, 20);
@@ -395,7 +461,7 @@ export default function SeasonsPage({
     const photos = finalPhotos(displayedTournaments);
     const lastFinal = [...displayedTournaments].sort((a, b) => (Date.parse(b.completedAt) || 0) - (Date.parse(a.completedAt) || 0)).map(finalOf).find(Boolean);
     const lineup = (displayedAwards?.seasonLineup || []).filter((slot) => slot.player);
-    if (!selectedSeason) return <div className="site-page events"><button type="button" className="site-back" onClick={() => setPage("home")}>Home</button><h1 className="site-title">No season yet</h1></div>;
+    if (!selectedSeason) return <div className="site-page events"><button type="button" className="site-back" onClick={() => setPage("home")}>Home</button><h1 className="site-title">No season yet</h1>{adminTools}</div>;
     return (
       <div className="site-page events">
         <button type="button" className="site-back" onClick={() => setPage("home")}>Home</button>
@@ -410,6 +476,7 @@ export default function SeasonsPage({
             <p>{isCompleted ? `Finished${frozenSnapshot?.frozenAt ? `, results locked ${eventDay(frozenSnapshot.frozenAt)}` : ""}` : selectedSeason.status === SEASON_STATUSES.active ? "Still being played" : selectedSeason.status}</p>
           </div>
         </header>
+        {adminTools}
 
         {chasers.length > 0 && <section className="ev-section">
           <SectionHead title="Standings" action="Full standings" onAction={openStandings} />

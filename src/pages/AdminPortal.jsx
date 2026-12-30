@@ -87,7 +87,7 @@ function AdminLogin({ onLoggedIn, serverError }) {
     <main className="admin-auth-page">
       <section className="admin-auth-card">
         <a className="admin-back-link" href="/">← Public site</a>
-        <span className="admin-auth-kicker">CS MATCH TRACKER</span>
+        <span className="admin-auth-kicker">CS Legacy</span>
         <h1>Admin Sign In</h1>
         <p>
           Sign in to manage matches, teams, tournaments, and the live CS:GO tracker.
@@ -214,7 +214,7 @@ export default function AdminPortal() {
     return (
       <main className="admin-auth-page">
         <section className="admin-auth-card admin-loading-card">
-          <span className="admin-auth-kicker">CS MATCH TRACKER</span>
+          <span className="admin-auth-kicker">CS Legacy</span>
           <h1>Loading Admin</h1>
           <p>Restoring the latest tracker state from the hosted database…</p>
         </section>
@@ -226,7 +226,7 @@ export default function AdminPortal() {
     return (
       <main className="admin-auth-page">
         <section className="admin-auth-card">
-          <span className="admin-auth-kicker">CS MATCH TRACKER</span>
+          <span className="admin-auth-kicker">CS Legacy</span>
           <h1>Admin Unavailable</h1>
           <div className="admin-auth-error">{error}</div>
           <button type="button" onClick={loadAdmin}>Try Again</button>
@@ -238,17 +238,7 @@ export default function AdminPortal() {
 
   return (
     <div className="hosted-admin-shell">
-      <div className="hosted-admin-bar">
-        <div>
-          <strong>HOSTED ADMIN</strong>
-          <span>Database + CS:GO cloud relay</span>
-        </div>
-        <div className="hosted-admin-actions">
-          <a href="/" target="_blank" rel="noreferrer">Public Site</a>
-          <button type="button" onClick={handleLogout}>Sign Out</button>
-        </div>
-      </div>
-      <AdminDashboardBoundary><App hostedBootstrap={bootstrap} /></AdminDashboardBoundary>
+      <AdminDashboardBoundary><App hostedBootstrap={bootstrap} onSignOut={handleLogout} /></AdminDashboardBoundary>
     </div>
   );
 }

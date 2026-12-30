@@ -1,3 +1,4 @@
+import "../site/admin.css";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { formatEventTime, getSavedMatchMvpName } from "../utils/tournamentProgress.js";
 import { rankingTimestamp } from "../utils/rankingTime.js";
@@ -309,6 +310,12 @@ function MatchHistoryPage({
     });
     const open = (result) => (result.saved ? viewHistoryStats(result.saved) : viewHistorySeries(result.series));
     const label = (result) => `Open ${result.teams.join(" against ")}`;
+    // Single maps can be starred, noted and deleted. A series is managed from its own page.
+    const controls = ({ saved }) => (!readOnly && saved ? <div className="ad-match">
+      <button type="button" className="ad-button" aria-pressed={Boolean(saved.favorite)} onClick={() => toggleMatchFavorite(saved.id)}>{saved.favorite ? "★ Favorite" : "☆ Favorite"}</button>
+      <input aria-label={`Note about ${saved.matchName || "this match"}`} placeholder="Add a note" value={saved.notes || ""} onChange={(event) => updateMatchNotes(saved.id, event.target.value)} />
+      <button type="button" className="ad-button is-danger" onClick={() => deleteHistoryMatch(saved.id)}>Delete</button>
+    </div> : null);
     const tone = (result, name) => (name === result.winner ? "is-winner" : "");
     const all = (list) => list.map((value) => [value, value]);
     const filters = [
@@ -331,6 +338,8 @@ function MatchHistoryPage({
           </select></label>
           <button type="button" className="site-button is-quiet" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((isOpen) => !isOpen)}>Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}</button>
           {activeFilterCount > 0 && <button type="button" className="site-button is-quiet" onClick={resetFilters}>Reset</button>}
+          {!readOnly && <label className="ad-check"><input type="checkbox" checked={favoritesOnly} onChange={(event) => setFavoritesOnly(event.target.checked)} />Favorites only</label>}
+          {!readOnly && matchHistory.length > 0 && <button type="button" className="ad-button is-danger" onClick={clearMatchHistory}>Delete all matches</button>}
         </div>
         {filtersOpen && <div className="mx-filters">
           {filters.map(([name, value, change, options]) => <label className="site-field" key={name}>{name}<select value={value} onChange={(event) => change(event.target.value)}>{options.map(([id, text]) => <option value={id} key={id}>{text}</option>)}</select></label>)}
@@ -344,7 +353,7 @@ function MatchHistoryPage({
               <MapPhoto map={photos[index]} small={index > 0} />
               {result.teams.map((name, side) => <p key={side} className={tone(result, name)}><TeamTag name={name} /><TeamLink name={name} /><b>{result.scores[side]}</b></p>)}
               <ResultFacts result={result} showDay />
-            </LinkRow>
+            </LinkRow>{controls(result)}
           </li>)}</ol>
           {days.map(({ day, results: list }, index) => <div key={`${day}-${index}`}>
             {day ? <h2 className="mx-day">{day}</h2> : <div className="mx-day" />}
@@ -353,7 +362,7 @@ function MatchHistoryPage({
               <span className="mx-result">{result.scores.map((score, side) => <b key={side} className={tone(result, result.teams[side])}>{score}</b>)}</span>
               <span className={`mx-team ${tone(result, result.teams[1])}`}><TeamTag name={result.teams[1]} /><TeamLink name={result.teams[1]} /></span>
               <ResultFacts result={result} showDay={!byDay} />
-            </LinkRow></li>)}</ol>
+            </LinkRow>{controls(result)}</li>)}</ol>
           </div>)}
           {totalPages > 1 && <nav className="mx-pages" aria-label="Match pages">
             <button type="button" className="site-button is-quiet" disabled={safePage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>Previous</button>

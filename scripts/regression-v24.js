@@ -353,7 +353,7 @@ assert.equal(analyzeSeasonReadiness({ seasonStore: { activeSeasonId: liveSeason.
 
 const publicSource = fs.readFileSync(new URL("../src/pages/PublicPortal.jsx", import.meta.url), "utf8");
 assert.ok(publicSource.includes('if (segments[0] === "power-rankings")'));
-assert.ok(publicSource.includes('["power-rankings", "Power"]'));
+assert.ok(publicSource.includes('["power-rankings", "Power rankings"]'));
 assert.ok(publicSource.includes("lineupProfiles"), "public match predictions receive sanitized lineup strengths");
 const seriesSource = fs.readFileSync(new URL("../src/pages/SeriesDetailsPage.jsx", import.meta.url), "utf8");
 assert.ok(seriesSource.includes("LINEUP EDGE"));
@@ -373,8 +373,8 @@ assert.ok(summarySource.includes("summarizePlayerRoundSwingBySide"), "match CT/T
 assert.ok(summarySource.includes("match-swing-scrubber-v246") && summarySource.includes("onPointerMove"), "win probability supports pointer and keyboard/mobile range exploration");
 const appSource = fs.readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
 const cssSource = fs.readFileSync(new URL("../src/App.css", import.meta.url), "utf8");
-assert.ok(appSource.includes("admin-sidebar-v24"), "admin receives persistent desktop navigation");
-assert.ok(cssSource.includes(".admin-app-v24"), "desktop rules are scoped to the admin surface");
-assert.ok(!publicSource.includes("admin-sidebar-v24"), "public portal remains independent from the desktop admin shell");
+assert.ok(appSource.includes('className="site-nav"') && publicSource.includes('className="site-nav"'), "admin and public share one top bar");
+assert.ok(cssSource.includes(".admin-app-v24") && appSource.includes("admin-app-v24"), "admin-only rules are scoped to the admin surface");
+assert.ok(!publicSource.includes("admin-app-v24"), "the public site never uses the admin scope");
 
 console.log("✓ v24 manual draw, schedule strength, power snapshots, calibration, and lineup edge verified");

@@ -1,3 +1,4 @@
+import "../site/admin.css";
 import { tournamentFormatLabel } from "../utils/tournamentEngine.js";
 import { calculateTournamentSummary } from "../utils/seasonEngine.js";
 import { tournamentTierLabel } from "../utils/tournamentTier.js";
@@ -111,6 +112,7 @@ function TournamentHistoryPage({
       <div className="site-page events">
         <button type="button" className="site-back" onClick={() => setPage("home")}>Home</button>
         <h1 className="site-title">Tournaments</h1>
+        {!readOnly && tournaments.length > 0 && <div className="ad-row"><button type="button" className="ad-button is-danger" onClick={clearTournamentHistory}>Delete all tournaments</button></div>}
         {!tournaments.length && <p className="ev-empty">No tournament has been finished yet.</p>}
         <ol className="ev-cards">{tournaments.map((tournament, index) => {
           const { derived, extras } = summarize(tournament, matchHistory), { mvp } = derived;
@@ -118,7 +120,7 @@ function TournamentHistoryPage({
             <EventTile event={tournament} photo={photos[index]} large={!index} level="h2" onOpen={() => viewTournamentReplay(tournament)} />
             <div className="ev-card-foot">
               {mvp && <div className="ev-card-mvp"><PlayerFace player={mvp} team={mvp.teamName} /><span><small>MVP</small><strong><PlayerLink name={mvp.name}>{getPlayerDisplayName(mvp)}</PlayerLink></strong><small><VersionTeam player={mvp} /></small></span><b>{Number(mvp.rating || 0).toFixed(2)}<small>rating</small></b></div>}
-              <div className="ev-actions"><button type="button" className="ev-text" onClick={() => viewTournamentReplay(tournament)}>Bracket</button>{viewTournamentStats && <button type="button" className="ev-text" onClick={() => viewTournamentStats(tournament)}>Player stats</button>}</div>
+              <div className="ev-actions">{!readOnly && <button type="button" className="ad-button is-danger" onClick={() => deleteTournament(tournament.id)}>Delete</button>}<button type="button" className="ev-text" onClick={() => viewTournamentReplay(tournament)}>Bracket</button>{viewTournamentStats && <button type="button" className="ev-text" onClick={() => viewTournamentStats(tournament)}>Player stats</button>}</div>
               <EventMore tournament={tournament} derived={derived} extras={extras} />
             </div>
           </li>;

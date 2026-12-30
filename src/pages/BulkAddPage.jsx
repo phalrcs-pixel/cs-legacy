@@ -1,3 +1,4 @@
+import { AdminHead } from "../site/adminParts.jsx";
 import { useMemo, useState } from "react";
 import {
   getPlayerCanonicalName,
@@ -170,15 +171,7 @@ function BulkAddPage({
 
   return (
     <section className="bulk-add-page">
-      <div className="bulk-add-top-bar">
-        <button type="button" className="bulk-add-back" onClick={() => setPage("home")}>← Home</button>
-      </div>
-
-      <header className="bulk-add-hero">
-        <span className="bulk-add-page-label">CS LEGACY</span>
-        <h1>Bulk Add</h1>
-        <p>Add complete era rosters without moving or combining existing player profiles.</p>
-      </header>
+      <AdminHead map="Inferno" title="Teams & Players" onBack={() => setPage("home")}>Add whole rosters without changing the players you already have.</AdminHead>
 
       <section className="bulk-add-section">
         <div className="bulk-add-section-heading"><span>FORMAT</span><h2>Era-aware roster format</h2></div>

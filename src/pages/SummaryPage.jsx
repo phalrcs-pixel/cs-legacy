@@ -1,3 +1,4 @@
+import { AdminTools } from "../site/adminParts.jsx";
 import {formatRoundSwing} from '../utils/matchSwing.js';
 import { Fragment, useContext, useMemo, useRef, useState } from "react";
 
@@ -928,6 +929,7 @@ function SummaryPage({
     const round = selectedRound, roundWinner = round && match.teams.find((team) => team.id === round.winnerTeamId)?.name;
     const swing = round && swingByRound.get(Number(round.number)), side = round && sideName(getCorrectedWinnerSide(match, round));
     const boards = [[match.teams[0], sortedTeam1Players], [match.teams[1], sortedTeam2Players]];
+    const byHand = readOnly || resultSaved ? [] : match.players.filter((player) => !getPlayerTotals(player.id, player.adr).isLogTracked);
     const teamOf = (name) => match.teams.find((team) => team.id === match.players.find((player) => player.name === name)?.teamId)?.name;
     const details = ({ totals }) => {
       const duels = totals.openingKills + totals.openingDeaths, clutches = getClutchBreakdown({ advancedStats: { clutchDetails: totals.clutchDetails } });
@@ -991,7 +993,9 @@ function SummaryPage({
               {(roundWpaByNumber.get(Number(round.number))?.contributions || []).slice(0, 3).map((entry) => <li key={`wpa-${entry.playerId}`}><PlayerLink name={entry.playerName}>{getPlayerDisplayName({ name: entry.playerName })}</PlayerLink> {entry.wpa >= 0 ? "+" : ""}{(entry.wpa * 100).toFixed(1)}% swing</li>)}
             </ul>
             <KillList kills={round.killFeed || []} />
+            {!readOnly && !resultSaved && <button type="button" className="ad-button" onClick={() => setEditingRoundNumber(round.number)}>Edit this round</button>}
           </> : <p>Pick a round to see its kills.</p>}</div>
+          {editingRound && !readOnly && !resultSaved && <div className="admin-tools"><RoundEditor match={match} round={editingRound} setMatch={setMatch} onClose={() => setEditingRoundNumber(null)} /></div>}
         </section>
 
         <section>
@@ -1000,6 +1004,12 @@ function SummaryPage({
           <p className="mx-note">Bomb: {bombOverview.plants} plants, {bombOverview.defuses} defuses, {bombOverview.explosions} explosions, {bombOverview.postPlantRounds} rounds after a plant.</p>
         </section>
 
+        {byHand.length > 0 && <AdminTools title="Enter ADR by hand">
+          <p>These players have no game log, so their ADR has to be typed in.</p>
+          <ul className="ad-list">{byHand.map((player) => <li key={player.id}><PlayerFace player={player} team={teamOf(player.name)} /><strong>{getPlayerDisplayName(player)}</strong>
+            <input className="adr-input" type="number" min="0" max="300" aria-label={`ADR for ${getPlayerDisplayName(player)}`} value={player.adr || ""} onChange={(event) => updatePlayerAdr(player.id, Math.min(300, Math.max(0, Number(event.target.value))))} /></li>)}</ul>
+        </AdminTools>}
+        {!readOnly && <button type="button" className="ad-button is-main" onClick={() => { if (match.testMode) setPage("test-lab"); else resetMatch(); }}>{match.testMode ? "Return to Testing Lab" : "Start new match"}</button>}
         <div className="mx-actions"><button type="button" className="site-button is-quiet" onClick={exportCsv}>Export CSV</button><button type="button" className="site-button is-quiet" onClick={exportJson}>Export JSON</button></div>
       </div>
     );

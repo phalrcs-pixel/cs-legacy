@@ -4,7 +4,7 @@ import { useState } from "react";
 const KEY = "cs-legacy-theme";
 const read = () => { try { return localStorage.getItem(KEY) === "light" ? "light" : "dark"; } catch { return "dark"; } };
 const apply = (theme) => { document.documentElement.dataset.theme = theme; };
-apply(read());
+if (typeof document !== "undefined") apply(read()); // Tests render pages without a browser.
 
 export function useTheme() {
   const [theme, setTheme] = useState(read);

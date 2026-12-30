@@ -1,11 +1,18 @@
+import { SiteFooter } from "./site/SiteFooter.jsx";
 import {snapshotBotProfileForMatch} from './utils/botCalibration.js';
 import {applyRosterProfileRelease} from './utils/rosterProfileRelease.js';
 import MatchDataRecovery from "./components/MatchDataRecovery.jsx";
 import { prepareRankingPolicy } from "./utils/rankingPolicy.js";
 import { auditSavedMatch, reusedCompletedLog } from "./utils/matchDataQuality.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SiteLinksContext } from "./components/SiteLinks.jsx";
+import { buildSiteDirectory } from "./utils/siteLinks.js";
+import { routePath } from "./utils/siteRoutes.js";
+import { useTheme } from "./site/theme.js";
+import "./site/site.css";
 import "./App.css";
 import HomePage from "./pages/HomePage";
+import PublicHomePage from "./pages/PublicHomePage.jsx";
 import NewMatchPage from "./pages/NewMatchPage";
 import LiveMatchPage from "./pages/LiveMatchPage";
 import SummaryPage from "./pages/SummaryPage";
@@ -83,41 +90,45 @@ import { getPlayerIdentityFields } from "./utils/playerIdentity.js";
 import { ensurePowerRankingSnapshots } from "./utils/competitiveBalance.js";
 import { awardTournamentQualifications } from "./utils/qualificationEngine.js";
 
+// Screens only the admin has. Every other page is the public site's own page with admin controls added,
+// so a change to a public page is a change to the admin as well.
+const ADMIN_ONLY_PAGES = new Set(["new-match", "live-match", "test-lab", "bulk-add", "data-center", "bot-profile-center"]);
+
 const ADMIN_NAV_SECTIONS = [
   {
     label: "Competition",
     items: [
-      ["home", "OV", "Overview"],
-      ["new-match", "NM", "New Match"],
-      ["tournament", "TR", "Tournament"],
-      ["seasons", "SE", "Seasons"],
-      ["test-lab", "TL", "Testing Lab"],
+      ["home", "Overview"],
+      ["new-match", "New Match"],
+      ["tournament", "Tournament"],
+      ["seasons", "Seasons"],
+      ["test-lab", "Testing Lab"],
     ],
   },
   {
     label: "Analysis",
     items: [
-      ["leaderboard", "PL", "Players"],
-      ["team-leaderboard", "TM", "Teams"],
-      ["power-rankings", "PR", "Power Rankings"],
-      ["records", "RC", "Records"],
-      ["compare", "VS", "Compare"],
+      ["leaderboard", "Players"],
+      ["team-leaderboard", "Teams"],
+      ["power-rankings", "Power Rankings"],
+      ["records", "Records"],
+      ["compare", "Compare"],
     ],
   },
   {
     label: "Archive",
     items: [
-      ["match-history", "MH", "Matches"],
-      ["tournament-history", "TH", "Tournaments"],
-      ["news-feed", "NF", "News Feed"],
+      ["match-history", "Matches"],
+      ["tournament-history", "Tournaments"],
+      ["news-feed", "News Feed"],
     ],
   },
   {
     label: "Management",
     items: [
-      ["bulk-add", "DB", "Teams & Players"],
-      ["bot-profile-center", "BP", "Lineup Profiles"],
-      ["data-center", "DC", "Data Center"],
+      ["bulk-add", "Teams & Players"],
+      ["bot-profile-center", "Lineup Profiles"],
+      ["data-center", "Data Center"],
     ],
   },
 ];
@@ -501,7 +512,9 @@ function getPowerRankingSnapshots() {
   }
 }
 
-function App({ hostedBootstrap = null }) {
+function App({ hostedBootstrap = null, onSignOut = null }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { next: nextTheme, switchTheme } = useTheme();
   hostedDatabaseAuthoritative = Boolean(hostedBootstrap);
   const hostedData = hostedBootstrap?.data || null;
   const [initialRosterData] = useState(() => getInitialRosterData(hostedData));
@@ -3176,72 +3189,84 @@ function viewTournamentStats(savedTournament) {
 }
 
   const activeAdminPage = adminNavigationPage(page);
+  const openPage = (target) => { setMenuOpen(false); setPage(target); window.scrollTo(0, 0); };
+  const adminOnly = ADMIN_ONLY_PAGES.has(page) || (page === "tournament" && !tournament);
+  const directory = useMemo(() => buildSiteDirectory({ matchHistory, teamDatabase, playerDatabase, tournament, tournamentHistory, seasonStore }),
+    [matchHistory, teamDatabase, playerDatabase, tournament, tournamentHistory, seasonStore]);
+  const backFrom = { "player-profile": "leaderboard", "team-profile": "team-leaderboard", "history-summary": "match-history", "tournament-replay": "tournament-history" }[page] || page;
+  const siteLinks = {
+    pattern: directory?.pattern,
+    resolve(type, value) {
+      const item = directory?.find(type, value);
+      if (!item) return null;
+      const live = type === "event" && item.id === tournament?.id;
+      if (type === "team") return { item, href: routePath("team-profile", { teamName: item }) };
+      if (type === "player") return { item, href: routePath("player-profile", { playerName: item }) };
+      if (type === "match") return { item, href: routePath("history-summary", { historyMatch: item }) };
+      if (item.upcoming) return { item, href: routePath("upcoming-event", { tournament: item }) };
+      return { item, live, href: live ? "/tournament" : routePath("tournament-replay", { tournament: item }) };
+    },
+    async open(type, { item, live }) {
+      if (type === "team") { setSelectedTeamName(item); setTeamProfileBackPage(backFrom); openPage("team-profile"); }
+      else if (type === "player") { setSelectedPlayerName(item); setPlayerProfileBackPage(backFrom); openPage("player-profile"); }
+      else if (type === "match") { await viewHistoryStats(item); setSummaryBackPage(backFrom); }
+      else if (item.upcoming) openPage("seasons");
+      else if (live) openPage("tournament");
+      else { setSelectedTournament(structuredClone(item)); setTournamentReplayBackPage(backFrom); openPage("tournament-replay"); }
+    },
+  };
 
   return (
-    <main className="app admin-app-v24">
+    <main className="app public-portal-app admin-app-v24">
       <SyncWarning status={backendSync.status} enabled={backendSync.enabled} />
-      <aside className="admin-sidebar-v24">
-        <button className="admin-sidebar-brand-v24" type="button" onClick={() => setPage("home")}>
-          <span>CS</span>
-          <div><strong>CS LEGACY</strong><small>ADMIN CENTER · V24</small></div>
-        </button>
-
-        <nav aria-label="Admin navigation">
+      <nav className="site-nav" aria-label="Admin navigation">
+        <button className="site-mark" type="button" onClick={() => openPage("home")}>CS <b>Legacy</b> <span>Admin</span></button>
+        <button className="site-menu" type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? "Close" : "Menu"}</button>
+        <div className={`site-links admin-links ${menuOpen ? "open" : ""}`}>
           {ADMIN_NAV_SECTIONS.map((section) => (
-            <section key={section.label} className="admin-nav-section-v24">
-              <span>{section.label}</span>
-              {section.items.map(([target, icon, label]) => (
-                <button
-                  className={activeAdminPage === target ? "active" : ""}
-                  type="button"
-                  key={target}
-                  onClick={() => setPage(target)}
-                >
-                  <i aria-hidden="true">{icon}</i>
-                  <strong>{label}</strong>
-                </button>
-              ))}
-            </section>
+            <details key={section.label} className={section.items.some(([target]) => target === activeAdminPage) ? "has-active" : ""} open={menuOpen || undefined}
+              onToggle={(event) => { if (event.currentTarget.open && !menuOpen) event.currentTarget.parentElement.querySelectorAll("details[open]").forEach((other) => { if (other !== event.currentTarget) other.open = false; }); }}
+              onBlur={(event) => { if (!menuOpen && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
+              <summary>{section.label}</summary>
+              <div>{section.items.map(([target, label]) => (
+                <button className={activeAdminPage === target ? "active" : ""} type="button" key={target} aria-current={page === target ? "page" : undefined}
+                  onClick={(event) => { event.currentTarget.closest("details").open = false; openPage(target); }}>{label}</button>
+              ))}</div>
+            </details>
           ))}
-        </nav>
-
-        <div className="admin-sidebar-status-v24">
-          <span className={hasSavedMatch ? "live" : ""} />
-          <div>
-            <strong>{hasSavedMatch ? "Match session saved" : "Ready for next match"}</strong>
-            <small>{tournament ? tournament.name : `${teamDatabase.length} teams · ${playerDatabase.filter((player) => player.active !== false).length} players`}</small>
-          </div>
+          <button className="site-theme" type="button" onClick={switchTheme}>{nextTheme === "light" ? "Light mode" : "Dark mode"}</button>
+          <a href="/" target="_blank" rel="noreferrer">Public site</a>
+          {onSignOut && <button type="button" onClick={onSignOut}>Sign out</button>}
         </div>
-      </aside>
+      </nav>
 
-      <div className="admin-workspace-v24">
+      <SiteLinksContext.Provider value={siteLinks}>
+      <div className={page === "home" ? "site-wide" : adminOnly ? "admin-workspace-v24" : "public-portal-content-v17"}>
 <MatchDataRecovery issues={hostedData?.dataQualityIssues || []} />
-{page === "home" && (
+{page === "home" && <>
   <HomePage
-    setPage={setPage}
+    setPage={openPage}
     hasSavedMatch={hasSavedMatch}
     loadMatch={loadMatch}
     onStartNewMatch={startStandardMatchSetup}
-    teamDatabase={teamDatabase}
-    playerDatabase={playerDatabase}
-    setSelectedPlayerName={
-      setSelectedPlayerName
-    }
-    setSelectedTeamName={
-      setSelectedTeamName
-    }
-    setPlayerProfileBackPage={
-      setPlayerProfileBackPage
-    }
-    setTeamProfileBackPage={
-      setTeamProfileBackPage
-    }
-    matchHistory={matchHistory}
     tournament={tournament}
     seasonStore={seasonStore}
     backendSync={backendSync}
   />
-)}
+  <PublicHomePage
+    matchHistory={matchHistory}
+    tournamentHistory={tournamentHistory}
+    seasonStore={seasonStore}
+    powerRankingSnapshots={powerRankingSnapshots}
+    setPage={openPage}
+    setSelectedPlayerName={setSelectedPlayerName}
+    setSelectedTeamName={setSelectedTeamName}
+    setSelectedHistoryMatch={(saved) => { setSelectedHistoryMatch(saved); viewHistoryStats(saved).then(() => setSummaryBackPage("home")); }}
+    openSeries={(series) => { viewHistorySeries(series); setSeriesDetailsBackPage("home"); }}
+    openTop20={() => window.open("/top-20", "_blank", "noopener")}
+    openWrapped={() => window.open("/wrapped", "_blank", "noopener")}
+  />
+</>}
 
 {page === "new-match" && (
   <NewMatchPage
@@ -3706,9 +3731,13 @@ setSummaryBackPage={
   />
 )}
       </div>
+      </SiteLinksContext.Provider>
+      <SiteFooter name="CS Legacy Admin">
+        <span>{hasSavedMatch ? "Match session saved" : "Ready for next match"}</span>
+        <span>{matchHistory.length} maps, {playerDatabase.filter((player) => player.active !== false).length} active players and {teamDatabase.length} teams on record</span>
+      </SiteFooter>
     </main>
   );
 }
-
 
 export default App;

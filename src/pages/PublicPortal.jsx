@@ -1,3 +1,4 @@
+import { SiteFooter } from "../site/SiteFooter.jsx";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PlayerLeaderboardPage from "./PlayerLeaderboardPage.jsx";
 import PlayerProfilePage from "./PlayerProfilePage.jsx";
@@ -20,6 +21,7 @@ import PowerRankingsPage from "./PowerRankingsPage.jsx";
 import { getBackendLiveMatch, getPublicData } from "../services/backendClient.js";
 import { normalizePublicTrackerData } from "../utils/publicData.js";
 import { SiteLinksContext } from "../components/SiteLinks.jsx";
+import { matchId, routePath } from "../utils/siteRoutes.js";
 import { buildSiteDirectory } from "../utils/siteLinks.js";
 import { TeamTag } from "../site/parts.jsx";
 import { useTheme } from "../site/theme.js";
@@ -65,39 +67,6 @@ function routeFromLocation() {
     return { page: "wrapped", story: { type, key: segments[2] || "" } };
   }
   return { page: "home" };
-}
-
-function matchId(savedMatch) {
-  return String(savedMatch?.id || savedMatch?.matchId || savedMatch?.match?.id || "").trim();
-}
-
-function routePath(page, refs) {
-  if (page === "home") return "/";
-  if (page === "leaderboard") return "/players";
-  if (page === "player-profile" && refs.playerName) return `/players/${encodeURIComponent(refs.playerName)}`;
-  if (page === "team-leaderboard") return "/teams";
-  if (page === "team-profile" && refs.teamName) return `/teams/${encodeURIComponent(refs.teamName)}`;
-  if (page === "match-history") return "/matches";
-  if (page === "history-summary" && refs.historyMatch) {
-    const id = matchId(refs.historyMatch);
-    if (id) return `/matches/${encodeURIComponent(id)}`;
-  }
-  if (page === "tournament-history") return "/tournaments";
-  if ((page === "tournament-replay" || page === "upcoming-event") && refs.tournament?.id) return `/tournaments/${encodeURIComponent(refs.tournament.id)}`;
-  if (page === "historical-tournament-stats" && refs.tournament?.id) return `/tournaments/${encodeURIComponent(refs.tournament.id)}/stats`;
-  if (page === "tournament") return "/tournament";
-  if (page === "tournament-stats") return "/tournament/stats";
-  if (page === "seasons") return "/seasons";
-  if (page === "records") return "/records";
-  if (page === "power-rankings") return "/power-rankings";
-  if (page === "compare") return "/compare";
-  if (page === "news-feed") return "/news";
-  if (page === "top-20") return refs.place ? `/top-20/${refs.place}` : "/top-20";
-  if (page === "wrapped") {
-    const { type = "league", key } = refs.story || {};
-    return type === "league" ? "/wrapped" : `/wrapped/${type}${key ? `/${encodeURIComponent(key)}` : ""}`;
-  }
-  return null;
 }
 
 function findUpdatedSeries(current, nextData) {
@@ -415,11 +384,10 @@ export default function PublicPortal() {
           <strong>Match data under review</strong>
           {data.dataQualityIssues.map(issue=><p key={issue.id}>{issue.matchName}: score and player statistics unavailable; excluded from competitive stats.{issue.confirmedWinner ? ` Bracket-confirmed winner: ${issue.confirmedWinner}.` : ''}</p>)}
         </aside>}{content}</div>
-      <footer className="site-foot">
-        <strong>CS Legacy</strong>
+      <SiteFooter name="CS Legacy">
         <span>{(data.matchHistory || []).length} maps, {(data.playerDatabase || []).length} players and {(data.teamDatabase || []).length} teams on record</span>
         <a href="/admin">Admin</a>
-      </footer>
+      </SiteFooter>
     </main>
     </SiteLinksContext.Provider>
   );

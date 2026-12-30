@@ -19,10 +19,10 @@ try {
  const {default:App}=await server.ssrLoadModule('/src/App.jsx');
  const fixture={data:{matchHistory:[],teamDatabase:[],playerDatabase:[],tournament:null,tournamentHistory:[],seasonStore:{version:22,activeSeasonId:null,seasons:[]},powerRankingSnapshots:[]}};
  const html=renderToString(React.createElement(App,{hostedBootstrap:fixture}));
- assert(html.includes('admin-workspace-v24'),'dashboard renders without active tournament');
+ assert(html.includes('home-desk')&&html.includes('Create tournament'),'admin home renders without active tournament');
  if(process.env.REVIEW_PUBLIC_FILE){
   const live=JSON.parse(fs.readFileSync(process.env.REVIEW_PUBLIC_FILE));
-  assert(renderToString(React.createElement(App,{hostedBootstrap:live})).includes('admin-workspace-v24'));
+  assert(renderToString(React.createElement(App,{hostedBootstrap:live})).includes('home-desk'));
  }
  console.log('✓ admin dashboard renders with no active tournament; valid tournaments still resolve');
 } finally {await server.close();}

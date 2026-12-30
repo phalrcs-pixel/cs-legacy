@@ -1,3 +1,4 @@
+import { AdminHead } from "../site/adminParts.jsx";
 import {activateBotProfile, calibrationHistoryRows} from '../utils/botCalibration.js';
 import {calculatePlayerScheduleStats} from '../utils/competitiveBalance.js';
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -128,18 +129,7 @@ function BotProfileCenterPage({
 
   return (
     <section className="v24-page bot-profile-center-page">
-      <div className="v24-top-bar">
-        <button type="button" onClick={() => setPage("home")}>← Home</button>
-        {store?.sourceText && (
-          <button type="button" onClick={() => downloadProfile(store)}>Download profile</button>
-        )}
-      </div>
-
-      <header className="v24-hero">
-        <span>V24 · CALIBRATION</span>
-        <h1>Bot Profile Center</h1>
-        <p>Validate every CS bot identity and see who is performing above or below the average for their tier and role.</p>
-      </header>
+      <AdminHead map="Ancient" title="Lineup Profiles" onBack={() => setPage("home")} actions={store?.sourceText && <button type="button" onClick={() => downloadProfile(store)}>Download profile</button>}>See who plays above or below their tier and role.</AdminHead>
 
       <section className="v24-import-card">
         <div>

@@ -1,3 +1,4 @@
+import { AdminHead, AdminTools } from "../site/adminParts.jsx";
 import { TOURNAMENT_TIERS, tournamentTierLabel } from "../utils/tournamentTier.js";
 import { Fragment, useContext, useMemo, useState } from "react";
 import { EventLink, LinkedText, LinkRow, MatchLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
@@ -297,12 +298,38 @@ function GroupStage({
   );
 }
 
-// The current event on the public site.
-function PublicTournament({ tournament, matchHistory, setPage, backPage, onOpenStats, openSeries, seasonStore }) {
+// What only the admin can do with the current event: start the next maps, or begin a new one.
+function TournamentControls({ tournament, startTournamentMatch, resetTournament }) {
+  const [showAll, setShowAll] = useState(false);
+  const ready = [
+    ...(tournament.groupStage?.groups || []).flatMap((group) => (group.matches || []).map((series) => ({ series, stage: group.name, ref: { stageType: "group", groupId: group.id, matchId: series.id } }))),
+    ...(tournament.rounds || []).flatMap((round, roundIndex) => (round.matches || []).map((series, matchIndex) => ({ series, stage: round.name, ref: { stageType: "bracket", matchId: series.id, roundIndex, matchIndex } }))),
+  ].filter(({ series }) => series.team1 && series.team2 && !series.winner && series.status !== "Completed" && (series.games || []).length < (series.bestOf || 3))
+    .sort((a, b) => (b.series.status === "In Progress") - (a.series.status === "In Progress"));
+  return (
+    <AdminTools title={ready.length ? "Ready to play" : "Tournament controls"}>
+      {ready.length > 0 && <ol className="ad-list">{(showAll ? ready : ready.slice(0, 4)).map(({ series, stage, ref }) => {
+        const played = (series.games || []).length;
+        return <li key={`${stage}-${series.id}`}>
+          <span className="ad-pair"><TeamTag name={series.team1.name} /><TeamTag name={series.team2.name} /></span>
+          <span><strong><TeamLink name={series.team1.name} /> against <TeamLink name={series.team2.name} /></strong><small>{stage}, best of {series.bestOf || 3}{played > 0 && `, ${series.team1SeriesWins || 0}-${series.team2SeriesWins || 0}`}</small></span>
+          <button type="button" className="ad-button is-main" onClick={() => startTournamentMatch(ref)}>{played ? `Play map ${played + 1}` : `Start best of ${series.bestOf || 3}`}</button>
+        </li>;
+      })}</ol>}
+      <div className="ad-row" style={{ marginTop: ready.length ? 14 : 0 }}>
+        {ready.length > 4 && <button type="button" className="ad-button" onClick={() => setShowAll((shown) => !shown)}>{showAll ? "Show fewer" : `Show all ${ready.length}`}</button>}
+        <button type="button" className="ad-button is-danger" onClick={() => { if (window.confirm("Create a new tournament? The current tournament will be deleted.")) resetTournament(); }}>Create new tournament</button>
+      </div>
+    </AdminTools>
+  );
+}
+
+// The current event, for visitors and admins.
+function PublicTournament({ tournament, matchHistory, setPage, backPage, onOpenStats, openSeries, seasonStore, controls = null }) {
   const { champion, qualificationReward: reward } = tournament;
   const played = [...(tournament.groupStage?.groups || []), ...(tournament.rounds || [])].flatMap((stage) => (stage.matches || []).map((match, index) => ({ match, stage, index })));
   const next = champion ? null : played.find(({ match }) => match.status === "In Progress") || played.find(({ match }) => match.team1 && match.team2 && match.status !== "Completed");
-  const lastMap = played.flatMap(({ match }) => match.games || []).at(-1)?.map;
+  const lastMap = played.flatMap(({ match }) => match.games || []).at(-1)?.map || next?.match.veto?.selectedMaps?.[0] || "Mirage";
   const stats = <button type="button" className="ev-second" onClick={() => onOpenStats ? onOpenStats() : setPage("tournament-stats")}>Player stats</button>;
   const rewards = tournament.rewardDefinition ? normalizeTournamentRewards(tournament.rewardDefinition, tournament.tier) : null;
   const awards = rewards && tournament.status === "Completed" ? tournamentPlacementAwards(tournament) : [];
@@ -324,6 +351,7 @@ function PublicTournament({ tournament, matchHistory, setPage, backPage, onOpenS
           <div className="ev-actions">{next && <button type="button" className="ev-main" onClick={() => (next.stage.teams ? openGroup : openBracket)(next.match, next.stage, next.index)}>See the series</button>}{stats}</div>
         </div></header>
       )}
+      {controls}
       <Bracket event={tournament} onOpen={openBracket} />
       <Groups event={tournament} onOpen={openGroup} />
       {rewards && <section className="ev-section">
@@ -621,14 +649,14 @@ function TournamentPage({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  if (publicSite && !tournament) return (
+  if (publicSite && !tournament && readOnly) return (
     <div className="site-page events">
       <button type="button" className="site-back" onClick={() => setPage(backPage)}>Home</button>
       <h1 className="site-title">No event right now</h1>
       <button type="button" className="site-button" onClick={() => setPage("tournament-history")}>See past tournaments</button>
     </div>
   );
-  if (publicSite) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} openSeries={(series, roundName, matchIndex, sourceRef) => {
+  if (publicSite && tournament) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} controls={readOnly ? null : <TournamentControls tournament={tournament} startTournamentMatch={startTournamentMatch} resetTournament={resetTournament} />} openSeries={(series, roundName, matchIndex, sourceRef) => {
     setSelectedSeries({ ...series, tournamentId: tournament.id, tournamentName: tournament.name, roundName, matchNumber: matchIndex + 1, sourceRef });
     setSeriesDetailsBackPage("tournament");
     setPage("series-details");
@@ -647,13 +675,7 @@ function TournamentPage({
     const groupsAllowed = teamCount >= 8;
     return (
       <section className="tournament-page tournament-create-page">
-        <div className="tournament-top-bar"><button type="button" className="tournament-back-button" onClick={() => setPage(backPage)}>← Home</button></div>
-
-        <header className="tournament-create-hero">
-          <span className="tournament-page-label">CS LEGACY · ADVANCED EVENTS</span>
-          <h1>Create Tournament</h1>
-          <p>Build 4–64 team events with presets, GSL or round-robin groups, and custom playoff stages.</p>
-        </header>
+        <AdminHead map="Overpass" title="Create Tournament" onBack={() => setPage(backPage)}>4 to 64 teams, with presets, groups and custom playoffs.</AdminHead>
 
         <FutureTournamentManager seasonStore={seasonStore} setSeasonStore={setSeasonStore} teamDatabase={teamDatabase} matchHistory={matchHistory} tournamentHistory={tournamentHistory} powerRankingSnapshots={powerRankingSnapshots} activeTournament={tournament} onConfigure={configureFutureEvent} />
 
@@ -874,7 +896,7 @@ function TournamentPage({
               const selectionIsFull = selectedTeams.length >= teamCount && !isSelected;
               return (
                 <button type="button" key={team.id} className={isSelected ? "tournament-team-option selected" : "tournament-team-option"} disabled={selectionIsFull} onClick={() => toggleTeam(team)}>
-                  <span>{team.name}</span><span>{isSelected ? "✓" : "+"}</span>
+                  <span className="ad-team"><TeamTag name={team.name} />{team.name}</span><span>{isSelected ? "✓" : "+"}</span>
                 </button>
               );
             })}
@@ -887,7 +909,7 @@ function TournamentPage({
             <div className="tournament-seed-list-v18">
               {selectedTeams.map((team, index) => (
                 <div key={team.id}>
-                  <span>#{index + 1}</span><strong>{team.name}</strong>
+                  <span>#{index + 1}</span><strong className="ad-team"><TeamTag name={team.name} />{team.name}</strong>
                   <div><button type="button" disabled={index === 0} onClick={() => moveSelectedTeam(index, -1)}>↑</button><button type="button" disabled={index === selectedTeams.length - 1} onClick={() => moveSelectedTeam(index, 1)}>↓</button></div>
                 </div>
               ))}
@@ -925,7 +947,7 @@ function TournamentPage({
                           setDraggedTeamId("");
                         }}
                       >
-                        <span>{slotIndex + 1}</span><strong>{team.name}</strong>
+                        <span>{slotIndex + 1}</span><strong className="ad-team"><TeamTag name={team.name} />{team.name}</strong>
                         <div>
                           <button type="button" aria-label={`Move ${team.name} one slot earlier`} onClick={() => moveManualDrawSlot(team.id, -1)}>←</button>
                           <button type="button" aria-label={`Move ${team.name} one slot later`} onClick={() => moveManualDrawSlot(team.id, 1)}>→</button>
