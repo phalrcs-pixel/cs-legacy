@@ -21,7 +21,7 @@ for (const team of Object.values(teams)) {
   assert.ok(team.roster.length === 5 && team.roster.every((player) => players[player.key]));
   for (const other of [team.prey, team.nemesis]) if (other) assert.ok(teams[other.name]);
 }
-assert.ok(teams[league.bestTeam] && teams[league.streak.team]);
+assert.ok(league.teamsOfYear.length === 2 && league.teamsOfYear.every((name) => teams[name]?.trophies.length) && teams[league.streak.team]);
 assert.equal(league.playerOfYear.length, 5);
 assert.equal(league.lineup.length, 5);
 assert.ok(league.upsets.every((item) => item.chance >= 0 && item.chance < 50));

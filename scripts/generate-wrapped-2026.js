@@ -296,7 +296,8 @@ const league = {
   maps: top(maps).map(([name, count]) => ({ name, count })), sides: { ct: fixed(100 * sides.CT / (sides.CT + sides.T), 1), t: fixed(100 * sides.T / (sides.CT + sides.T), 1) },
   weapons: top(weapons).slice(0, 6).map(([name, kills]) => ({ name, kills })), busiest: { date: top(days)[0][0], maps: top(days)[0][1], days: Object.keys(days).length },
   trophies: events.map((event) => ({ name: event.name, date: day(event), champion: event.champion?.name, mvp: event.mvp ? { ...(people.has(getCanonicalPlayerKey(event.mvp)) ? ref(getCanonicalPlayerKey(event.mvp)) : { name: getPlayerDisplayName(event.mvp) }) } : null })),
-  bestTeam: max(teamList, (team) => team.elo || 0).name, topTeams: [...teamList].sort((a, b) => (a.eloRank || 99) - (b.eloRank || 99)).slice(0, 5).map((team) => team.name),
+  // The league's own decision: the world champions and the only two-time winners share it.
+  teamsOfYear: ["NAVI 2021", "Astralis 2018"], topTeams: [...teamList].sort((a, b) => (a.eloRank || 99) - (b.eloRank || 99)).slice(0, 5).map((team) => team.name),
   rivalry: { teams: [rivalA, rivalB], wins: [rivalry[1].filter((item) => item.winner === rivalA).length, rivalry[1].filter((item) => item.winner === rivalB).length], meetings: rivalry[1].map(tidy) },
   streak: { team: streakBest[0], length: streakBest[1].length, from: streakBest[1][0].date, to: streakBest[1].at(-1).date },
   blowouts: matches.filter((item) => Math.min(item.team1Score, item.team2Score) === 0).map((item) => {

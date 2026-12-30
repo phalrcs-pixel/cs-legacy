@@ -141,3 +141,10 @@
 .wl-aces:has(li:nth-child(5)) { gap: 6px; } .wl-aces:has(li:nth-child(5)) .wl-b { min-height: 44px; padding-block: 2px; }
 .wl-topgame strong { white-space: nowrap; }
 .wl-aces .wl-b { grid-template-columns: 100px 1fr auto; } .wl-aces .wl-spades svg { width: 20px; height: 20px; }
+
+.wl-joint { display: grid; gap: 10px; }
+.wl .wl-joint .wl-b { display: grid; gap: 7px; width: 100%; padding: 14px 16px; border-radius: 0; text-align: left; } .wl-joint .wl-b:nth-child(2) { animation-delay: .45s; }
+.wl .wl-joint .wl-paper { background: #f3efe4; color: #15171c; } .wl .wl-joint .wl-t { background: #f2b632; color: #17120a; }
+.wl-joint strong { font-family: "Arial Black", "Archivo Black", Impact, sans-serif; font-size: 28px; line-height: 1; letter-spacing: -.045em; }
+.wl-joint-cup { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; } .wl-joint-cup em { font-style: normal; } .wl-joint-cup svg { flex: none; width: 18px; height: 18px; color: #8f1f12; }
+.wl-joint-record { display: flex; gap: 22px; font-size: 13px; } .wl-joint-record b { margin-right: 6px; font-size: 20px; font-variant-numeric: tabular-nums; }

@@ -88,18 +88,15 @@ export function buildLeagueSlides(data, actions) {
   add("league-trophies-1", "sand", 9, <><Headline size="m">{league.trophies.length} trophies, {Object.keys(titles).length} different champions</Headline>{timeline(league.trophies.slice(0, half))}</>);
   add("league-trophies-2", "ink", 9, <><Headline size="m">{repeat.length === 1 ? `Only ${repeat[0][0]} won twice` : "The road to the last trophy"}</Headline>{timeline(league.trophies.slice(half))}</>);
 
-  const best = teams[league.bestTeam], star = best.roster[0];
-  add("league-best-team", "blue", 8, <>
-    <Lead>The best team of {data.year}</Lead>
-    <h2 className="wl-giant w-in" style={delay(3)}><Team to={to} name={best.name} /></h2>
-    <p className="wl-trophy w-in" style={delay(5)}><Cup /><span>{best.trophies.join(", ")}</span></p>
-    <div className="wl-delay"><Figures>
-      <Figure label="Maps won and lost">{best.mapWins}-{best.maps - best.mapWins}</Figure>
-      <Figure label="Series won and lost">{best.seriesWins}-{best.series - best.seriesWins}</Figure>
-      <Figure label={`Best map, ${best.bestMap.wins}-${best.bestMap.losses}`}>{best.bestMap.map}</Figure>
-      <Figure label={`Star player, ${star.rating.toFixed(2)} rating`}><Player to={to} who={star} /></Figure>
-    </Figures></div>
-    <Note>They finish the year with the highest team rating in the league, {best.elo}.</Note>
+  const joint = league.teamsOfYear.map((name) => teams[name]);
+  add("league-teams-of-year", "blue", 10, <>
+    <Headline size="m">Teams of the year</Headline>
+    <div className="wl-joint">{joint.map((team, index) => <Team key={team.name} to={to} name={team.name} className={`w-in ${index ? "wl-t" : "wl-paper"}`}>
+      <strong>{team.name}</strong>
+      {team.trophies.map((event) => <span key={event} className="wl-joint-cup"><Cup /><em>{event}</em></span>)}
+      <span className="wl-joint-record"><span><b>{team.seriesWins}-{team.series - team.seriesWins}</b>series</span><span><b>{team.mapWins}-{team.maps - team.mapWins}</b>maps</span></span>
+    </Team>)}</div>
+    <Note>One won the World Championship. The other was the only team with {joint[1].trophies.length} trophies. They never met in {data.year}.</Note>
   </>);
 
   const { rivalry } = league;
@@ -236,7 +233,7 @@ export function buildLeagueSlides(data, actions) {
   </>);
 
   add("league-lineup", "blue", 9, <>
-    <Headline>Team of the year</Headline>
+    <Headline>The five players of the year</Headline>
     <ol className="wl-lineup">{league.lineup.map((player, index) => <li key={player.key} className="w-in" style={delay(index * 2 + 1)}><Player to={to} who={player}><span><strong>{player.name}</strong><small>{player.role.replace(" / Impact", "")}, {teamOf(player.label)}</small></span><b>{player.rating.toFixed(2)}</b></Player></li>)}</ol>
     <Note>Average rating across the year, on the right.</Note>
   </>);
