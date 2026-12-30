@@ -23,7 +23,7 @@ function awardMetricLine(player, awardType) {
   if (awardType === "improved") {
     const ratingGain = Number(player.ratingGain || 0);
     const adrGain = Number(player.adrGain || 0);
-    return `${player.previousMaps} → ${player.maps} Maps · ${fmt(player.previousRating)} → ${fmt(player.rating)} Rating (${ratingGain >= 0 ? "+" : ""}${fmt(ratingGain)}) · ${fmt(player.previousAdr, 1)} → ${fmt(player.adr, 1)} ADR (${adrGain >= 0 ? "+" : ""}${fmt(adrGain, 1)})`;
+    return `${player.previousMaps} → ${player.maps} Maps · ${fmt(player.previousRating)} → ${fmt(player.comparisonRating ?? player.rating)} Rating (${ratingGain >= 0 ? "+" : ""}${fmt(ratingGain)}) · ${fmt(player.previousAdr, 1)} → ${fmt(player.adr, 1)} ADR (${adrGain >= 0 ? "+" : ""}${fmt(adrGain, 1)})`;
   }
   if (awardType === "rifler") {
     return `${player.maps} Maps · ${fmt(player.rating)} Rating · ${fmt(player.adr, 1)} ADR · ${fmt(player.kast, 1)}% KAST · ${fmt((player.rifleKills || 0) / rounds, 2)} Rifle K/R`;

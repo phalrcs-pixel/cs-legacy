@@ -86,7 +86,7 @@ function BotProfileCenterPage({
     }
   }
 
-  const previousRows = useMemo(() => showPrevious ? calibrationHistoryRows(store, playerDatabase, matchHistory, calculatePlayerScheduleStats) : [], [showPrevious, store, playerDatabase, matchHistory]);
+  const previousRows = useMemo(() => showPrevious ? calibrationHistoryRows(store, playerDatabase, matchHistory, (history, players, options) => calculatePlayerScheduleStats(history, players, {...options, classicRating:true})) : [], [showPrevious, store, playerDatabase, matchHistory]);
   const allStats = useMemo(() => calculatePlayerScheduleStats(matchHistory, playerDatabase), [matchHistory, playerDatabase]);
   const currentMapCount = analysis.rows.reduce((n,row)=>n+row.maps,0);
   const knownKeys = new Set((store?.profiles || []).map(p=>p.name.toLowerCase()));
@@ -252,7 +252,7 @@ function BotProfileCenterPage({
 
             <div className="v24-table-wrap">
               <table className="v24-table">
-                <thead><tr><th>Player</th><th>Profile</th><th>Maps</th><th>Rating</th><th>Adjusted</th><th>Tier average</th><th>Difference</th><th>Status</th></tr></thead>
+                <thead><tr><th>Player</th><th>Profile</th><th>Maps</th><th>Original rating</th><th>Adjusted</th><th>Tier average</th><th>Difference</th><th>Status</th></tr></thead>
                 <tbody>
                   {filteredRows.map((row) => (
                     <tr key={row.name}>
@@ -275,7 +275,7 @@ function BotProfileCenterPage({
             {showPrevious && <>
               <p>Earlier results are preserved here. Maps without enough profile evidence stay unverified and are excluded from current tier averages.</p>
               {previousRows.length ? <div className="v24-table-wrap"><table className="v24-table">
-                <thead><tr><th>Player</th><th>Previous settings</th><th>Period</th><th>Maps</th><th>Rating</th><th>Adjusted</th></tr></thead>
+                <thead><tr><th>Player</th><th>Previous settings</th><th>Period</th><th>Maps</th><th>Original rating</th><th>Adjusted</th></tr></thead>
                 <tbody>{previousRows.filter(row => !search || row.name.includes(search.toLowerCase())).map(row => <tr key={row.id}>
                   <td>{playerDatabase.find(p=>p.name.toLowerCase()===row.name)?.displayName || row.name}</td><td>{row.tier} · {row.role}</td>
                   <td>{row.startedAt ? new Date(row.startedAt).toLocaleDateString() : "Unknown"} – {row.endedAt ? new Date(row.endedAt).toLocaleDateString() : "Archived"}</td>

@@ -1,5 +1,6 @@
 const DEFINITIONS = [
-  ["Round Swing", "A player’s average change to their team’s round-win chance per round. It stays separate from Rating."],
+  ["Rating", "From Season 2, a 3.0-style rating built from kills, damage, KAST, Round Swing and the equipment each player had. 1.00 is an average map. Season 1 and maps without a game log keep the original formula."],
+  ["Round Swing", "A player’s average change to their team’s round-win chance per round."],
   ["Lineup Edge", "A temporary prediction adjustment from the selected lineup’s calibrated strength. It fades out as that lineup records maps."],
   ["Adjusted Rating", "Normal player Rating with a small schedule-strength adjustment. The original Rating is never replaced."],
   ["Strength of Schedule", "The average continuous rating of the opponents a team faced. It does not use tournament-tier buckets."],

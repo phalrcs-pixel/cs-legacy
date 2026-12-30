@@ -1,3 +1,6 @@
+import { calculateRating3, toStoredRating } from "./rating3.js";
+import { readRating3Rounds } from "./rating3Log.js";
+
 const PLAYER_PATTERN = /"([^"\n]+)<\d+><[^>]*><(CT|TERRORIST)>"/g;
 const TEAM_SWITCH_PATTERN = /"([^"\n]+)<\d+><[^>]*>" switched from team <[^>]+> to <(CT|TERRORIST)>/;
 const DAMAGE_PATTERN = /\(damage "(\d+)"\)/;
@@ -1183,10 +1186,13 @@ export function parseCsgoLog(
     currentRound.clutchSurvivors = undefined;
   }
 
+  const ratings = calculateRating3(readRating3Rounds(segment, players, hostTimescale));
   const playerResults = {};
 
   Object.values(playerTotals).forEach((totals) => {
     const advancedStats = buildPlayerAdvancedStats(totals);
+    const rating3 = toStoredRating(ratings[totals.id]);
+    if (rating3) advancedStats.rating3 = rating3;
 
     playerResults[totals.id] = {
       kills: totals.kills,

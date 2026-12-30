@@ -104,6 +104,7 @@ export function calculatePlayerStats(
     bombPlants: Number(advanced?.bombPlants) || 0,
     bombDefuses: Number(advanced?.bombDefuses) || 0,
     isLogTracked: advanced?.source === "csgo-log",
+    rating3: advanced?.rating3?.rating ?? null,
   };
 }
 
@@ -138,6 +139,7 @@ export function finalizePlayerStats(
     bombPlants = 0,
     bombDefuses = 0,
     isLogTracked = false,
+    rating3 = null,
   } = rawStats;
 
   const kasPercentage =
@@ -210,10 +212,15 @@ export function finalizePlayerStats(
     (normalizedPerformance - 1) * 1.20 +
     (multiKillImpact - 0.03) * 0.80;
 
-  const playerRating =
+  const classicRating =
     roundsPlayed === 0
       ? "N/A"
       : Math.max(0.1, rawRating).toFixed(2);
+
+  // Season 2 onward stores a 3.0-style rating with each map. Season 1 and maps
+  // without a game log keep the original formula.
+  const usesRating3 = roundsPlayed > 0 && Number.isFinite(rating3);
+  const playerRating = usesRating3 ? Math.max(0, rating3).toFixed(2) : classicRating;
 
   return {
     totalKills,
@@ -230,6 +237,8 @@ export function finalizePlayerStats(
     mapsPlayed,
     kdRatio,
     playerRating,
+    classicRating,
+    usesRating3,
     openingKills,
     openingDeaths,
     openingRoundWins,

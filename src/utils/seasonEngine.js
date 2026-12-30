@@ -271,7 +271,7 @@ export function aggregatePlayers(matches = [], allMatchHistory = matches) {
       if (!totals[key]) {
         totals[key] = {
           id: key, name: player.name, ...getPlayerIdentityFields(player), teamName, maps: 0, kills: 0, assists: 0, deaths: 0,
-          totalRating: 0, totalAdr: 0, totalDamage: 0, roundsPlayed: 0, kastRounds: 0,
+          totalRating: 0, totalClassicRating: 0, rating3Maps: 0, totalAdr: 0, totalDamage: 0, roundsPlayed: 0, kastRounds: 0,
           trackedMaps: 0, openingKills: 0, openingDeaths: 0, tradeKills: 0, tradedDeaths: 0,
           clutchesWon: 0, clutchAttempts: 0, clutchDifficultyPoints: 0, clutchAttemptDifficulty: 0, twoKillRounds: 0, threeKillRounds: 0,
           fourKillRounds: 0, aces: 0, bombPlants: 0, bombDefuses: 0, weaponKills: {},
@@ -304,6 +304,8 @@ export function aggregatePlayers(matches = [], allMatchHistory = matches) {
       total.assists += num(raw.totalAssists);
       total.deaths += num(raw.totalDeaths);
       total.totalRating += rating;
+      total.totalClassicRating += num(final.classicRating);
+      if (final.usesRating3) total.rating3Maps += 1;
       total.totalAdr += num(player.adr);
       total.roundsPlayed += num(raw.roundsPlayed);
       total.kastRounds += num(raw.kasRounds);
@@ -343,6 +345,7 @@ export function aggregatePlayers(matches = [], allMatchHistory = matches) {
     return {
       ...player,
       rating: player.maps ? player.totalRating / player.maps : 0,
+      classicRating: player.maps ? player.totalClassicRating / player.maps : 0,
       adr: avgAdr,
       kd: player.deaths ? player.kills / player.deaths : player.kills,
       kast: player.roundsPlayed ? (player.kastRounds / player.roundsPlayed) * 100 : 0,
@@ -632,14 +635,19 @@ function buildMostImprovedRace(eligible = [], previousPlayers = []) {
   const candidates = eligible.map((player) => {
     const previous = previousByIdentity.get(norm(player.id)) || previousByIdentity.get(norm(player.name));
     if (!previous) return null;
+    // Seasons rated with different formulas are compared on the original one.
+    const sameFormula = Boolean(player.rating3Maps) === Boolean(previous.rating3Maps);
+    const comparisonRating = num(sameFormula ? player.rating : player.classicRating);
+    const previousRating = num(sameFormula ? previous.rating : previous.classicRating ?? previous.rating);
     return {
       ...player,
       previousMaps: previous.maps,
-      previousRating: previous.rating,
+      previousRating,
+      comparisonRating,
       previousAdr: previous.adr,
       previousKd: previous.kd,
       previousKast: previous.kast,
-      ratingGain: num(player.rating) - num(previous.rating),
+      ratingGain: comparisonRating - previousRating,
       adrGain: num(player.adr) - num(previous.adr),
       kdGain: num(player.kd) - num(previous.kd),
       kastGain: num(player.kast) - num(previous.kast),
@@ -780,6 +788,8 @@ function compactAwardPlayer(player) {
     maps: player.maps,
     roundsPlayed: player.roundsPlayed,
     rating: player.rating,
+    classicRating: player.classicRating,
+    rating3Maps: player.rating3Maps,
     adr: player.adr,
     kast: player.kast,
     rifleKills: player.rifleKills,
@@ -801,6 +811,7 @@ function compactAwardPlayer(player) {
     awardBreakdown: player.awardBreakdown,
     previousMaps: player.previousMaps,
     previousRating: player.previousRating,
+    comparisonRating: player.comparisonRating,
     previousAdr: player.previousAdr,
     previousKd: player.previousKd,
     previousKast: player.previousKast,

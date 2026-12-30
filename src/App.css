@@ -16077,3 +16077,16 @@ tbody tr:hover {
 .admin-sync-warning div { display: grid; gap: 4px; }
 .admin-sync-warning span { font-size: 0.86rem; line-height: 1.4; }
 .admin-sync-warning button { flex: none; }
+
+/* v26.12.22 series page spacing and MVP card alignment */
+.series-mvp-card .series-mvp-icon { display: grid; place-items: center; margin: 0; font-size: 18px; line-height: 1; }
+.series-mvp-card > strong[class^="rating-"] { padding: 5px 10px; border-radius: 8px; line-height: 1.1; }
+.match-center-upset-v21 + .series-score-card,
+.match-center-upset-v21 + .match-center-veto-v21 + .series-score-card { margin-top: 18px; }
+@media (max-width: 720px) {
+  /* This selector is stacked under its heading, where a 190px basis becomes height. */
+  .public-portal-content-v17 :is(.series-side-filter-section, .summary-player-side-controls .summary-section-header) { gap: 10px; }
+  .public-portal-content-v17 :is(.series-side-filter-section, .summary-player-side-controls .summary-section-header) .side-filter-toggle { flex: none; }
+}
+
+.rating-scale-note { margin: 8px 0 0; font-size: 13px; opacity: 0.72; }

@@ -111,6 +111,7 @@ function makeEmptyRawStats() {
     bombPlants: 0,
     bombDefuses: 0,
     isLogTracked: false,
+    rating3: null,
   };
 }
 
@@ -132,6 +133,7 @@ function buildFallbackSplitStats(player, filter) {
   raw.roundsPlayed = Number(split.rounds) || 0;
   raw.kasRounds = Number(split.kastRounds) || 0;
   raw.isLogTracked = advanced.source === "csgo-log";
+  raw.rating3 = advanced.rating3?.[filter] ?? null;
 
   const adr = Number(split.adr) || (
     raw.roundsPlayed > 0 ? (Number(split.damage) || 0) / raw.roundsPlayed : 0
@@ -311,6 +313,7 @@ export function buildPlayerStatsForSide(match, player, sideFilter = "all") {
   const averageAdr = raw.roundsPlayed > 0
     ? totalDamage / raw.roundsPlayed
     : 0;
+  raw.rating3 = player?.advancedStats?.rating3?.[filter] ?? null;
   const finalized = finalizePlayerStats(raw, averageAdr, 1);
 
   const selectedSplit = {

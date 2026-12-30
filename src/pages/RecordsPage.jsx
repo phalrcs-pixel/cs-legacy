@@ -1,3 +1,4 @@
+import RatingScaleNote from "../components/RatingScaleNote.jsx";
 import { getSavedMatchMvpName } from "../utils/tournamentProgress.js";
 import { rankingTimestamp } from "../utils/rankingTime.js";
 import { sortMatchesChronologically } from "../utils/matchOrdering.js";
@@ -298,6 +299,7 @@ function RecordsPage({
             <div className="records-section-heading">
               <span>CAREER LEADERS</span>
               <h2>Player Records</h2>
+              <RatingScaleNote />
             </div>
 
             <div className="records-featured-grid records-expanded-grid">

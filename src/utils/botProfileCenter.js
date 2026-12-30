@@ -58,7 +58,7 @@ export function analyzeBotProfileStore(
   const playerByName = new Map(activePlayers.map((player) => [norm(player.name), player]));
   const profileByName = new Map(profiles.map((profile) => [norm(profile.name), profile]));
   const statsByName = new Map(
-    calculatePlayerScheduleStats(matchHistory, playerDatabase, store?.calibrationScope === "player" ? {includePlayer:(player,saved)=>isCalibrationPlayerMatch(store,player,saved)} : {})
+    calculatePlayerScheduleStats(matchHistory, playerDatabase, {classicRating:true, ...(store?.calibrationScope === "player" ? {includePlayer:(player,saved)=>isCalibrationPlayerMatch(store,player,saved)} : {})})
       .map((stats) => [norm(stats.internalName), stats])
   );
 

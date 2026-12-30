@@ -80,6 +80,12 @@ if (!database.getMeta('seasonTwoStats261220', null) && database.getCollection('t
   try { console.log('Season 2 stats recalculation:', database.recalculateSeasonTwoStatsOnce()); }
   catch (error) { console.error('Season 2 recalculation was left unapplied:', error.message); }
 }
+if (!database.getMeta('seasonTwoRating261223', null) && database.getCollection('teams').length) {
+  const snapshot = backupManager.createBackup('before-season-two-rating-v26.12.23');
+  if (!snapshot.ok) throw new Error('Cannot back up before the Season 2 rating update.');
+  try { console.log('Season 2 rating update:', database.applySeasonTwoRatingOnce()); }
+  catch (error) { console.error('Season 2 rating update was left unapplied:', error.message); }
+}
 const rankingRepair=database.repairRankingPolicy();
 console.log("Ranking policy migration:", rankingRepair);
 if(!database.getMeta('seasonTwoWorlds261211',null) && database.getMeta('extraBackupData',{})?.seasonStore?.futureTournaments?.some(e=>e.id==='ff191f12-0a93-4392-b2f9-f0f4c8dbdd2e')){

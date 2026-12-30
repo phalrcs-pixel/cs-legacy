@@ -986,6 +986,8 @@ function getPlayerTotals(playerName, sideFilter = seriesSideFilter) {
   let trackedMaps = 0;
   let mapsPlayed = 0;
   const mapRatings = [];
+  let sideRatingTotal = 0;
+  let usesRating3 = false;
 
   seriesMatches.forEach((savedMatch, matchIndex) => {
     const currentMatch = savedMatch.match;
@@ -1011,6 +1013,8 @@ function getPlayerTotals(playerName, sideFilter = seriesSideFilter) {
     );
 
     mapRatings.push(mapStats.playerRating);
+    sideRatingTotal += (Number(mapStats.playerRating) || 0) * (Number(mapStats.roundsPlayed) || 0);
+    usesRating3 ||= Boolean(mapStats.usesRating3);
     combinedStats.totalKills += Number(mapStats.totalKills) || 0;
     combinedStats.totalAssists += Number(mapStats.totalAssists) || 0;
     combinedStats.totalDeaths += Number(mapStats.totalDeaths) || 0;
@@ -1066,6 +1070,9 @@ function getPlayerTotals(playerName, sideFilter = seriesSideFilter) {
       ? 0
       : (combinedStats.openingRoundWins / combinedStats.openingKills) * 100;
 
+  if (usesRating3 && combinedStats.roundsPlayed > 0) {
+    combinedStats.rating3 = sideRatingTotal / combinedStats.roundsPlayed;
+  }
   const pooled = finalizePlayerStats(combinedStats, averageAdr, mapsPlayed);
   // Same rule as careers and events: the average of the map ratings. One side
   // stays pooled over its rounds, since a map can have only a round or two on it.

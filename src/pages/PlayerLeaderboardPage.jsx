@@ -1,3 +1,4 @@
+import RatingScaleNote from "../components/RatingScaleNote.jsx";
 import { useState } from "react";
 import { buildPlayerCareerLeaderboard } from "../utils/playerCareerStats.js";
 import { buildSeasonSnapshot } from "../utils/seasonEngine.js";
@@ -95,6 +96,7 @@ return (
         Compare the best performers across
         all-time history, seasons, and tournament stages.
       </p>
+      {scope === "all-time" && <RatingScaleNote />}
     </header>
 
     <div className="leaderboard-filter-card">

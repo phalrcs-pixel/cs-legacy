@@ -43,10 +43,12 @@ const saved=(id,scale,result)=>({id,matchName:id,map:'Mirage',tournamentId:'even
     rounds:result.rounds.slice(0,2).map(({killsBeforeDecision:_k,...r})=>r)}});
 const old=saved('old',3,parse(.8)); // 4 / 0.8 = the former five second window
 assert.equal(old.match.logTracking.tradeWindowSeconds,5);
+// The 3.0-style rating is added by its own later update (v26.12.23).
+const withoutRating=({rating3:_r,...rest})=>rest;
 const exact={1:now.rounds[0].killsBeforeDecision,2:now.rounds[1].killsBeforeDecision};
 const fixed=recalculateSavedMatch(old,exact);
 assert.equal(fixed.status,'recalculated');
-for(const p of fixed.savedMatch.match.players)assert.deepEqual(p.advancedStats,stats(now,p.id),`${p.id} matches a fresh parse of the log`);
+for(const p of fixed.savedMatch.match.players)assert.deepEqual(withoutRating(p.advancedStats),withoutRating(stats(now,p.id)),`${p.id} matches a fresh parse of the log`);
 fixed.savedMatch.match.rounds.forEach((r,i)=>{
   assert.deepEqual(r.killFeed,now.rounds[i].killFeed);assert.deepEqual(r.playerRoundStats,now.rounds[i].playerRoundStats);assert.deepEqual(r.clutch,now.rounds[i].clutch);});
 assert.ok(stats(parse(.8),'a1').tradedDeaths>stats(now,'a1').tradedDeaths,'a three second reply at 3x speed is no longer a trade');

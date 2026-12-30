@@ -1,3 +1,4 @@
+import RatingScaleNote from "../components/RatingScaleNote.jsx";
 import { useState } from "react";
 import { buildPlayerStatsForSide } from "../utils/sideStats.js";
 import { getPlayerMatchups } from "../utils/v19Insights.js";
@@ -1436,6 +1437,7 @@ return (
             <span>CAREER</span>
             <h2>Career Statistics</h2>
           </summary>
+          <RatingScaleNote />
 
           <div className="player-career-grid">
             <div className="player-career-stat">

@@ -227,7 +227,8 @@ export function calculatePlayerScheduleStats(matchHistory = [], playerDatabase =
         if (!key) return;
         const raw = calculatePlayerStats(match, player);
         const finalStats = finalizePlayerStats(raw, Number(player.adr) || 0, 1);
-        const rating = Number(finalStats.playerRating);
+        // Bot calibration keeps the original formula so its baselines do not move.
+        const rating = Number(options.classicRating ? finalStats.classicRating : finalStats.playerRating);
         if (!Number.isFinite(rating)) return;
         const ratings = ratingContexts.get(savedMatch) || [50, 50];
         const opponentRating = ratings[teamIndex === 0 ? 1 : 0] ?? 50;
