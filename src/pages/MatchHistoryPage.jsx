@@ -311,10 +311,10 @@ function MatchHistoryPage({
     const open = (result) => (result.saved ? viewHistoryStats(result.saved) : viewHistorySeries(result.series));
     const label = (result) => `Open ${result.teams.join(" against ")}`;
     // Single maps can be starred, noted and deleted. A series is managed from its own page.
-    const controls = ({ saved }) => (!readOnly && saved ? <div className="ad-match">
-      <button type="button" className="ad-button" aria-pressed={Boolean(saved.favorite)} onClick={() => toggleMatchFavorite(saved.id)}>{saved.favorite ? "★ Favorite" : "☆ Favorite"}</button>
+    const controls = ({ saved }) => (!readOnly && saved ? <div className="ctl-match">
+      <button type="button" className="ctl-button" aria-pressed={Boolean(saved.favorite)} onClick={() => toggleMatchFavorite(saved.id)}>{saved.favorite ? "★ Favorite" : "☆ Favorite"}</button>
       <input aria-label={`Note about ${saved.matchName || "this match"}`} placeholder="Add a note" value={saved.notes || ""} onChange={(event) => updateMatchNotes(saved.id, event.target.value)} />
-      <button type="button" className="ad-button is-danger" onClick={() => deleteHistoryMatch(saved.id)}>Delete</button>
+      <button type="button" className="ctl-button is-danger" onClick={() => deleteHistoryMatch(saved.id)}>Delete</button>
     </div> : null);
     const tone = (result, name) => (name === result.winner ? "is-winner" : "");
     const all = (list) => list.map((value) => [value, value]);
@@ -338,8 +338,8 @@ function MatchHistoryPage({
           </select></label>
           <button type="button" className="site-button is-quiet" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((isOpen) => !isOpen)}>Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}</button>
           {activeFilterCount > 0 && <button type="button" className="site-button is-quiet" onClick={resetFilters}>Reset</button>}
-          {!readOnly && <label className="ad-check"><input type="checkbox" checked={favoritesOnly} onChange={(event) => setFavoritesOnly(event.target.checked)} />Favorites only</label>}
-          {!readOnly && matchHistory.length > 0 && <button type="button" className="ad-button is-danger" onClick={clearMatchHistory}>Delete all matches</button>}
+          {!readOnly && <label className="ctl-check"><input type="checkbox" checked={favoritesOnly} onChange={(event) => setFavoritesOnly(event.target.checked)} />Favorites only</label>}
+          {!readOnly && matchHistory.length > 0 && <button type="button" className="ctl-button is-danger" onClick={clearMatchHistory}>Delete all matches</button>}
         </div>
         {filtersOpen && <div className="mx-filters">
           {filters.map(([name, value, change, options]) => <label className="site-field" key={name}>{name}<select value={value} onChange={(event) => change(event.target.value)}>{options.map(([id, text]) => <option value={id} key={id}>{text}</option>)}</select></label>)}

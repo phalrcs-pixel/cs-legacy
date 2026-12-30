@@ -4,11 +4,11 @@ import "./admin.css";
 
 // The top of an admin-only page: a map photo like the public pages have, with both logos when there is a match.
 export const AdminHead = ({ map, title, onBack, back = "Home", teams = [], actions, children }) => (
-  <header className="ad-head">
-    <div className="ad-bar"><button type="button" className="site-back" onClick={onBack}>{back}</button>{actions}</div>
-    <div className="ad-hero on-photo">
+  <header className="ctl-head">
+    <div className="ctl-bar"><button type="button" className="site-back" onClick={onBack}>{back}</button>{actions}</div>
+    <div className="ctl-hero on-photo">
       <MapPhoto map={map} small={false} />
-      {teams.length > 0 && <div className="ad-logos">{teams.map((name, index) => <TeamTag key={index} name={name} size="is-bare" />)}</div>}
+      {teams.length > 0 && <div className="ctl-logos">{teams.map((name, index) => <TeamTag key={index} name={name} size="is-bare" />)}</div>}
       <div><h1>{title}</h1>{children && <p>{children}</p>}</div>
     </div>
   </header>

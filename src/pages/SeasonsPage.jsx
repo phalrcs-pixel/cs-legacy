@@ -391,7 +391,7 @@ export default function SeasonsPage({
 
   const adminTools = readOnly ? null : (
     <AdminTools title="Season controls">
-      <div className="ad-row"><input aria-label="New season name" value={draftName} onChange={(event) => setDraftName(event.target.value)} /><button type="button" className="ad-button is-main" onClick={createNewSeason}>New season</button></div>
+      <div className="ctl-row"><input aria-label="New season name" value={draftName} onChange={(event) => setDraftName(event.target.value)} /><button type="button" className="ctl-button is-main" onClick={createNewSeason}>New season</button></div>
       {selectedSeason && <>
           {!readOnly && !isCompleted && (
             <section className="season-panel season-readiness">

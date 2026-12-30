@@ -993,7 +993,7 @@ function SummaryPage({
               {(roundWpaByNumber.get(Number(round.number))?.contributions || []).slice(0, 3).map((entry) => <li key={`wpa-${entry.playerId}`}><PlayerLink name={entry.playerName}>{getPlayerDisplayName({ name: entry.playerName })}</PlayerLink> {entry.wpa >= 0 ? "+" : ""}{(entry.wpa * 100).toFixed(1)}% swing</li>)}
             </ul>
             <KillList kills={round.killFeed || []} />
-            {!readOnly && !resultSaved && <button type="button" className="ad-button" onClick={() => setEditingRoundNumber(round.number)}>Edit this round</button>}
+            {!readOnly && !resultSaved && <button type="button" className="ctl-button" onClick={() => setEditingRoundNumber(round.number)}>Edit this round</button>}
           </> : <p>Pick a round to see its kills.</p>}</div>
           {editingRound && !readOnly && !resultSaved && <div className="admin-tools"><RoundEditor match={match} round={editingRound} setMatch={setMatch} onClose={() => setEditingRoundNumber(null)} /></div>}
         </section>
@@ -1006,10 +1006,10 @@ function SummaryPage({
 
         {byHand.length > 0 && <AdminTools title="Enter ADR by hand">
           <p>These players have no game log, so their ADR has to be typed in.</p>
-          <ul className="ad-list">{byHand.map((player) => <li key={player.id}><PlayerFace player={player} team={teamOf(player.name)} /><strong>{getPlayerDisplayName(player)}</strong>
+          <ul className="ctl-list">{byHand.map((player) => <li key={player.id}><PlayerFace player={player} team={teamOf(player.name)} /><strong>{getPlayerDisplayName(player)}</strong>
             <input className="adr-input" type="number" min="0" max="300" aria-label={`ADR for ${getPlayerDisplayName(player)}`} value={player.adr || ""} onChange={(event) => updatePlayerAdr(player.id, Math.min(300, Math.max(0, Number(event.target.value))))} /></li>)}</ul>
         </AdminTools>}
-        {!readOnly && <button type="button" className="ad-button is-main" onClick={() => { if (match.testMode) setPage("test-lab"); else resetMatch(); }}>{match.testMode ? "Return to Testing Lab" : "Start new match"}</button>}
+        {!readOnly && <button type="button" className="ctl-button is-main" onClick={() => { if (match.testMode) setPage("test-lab"); else resetMatch(); }}>{match.testMode ? "Return to Testing Lab" : "Start new match"}</button>}
         <div className="mx-actions"><button type="button" className="site-button is-quiet" onClick={exportCsv}>Export CSV</button><button type="button" className="site-button is-quiet" onClick={exportJson}>Export JSON</button></div>
       </div>
     );

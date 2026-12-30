@@ -310,23 +310,23 @@ function TournamentControls({ tournament, startTournamentMatch, resetTournament,
     .sort((a, b) => (b.series.status === "In Progress") - (a.series.status === "In Progress"));
   return (
     <AdminTools title={ready.length ? "Ready to play" : "Tournament controls"}>
-      {ready.length > 0 && <ol className="ad-list">{(showAll ? ready : ready.slice(0, 4)).map(({ series, stage, ref }) => {
+      {ready.length > 0 && <ol className="ctl-list">{(showAll ? ready : ready.slice(0, 4)).map(({ series, stage, ref }) => {
         const played = (series.games || []).length;
         return <li key={`${stage}-${series.id}`}>
-          <span className="ad-pair"><TeamTag name={series.team1.name} /><TeamTag name={series.team2.name} /></span>
+          <span className="ctl-pair"><TeamTag name={series.team1.name} /><TeamTag name={series.team2.name} /></span>
           <span><strong><TeamLink name={series.team1.name} /> against <TeamLink name={series.team2.name} /></strong><small>{stage}, best of {series.bestOf || 3}{played > 0 && `, ${series.team1SeriesWins || 0}-${series.team2SeriesWins || 0}`}</small></span>
-          <button type="button" className="ad-button is-main" onClick={() => startTournamentMatch(ref)}>{played ? `Play map ${played + 1}` : `Start best of ${series.bestOf || 3}`}</button>
+          <button type="button" className="ctl-button is-main" onClick={() => startTournamentMatch(ref)}>{played ? `Play map ${played + 1}` : `Start best of ${series.bestOf || 3}`}</button>
         </li>;
       })}</ol>}
-      <div className="ad-row" style={{ marginTop: ready.length ? 14 : 0 }}>
-        {ready.length > 4 && <button type="button" className="ad-button" onClick={() => setShowAll((shown) => !shown)}>{showAll ? "Show fewer" : `Show all ${ready.length}`}</button>}
-        {!asking && <button type="button" className={`ad-button ${saved ? "is-main" : "is-danger"}`} onClick={() => setAsking(true)}>Create new tournament</button>}
+      <div className="ctl-row" style={{ marginTop: ready.length ? 14 : 0 }}>
+        {ready.length > 4 && <button type="button" className="ctl-button" onClick={() => setShowAll((shown) => !shown)}>{showAll ? "Show fewer" : `Show all ${ready.length}`}</button>}
+        {!asking && <button type="button" className={`ctl-button ${saved ? "is-main" : "is-danger"}`} onClick={() => setAsking(true)}>Create new tournament</button>}
       </div>
       {asking && <div role="group" aria-label="Create a new tournament">
         <p style={{ margin: "14px 0" }}>{saved ? `${tournament.name} is finished and stays in Tournaments. Start a new one?` : `${tournament.name} is not finished. Its bracket will be deleted.`}</p>
-        <div className="ad-row">
-          <button type="button" className={`ad-button ${saved ? "is-main" : "is-danger"}`} onClick={() => { resetTournament(); window.scrollTo(0, 0); }}>{saved ? "Start new tournament" : "Delete it and start new"}</button>
-          <button type="button" className="ad-button" onClick={() => setAsking(false)}>Cancel</button>
+        <div className="ctl-row">
+          <button type="button" className={`ctl-button ${saved ? "is-main" : "is-danger"}`} onClick={() => { resetTournament(); window.scrollTo(0, 0); }}>{saved ? "Start new tournament" : "Delete it and start new"}</button>
+          <button type="button" className="ctl-button" onClick={() => setAsking(false)}>Cancel</button>
         </div>
       </div>}
     </AdminTools>
@@ -905,7 +905,7 @@ function TournamentPage({
               const selectionIsFull = selectedTeams.length >= teamCount && !isSelected;
               return (
                 <button type="button" key={team.id} className={isSelected ? "tournament-team-option selected" : "tournament-team-option"} disabled={selectionIsFull} onClick={() => toggleTeam(team)}>
-                  <span className="ad-team"><TeamTag name={team.name} />{team.name}</span><span>{isSelected ? "✓" : "+"}</span>
+                  <span className="ctl-team"><TeamTag name={team.name} />{team.name}</span><span>{isSelected ? "✓" : "+"}</span>
                 </button>
               );
             })}
@@ -918,7 +918,7 @@ function TournamentPage({
             <div className="tournament-seed-list-v18">
               {selectedTeams.map((team, index) => (
                 <div key={team.id}>
-                  <span>#{index + 1}</span><strong className="ad-team"><TeamTag name={team.name} />{team.name}</strong>
+                  <span>#{index + 1}</span><strong className="ctl-team"><TeamTag name={team.name} />{team.name}</strong>
                   <div><button type="button" disabled={index === 0} onClick={() => moveSelectedTeam(index, -1)}>↑</button><button type="button" disabled={index === selectedTeams.length - 1} onClick={() => moveSelectedTeam(index, 1)}>↓</button></div>
                 </div>
               ))}
@@ -956,7 +956,7 @@ function TournamentPage({
                           setDraggedTeamId("");
                         }}
                       >
-                        <span>{slotIndex + 1}</span><strong className="ad-team"><TeamTag name={team.name} />{team.name}</strong>
+                        <span>{slotIndex + 1}</span><strong className="ctl-team"><TeamTag name={team.name} />{team.name}</strong>
                         <div>
                           <button type="button" aria-label={`Move ${team.name} one slot earlier`} onClick={() => moveManualDrawSlot(team.id, -1)}>←</button>
                           <button type="button" aria-label={`Move ${team.name} one slot later`} onClick={() => moveManualDrawSlot(team.id, 1)}>→</button>

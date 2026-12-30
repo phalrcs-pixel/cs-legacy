@@ -298,7 +298,7 @@ function LiveMatchPage({
       return (
         <div className="live-team-card">
           <div className="live-team-header live-team-header-tracked">
-            <h2 className="ad-team"><TeamTag name={teamName} />{teamName}</h2>
+            <h2 className="ctl-team"><TeamTag name={teamName} />{teamName}</h2>
             <span>K</span>
             <span>A</span>
             <span>D</span>
@@ -328,7 +328,7 @@ function LiveMatchPage({
                         )
                       }
                     >
-                      <strong className="live-player-name ad-team">
+                      <strong className="live-player-name ctl-team">
                         <PlayerFace player={player.name} team={teamName} />
                         {getPlayerDisplayName(player)}
                       </strong>
@@ -356,7 +356,7 @@ function LiveMatchPage({
     return (
       <div className="live-team-card">
         <div className="live-team-header">
-          <h2 className="ad-team"><TeamTag name={teamName} />{teamName}</h2>
+          <h2 className="ctl-team"><TeamTag name={teamName} />{teamName}</h2>
           <span>K</span>
           <span>A</span>
           <span>D</span>
@@ -374,7 +374,7 @@ function LiveMatchPage({
 
             return (
               <div className="live-player-row" key={player.id}>
-                <strong className="live-player-name ad-team">
+                <strong className="live-player-name ctl-team">
                   <PlayerFace player={player.name} team={teamName} />
                   {getPlayerDisplayName(player)}
                 </strong>

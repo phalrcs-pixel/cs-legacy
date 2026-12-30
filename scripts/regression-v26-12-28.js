@@ -7,6 +7,12 @@ import { getCorrectedTeamSide } from "../src/utils/sideStats.js";
 import { aggregatePlayers } from "../src/utils/seasonEngine.js";
 import { calculateMatchSwing, calculatePlayerRoundSwing } from "../src/utils/matchSwing.js";
 
+// Ad blockers hide anything with a class like "ad-button": the admin's own buttons vanished in Chrome.
+for (const file of fs.readdirSync(new URL("../src", import.meta.url), { recursive: true }).filter((name) => /\.(jsx|css)$/.test(name))) {
+  const found = fs.readFileSync(new URL(`../src/${file.replaceAll("\\", "/")}`, import.meta.url), "utf8").match(/(?<![\w-])(ad|ads|advert|banner|sponsor)[-_][a-z]+/g);
+  assert.equal(found, null, `${file} uses a class name ad blockers hide`);
+}
+
 // Names on the public site open their own page.
 const event = { id: "worlds", name: "CS Legacy World Championship" };
 const saved = { id: "m1", match: { teams: [{ name: "Virtus.pro 2014" }, { name: "NAVI 2021" }], players: [{ name: "guest" }] } };
@@ -107,7 +113,7 @@ for (const folder of ["pages", "top20", "wrapped"]) for (const file of fs.readdi
     const tournament = { id: "t1", name: "Cup", tier: "B", status: "In Progress", rounds: [{ id: "r1", name: "Final", matches: [series] }] };
 
     const History = await load("MatchHistoryPage"), history = { matchHistory: [saved], viewHistoryStats: none, viewHistorySeries: none };
-    check("Matches", show(History, { ...history, readOnly: true }), show(History, history), "site-title", ["Favorites only", "Add a note", "Delete all matches", "ad-match"]);
+    check("Matches", show(History, { ...history, readOnly: true }), show(History, history), "site-title", ["Favorites only", "Add a note", "Delete all matches", "ctl-match"]);
     const Events = await load("TournamentHistoryPage"), events = { tournamentHistory: [{ ...tournament, status: "Completed", champion: teams[0], completedAt: saved.completedAt }], matchHistory: [], viewTournamentReplay: none, viewTournamentStats: none };
     check("Tournaments", show(Events, { ...events, readOnly: true }), show(Events, events), "site-title", ["Delete all tournaments", ">Delete<"]);
     const Event = await load("TournamentPage"), event = { tournament, matchHistory: [], teamDatabase: teams, seasonStore: { seasons: [] }, setSeasonStore: none, tournamentHistory: [], backPage: "home" };
