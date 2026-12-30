@@ -341,7 +341,7 @@ function MatchHistoryPage({
         {!results.length ? <p role="status">{matchHistory.length ? "No matches fit this search." : "No matches yet."}</p> : <>
           <ol className="mx-tiles">{tiles.map((result, index) => <li key={result.key}>
             <LinkRow className="mx-tile on-photo" label={label(result)} onOpen={() => open(result)}>
-              <MapPhoto map={photos[index]} />
+              <MapPhoto map={photos[index]} small={index > 0} />
               {result.teams.map((name, side) => <p key={side} className={tone(result, name)}><TeamTag name={name} /><TeamLink name={name} /><b>{result.scores[side]}</b></p>)}
               <ResultFacts result={result} showDay />
             </LinkRow>

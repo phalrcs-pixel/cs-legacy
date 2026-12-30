@@ -1,5 +1,11 @@
-import { LinkedText, MatchLink, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
-import { useMemo, useState } from "react";
+import { LinkedText, MatchLink, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import { teamTone } from "../site/tones.js";
+import { MapPhoto, PlayerFace, TeamTag } from "../site/parts.jsx";
+import { Empty, PageHead } from "../site/rankings.jsx";
+import { sortMatchesChronologically } from "../utils/matchOrdering.js";
+import { buildPlayerCareerLeaderboard } from "../utils/playerCareerStats.js";
+import { calculateTeamElo } from "../utils/teamElo.js";
+import { useContext, useMemo, useState } from "react";
 import {
   aggregatePlayerCareer,
   aggregateTeamCareer,
@@ -34,6 +40,40 @@ const oneDecimal = (value) => Number(value || 0).toFixed(1);
 const twoDecimal = (value) => Number(value || 0).toFixed(2);
 const percent = (value) => `${Number(value || 0).toFixed(1)}%`;
 
+// The public page's rows: label, field, how to write it.
+const PLAYER_ROWS = [
+  ["Maps", "matches"], ["Rating", "rating", twoDecimal], ["K/D", "kd", twoDecimal], ["ADR", "adr", oneDecimal], ["KAST", "kast", percent], ["Kills", "kills"], ["Opening kills", "openingKills"], ["Opening duels won", "openingSuccess", percent], ["Rounds won after opening kill", "openingConversion", percent], ["Trade kills", "tradeKills"], ["Clutches", "clutches"], ["Clutches won, %", "clutchRate", percent], ["Aces", "aces"], ["4Ks", "fourKs"], ["ADR as CT", "ctAdr", oneDecimal], ["ADR as T", "tAdr", oneDecimal], ["Plants", "plants"], ["Defuses", "defuses"],
+];
+const TEAM_ROWS = [
+  ["Maps", "matches"], ["Wins", "wins"], ["Maps won, %", "winRate", percent], ["Rounds won, %", "roundWinRate", percent], ["K/D", "kd", twoDecimal], ["ADR", "adr", oneDecimal], ["KAST", "kast", percent], ["Opening duels won", "openingSuccess", percent], ["Trade kills", "trades"], ["Clutches", "clutches"], ["Pistol rounds won", "pistolWinRate", percent], ["Rounds won after planting", "postPlantConversion", percent], ["Rounds won as CT", "ctWins"], ["Rounds won as T", "tWins"],
+];
+const MATCH_ROWS = [
+  ["Rounds", "rounds"], ["Kills", "kills"], ["Average rating", "rating", twoDecimal], ["Average ADR", "adr", oneDecimal], ["Average KAST", "kast", percent], ["Opening kills", "openingKills"], ["Trade kills", "trades"], ["Clutches", "clutches"], ["Aces", "aces"], ["Plants", "plants"],
+];
+
+// One side of the comparison: a large picture, the name, and the menu that changes it.
+function Side({ art, map, team, name, line, label, value, onChange, options }) {
+  return (
+    <div className="rk-side on-photo" style={teamTone(team) ? { "--team": teamTone(team) } : undefined}>
+      {map && <MapPhoto map={map} />}
+      <div className="rk-art">{art}</div>
+      <h2>{name || "Not chosen"}</h2>{line && <p>{line}</p>}
+      <label className="site-field"><span className="rk-sr">{label}</span><select value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">Choose</option>{options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
+      </select></label>
+    </div>
+  );
+}
+
+function Duel({ left, right, rows }) {
+  return <dl className="rk-duel">{rows.map(([label, field, format = (value) => Number(value || 0).toLocaleString()]) => {
+    const values = [Number(left[field]) || 0, Number(right[field]) || 0], most = Math.max(...values) || 1;
+    return <div key={label}><dt>{label}</dt>{values.map((value, side) => <dd key={side} className={value > values[1 - side] ? "is-better" : undefined}>
+      <b>{format([left, right][side][field])}</b><i aria-hidden="true"><i style={{ width: `${(100 * value) / most}%` }} /></i>
+    </dd>)}</div>;
+  })}</dl>;
+}
+
 function SelectorPair({ options, left, right, setLeft, setRight, label }) {
   return (
     <div className="comparison-selectors">
@@ -67,12 +107,19 @@ function ComparisonPage({
   teamDatabase,
 }) {
   const [tab, setTab] = useState("players");
-  const [player1, setPlayer1] = useState("");
-  const [player2, setPlayer2] = useState("");
-  const [team1, setTeam1] = useState("");
-  const [team2, setTeam2] = useState("");
-  const [match1, setMatch1] = useState("");
-  const [match2, setMatch2] = useState("");
+  const publicSite = Boolean(useContext(SiteLinksContext));
+  // The public page opens on a real comparison: the two best players and teams on Home, and the two latest maps.
+  const [first] = useState(() => (publicSite ? {
+    players: buildPlayerCareerLeaderboard(matchHistory).filter((player) => player.matches >= 20).sort((a, b) => b.averageRating - a.averageRating).map((player) => player.name),
+    teams: calculateTeamElo(matchHistory || []).map((team) => team.name),
+    matches: sortMatchesChronologically(matchHistory).slice(-2).reverse().map((item) => item.id),
+  } : { players: [], teams: [], matches: [] }));
+  const [player1, setPlayer1] = useState(first.players[0] || "");
+  const [player2, setPlayer2] = useState(first.players[1] || "");
+  const [team1, setTeam1] = useState(first.teams[0] || "");
+  const [team2, setTeam2] = useState(first.teams[1] || "");
+  const [match1, setMatch1] = useState(first.matches[0] || "");
+  const [match2, setMatch2] = useState(first.matches[1] || "");
 
   const playerNames = useMemo(
     () => getUniquePlayerNames(matchHistory, playerDatabase),
@@ -115,6 +162,39 @@ function ComparisonPage({
     () => summarizeMatch(matchHistory.find((item) => item.id === match2)),
     [matchHistory, match2]
   );
+  // The team each player had in their latest map.
+  const playerTeams = useMemo(
+    () => new Map(sortMatchesChronologically(matchHistory).flatMap(({ match }) => (match?.players || []).map((player) => [player.name, match.teams?.find((team) => team.id === player.teamId)?.name]))),
+    [matchHistory]
+  );
+
+  if (publicSite) {
+    const playerSide = (name) => {
+      const profile = findPlayerProfile(playerDatabase, name) || { name }, team = playerTeams.get(name);
+      return name && { team, art: <PlayerFace player={profile} team={team} size="is-bare" />, name: <PlayerLink name={name}>{getPlayerDisplayName(profile)}</PlayerLink>, line: team ? <TeamLink name={team} /> : getPlayerVersionLabel(profile) };
+    };
+    const teamSide = (name) => name && { team: name, art: <TeamTag name={name} size="is-bare" />, name: <TeamLink name={name} /> };
+    const matchSide = (id) => {
+      const saved = matchHistory.find((item) => item.id === id);
+      return saved && {
+        map: saved.map, art: <><TeamTag name={saved.team1Name} size="is-bare" /><p className="rk-number">{saved.team1Score}-{saved.team2Score}</p><TeamTag name={saved.team2Name} size="is-bare" /></>,
+        name: <MatchLink id={id}>{saved.map}</MatchLink>, line: <LinkedText>{saved.matchName || "Untitled"}</LinkedText>,
+      };
+    };
+    const view = {
+      players: { label: "Player", options: playerNames.map((name) => ({ value: name, label: comparisonPlayerLabel(name, playerDatabase) })), side: playerSide, picks: [[player1, setPlayer1], [player2, setPlayer2]], data: [p1, p2], rows: PLAYER_ROWS },
+      teams: { label: "Team", options: teamNames.map((name) => ({ value: name, label: name })), side: teamSide, picks: [[team1, setTeam1], [team2, setTeam2]], data: [t1, t2], rows: TEAM_ROWS },
+      matches: { label: "Match", options: matchOptions, side: matchSide, picks: [[match1, setMatch1], [match2, setMatch2]], data: [m1, m2], rows: MATCH_ROWS },
+    }[tab];
+    return (
+      <div className="site-page rk">
+        <PageHead title="Compare" onBack={() => setPage("home")} />
+        <div className="site-tabs">{["Players", "Teams", "Matches"].map((label) => <button type="button" key={label} aria-pressed={tab === label.toLowerCase()} onClick={() => setTab(label.toLowerCase())}>{label}</button>)}</div>
+        <div className={`rk-versus is-${tab}`}>{view.picks.map(([value, onChange], index) => <Side key={index} {...view.side(value)} label={`${view.label} ${index + 1}`} value={value} onChange={onChange} options={view.options} />)}</div>
+        {view.data.every(Boolean) ? <Duel left={view.data[0]} right={view.data[1]} rows={view.rows} /> : <Empty>Choose two {tab} to compare.</Empty>}
+      </div>
+    );
+  }
 
   return (
     <section className="comparison-page">

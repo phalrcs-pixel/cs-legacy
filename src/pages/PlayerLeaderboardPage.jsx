@@ -1,6 +1,8 @@
-import { LinkRow, TeamLink } from "../components/SiteLinks.jsx";
+import { LinkRow, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
 import RatingScaleNote from "../components/RatingScaleNote.jsx";
-import { useState } from "react";
+import { PlayerFace } from "../site/parts.jsx";
+import { Empty, More, mostPlayedMap, PageHead, Podium, RankList, StatTable } from "../site/rankings.jsx";
+import { useContext, useState } from "react";
 import { buildPlayerCareerLeaderboard } from "../utils/playerCareerStats.js";
 import { buildSeasonSnapshot } from "../utils/seasonEngine.js";
 import { filterMatchesByStageScope } from "../utils/statScopes.js";
@@ -9,6 +11,30 @@ import {
   getPlayerDisplayName,
   getPlayerVersionLabel,
 } from "../utils/playerIdentity.js";
+
+// What the list is sorted by: its name in the menu, beside the number, and the number itself.
+const PLAYER_SORTS = {
+  rating: ["Rating", "rating", (player) => player.averageRating.toFixed(2)],
+  kills: ["Kills", "kills", (player) => player.kills.toLocaleString()],
+  assists: ["Assists", "assists", (player) => player.assists.toLocaleString()],
+  deaths: ["Fewest deaths", "deaths", (player) => player.deaths.toLocaleString()],
+  kd: ["Kills per death", "K/D", (player) => player.kdRatio.toFixed(2)],
+  adr: ["Damage per round", "ADR", (player) => player.averageAdr.toFixed(1)],
+  matches: ["Maps played", "maps", (player) => player.matches],
+  mvps: ["MVPs", "MVPs", (player) => player.mvps],
+  kast: ["KAST", "KAST", (player) => `${player.kast.toFixed(1)}%`],
+  openings: ["Opening kills", "opening kills", (player) => player.openingKills],
+  openingSuccess: ["Opening duels won", "opening duels won", (player) => `${player.openingSuccess.toFixed(1)}%`],
+  trades: ["Trade kills", "trade kills", (player) => player.tradeKills],
+  clutches: ["Clutches", "clutches", (player) => player.clutchesWon],
+  aces: ["Aces", "aces", (player) => player.aces],
+};
+const PLAYER_COLUMNS = [
+  ["Maps", (player) => player.matches], ["Rating", (player) => player.averageRating.toFixed(2)], ["Kills", (player) => player.kills], ["Assists", (player) => player.assists],
+  ["Deaths", (player) => player.deaths], ["K/D", (player) => player.kdRatio.toFixed(2)], ["ADR", (player) => player.averageAdr.toFixed(1)], ["KAST", (player) => `${player.kast.toFixed(1)}%`],
+  ["Opening kills-deaths", (player) => `${player.openingKills}-${player.openingDeaths}`], ["Opening won", (player) => `${player.openingSuccess.toFixed(1)}%`], ["Trades", (player) => player.tradeKills],
+  ["Clutches", (player) => player.clutchesWon], ["4Ks", (player) => player.fourKillRounds], ["Aces", (player) => player.aces], ["MVPs", (player) => player.mvps],
+];
 
 function PlayerLeaderboardPage({
   matchHistory,
@@ -21,6 +47,7 @@ function PlayerLeaderboardPage({
   publicView = false,
 }) {
 
+const publicSite = Boolean(useContext(SiteLinksContext));
 const [sortBy, setSortBy] = useState("rating");
 const [scope, setScope] = useState("all-time");
 const [stageScope, setStageScope] = useState("overall");
@@ -71,6 +98,48 @@ const displayedLeaderboard = publicView && !searchTerm && !showAll
   ? filteredLeaderboard.slice(0, 20)
   : filteredLeaderboard;
 
+if (publicSite) {
+  const [, unit, value] = PLAYER_SORTS[sortBy];
+  const team = (player) => <TeamLink name={player.teamName}>{player.teamName || getPlayerVersionLabel(player)}</TeamLink>;
+  const [leader] = filteredLeaderboard;
+  const leaderMap = leader && mostPlayedMap(stageFilteredMatches, (match) => match.players?.some((player) => player.name === leader.name));
+  const rows = displayedLeaderboard.map((player, index) => ({
+    id: player.name,
+    label: getPlayerDisplayName(player),
+    art: (size) => <PlayerFace player={player} team={player.teamName} size={size} />,
+    line: <>{team(player)}{!index && !searchTerm && leaderMap ? `, ${player.matches} maps, most often ${leaderMap}` : <span className={searchTerm || index > 2 ? "rk-narrow" : undefined}>, {player.matches} maps</span>}</>,
+    number: value(player),
+    facts: [player.matches, player.kdRatio.toFixed(2), player.averageAdr.toFixed(1), sortBy === "rating" ? player.mvps : player.averageRating.toFixed(2)],
+    onOpen: () => { setSelectedPlayerName(player.name); setPlayerProfileBackPage("leaderboard"); setPage("player-profile"); },
+  }));
+  return (
+    <div className="site-page rk">
+      <PageHead title="Players" onBack={() => setPage("home")}>
+        <div className="rk-filters">
+          <label className="site-field">Season<select value={scope} onChange={(event) => setScope(event.target.value)}>
+            <option value="all-time">All time</option>
+            {(seasonStore?.seasons || []).map((season) => <option key={season.id} value={season.id}>{season.name}</option>)}
+          </select></label>
+          <label className="site-field">Stage<select value={stageScope} onChange={(event) => setStageScope(event.target.value)}>
+            <option value="overall">All stages</option><option value="groups">Groups</option><option value="playoffs">Playoffs</option>
+          </select></label>
+          <label className="site-field">Sort by<select value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
+            {Object.entries(PLAYER_SORTS).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+          </select></label>
+          <label className="site-field">Search<input type="search" placeholder="Player or team" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} /></label>
+        </div>
+      </PageHead>
+      {!rows.length ? <Empty>{leaderboard.length ? "No players match your search." : "No maps played here yet."}</Empty> : <>
+        {!searchTerm && <Podium rows={rows} map={leaderMap} unit={unit} />}
+        <RankList rows={searchTerm ? rows : rows.slice(3)} from={searchTerm ? 1 : 4} facts={["Maps", "K/D", "ADR", sortBy === "rating" ? "MVPs" : "Rating"]} unit={unit} />
+        {!searchTerm && filteredLeaderboard.length > 20 && <button type="button" className="site-button is-quiet" onClick={() => setShowAll((shown) => !shown)}>{showAll ? "Show the top 20" : `Show all ${filteredLeaderboard.length} players`}</button>}
+        <More title="All stats"><StatTable rows={displayedLeaderboard} columns={PLAYER_COLUMNS} nameLabel="Player" id={(player) => player.name}
+          name={(player) => <span><PlayerLink name={player.name}>{getPlayerDisplayName(player)}</PlayerLink><small>{team(player)}</small></span>} /></More>
+        {scope === "all-time" && <RatingScaleNote />}
+      </>}
+    </div>
+  );
+}
 
 return (
   <section className="player-leaderboard-page">

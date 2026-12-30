@@ -1,11 +1,13 @@
 import { mapPhoto, playerPortrait, teamLogo } from "./art.js";
 import { teamTag } from "./teamTag.js";
+import { mapTone, teamTone, usePageTone } from "./tones.js";
 import "./site.css";
 
 // The team's logo, or its initials when there is none. It only repeats the name beside it, so screen readers skip it.
 export function TeamTag({ name, size = "" }) {
   const logo = teamLogo(name);
-  return <i className={`team-tag ${size} ${logo ? "has-logo" : ""}`.trim()} aria-hidden="true">{logo ? <img src={logo} alt="" loading="lazy" /> : teamTag(name)}</i>;
+  const tone = size === "is-bare" ? teamTone(name) : null;
+  return <i style={tone ? { "--team": tone } : undefined} className={`team-tag ${size} ${logo ? "has-logo" : ""}`.trim()} aria-hidden="true">{logo ? <img src={logo} alt="" loading="lazy" /> : teamTag(name)}</i>;
 }
 
 // A player's portrait, or their team's logo when the game has no picture of them.
@@ -14,7 +16,9 @@ export function PlayerFace({ player, team, size = "" }) {
   return face ? <i className={`player-face ${size}`.trim()} aria-hidden="true"><img src={face} alt="" loading="lazy" /></i> : <TeamTag name={team} size={size} />;
 }
 
+// The large version leads its page, so it also sets the page colour.
 export function MapPhoto({ map, small = true }) {
+  usePageTone(small ? null : mapTone(map));
   const photo = mapPhoto(map, small);
   return photo ? <img className="map-photo" src={photo} alt="" loading={small ? "lazy" : "eager"} /> : null;
 }

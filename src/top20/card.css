@@ -13,8 +13,9 @@
 .t20-grid > :not(.t20-poster) { padding: 0 18px 28px; }
 
 /* Poster: the player large, their place in front. A tall column on wide cards. */
-.t20-poster { --t20-gold: var(--sand); --accent: var(--sand); --lose: #85837d; --line: #3a3d44; --t20-number: 132px; position: relative; overflow: hidden; background: #202227; color: #fff; }
-.t20-photo { position: relative; width: 100%; height: 360px; } .t20-photo > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; } .t20-photo::after { content: ""; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, #202227); }
+.t20-poster { --t20-back: color-mix(in oklab, #1b1d21, var(--tone, #1b1d21) 34%); --t20-gold: var(--sand); --accent: var(--sand); --lose: #85837d; --line: #3a3d44; --t20-number: 132px; position: relative; overflow: hidden; background: var(--t20-back); color: #fff; }
+.t20-photo { position: relative; width: 100%; height: 360px; } .t20-photo > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; } .t20-photo::after { content: ""; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, var(--t20-back)); }
+.t20-poster:has(img[src*="/players/"]) { --t20-back: #232932; }
 .t20-photo.is-logo { box-sizing: border-box; height: 300px; padding: 44px 44px 84px; } .t20-photo.is-logo::after { display: none; }
 .t20-place { position: absolute; top: 218px; left: 18px; overflow: hidden; color: var(--sand); font: 800 var(--t20-number)/1 var(--t20-display); letter-spacing: -.04em; } .t20-photo.is-logo ~ .t20-place { top: 160px; }
 .t20-place span { display: block; animation: t20-arrive .55s cubic-bezier(.2, .8, .2, 1) backwards; }

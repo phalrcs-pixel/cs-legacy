@@ -38,7 +38,7 @@ export default function ProfileWrapped({ type, name, onOpen }) {
       <span className="pw-art">{type === "team" ? <PlayerFace player="" team={item.name} size="is-bare" /> : <PlayerFace player={item.name} team={item.team} size="is-bare" />}</span>
       <span className="pw-body">
         <span className="pw-who">{item.name} in 2026</span>
-        <strong className="pw-title" style={{ "--pw-word": widest(item.title).toFixed(2), "--pw-line": widest(item.title.replaceAll(" ", "-")).toFixed(2) }}>{item.title}</strong>
+        <strong className="pw-title" style={{ "--pw-most": item.title.split(" ").length > 2 ? "38px" : "54px", "--pw-word": widest(item.title).toFixed(2), "--pw-line": widest(item.title.replaceAll(" ", "-")).toFixed(2) }}>{item.title}</strong>
         <span className="pw-tagline">{item.tagline}</span>
         <span className="pw-foot">
           <span className="pw-figures">{figures.map(([value, label]) => <span key={label}><b>{value}</b> {label}</span>)}</span>

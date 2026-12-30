@@ -49,7 +49,7 @@ export function Story({ title, slides, onExit, onPicker, pickerLabel = "Find" })
   }
 
   return (
-    <section className={`w-story w-theme-${slide.theme} ${paused ? "w-paused" : ""}`} aria-roledescription="story" aria-label={title}>
+    <section className={`w-story w-theme-${slide.theme} ${slide.tone ? "w-toned" : ""} ${paused ? "w-paused" : ""}`} style={slide.tone ? { "--tone": slide.tone } : undefined} aria-roledescription="story" aria-label={title}>
       <div className="w-bars" aria-hidden="true">
         {slides.map((item, position) => (
           <span key={item.id} className={position < index ? "done" : position === index ? "now" : ""}>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import Top20Card from "../top20/Top20Card.jsx";
+import { playerTone, usePageTone } from "../site/tones.js";
 import "../top20/page.css";
 
 export default function Top20Page({ place, setPlace, onHome, onOpenPlayer, onOpenTeam, onOpenMatch }) {
@@ -13,6 +14,7 @@ export default function Top20Page({ place, setPlace, onHome, onOpenPlayer, onOpe
   }, []);
 
   const player = data && (data.players.find((item) => item.place === place) || data.players.at(-1));
+  usePageTone(player ? playerTone(player.name, player.team) : null);
   const show = (value) => { setPlace(value); cardRef.current?.scrollIntoView({ block: "start", behavior: "instant" }); };
 
   return (

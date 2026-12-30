@@ -2,21 +2,21 @@
    Colour means something: yellow marks the winner, the leader or the thing to press.
    Everything is scoped to .public-portal-app, because admin shares these pages. */
 .public-portal-app, .site-ui {
-  --ink: #111215; --raised: #1b1d21; --hover: #24262b; --line: #2a2c32; --paper: #f4f2ed; --soft: #a5a39d;
+  --ink: color-mix(in oklab, #111215, var(--tone, #111215) 13%); --raised: color-mix(in oklab, #1b1d21, var(--tone, #1b1d21) 19%); --hover: color-mix(in oklab, #24262b, var(--tone, #24262b) 23%); --line: color-mix(in oklab, #2a2c32, var(--tone, #2a2c32) 26%); --glow: color-mix(in oklab, #111215, var(--tone, #111215) 34%); --badge: color-mix(in oklab, #24262b, var(--tone, #24262b) 12%); --paper: #f4f2ed; --soft: #b3b1aa;
   --sand: #f2b632; --on-sand: #17130a; --accent: #f2b632; --red: #f0645a; --underline: #56554f; --shadow: rgb(0 0 0 / .45); --win: #f4f2ed; --lose: #85837d; --round: 18px;
   --body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --display: "Segoe UI Variable Display", "SF Pro Display", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 :root[data-theme="light"] :is(.public-portal-app, .site-ui) {
   color-scheme: light;
-  --ink: #f6f5f1; --raised: #ffffff; --hover: #ebe9e2; --line: #dedbd2; --paper: #17181b; --soft: #5f5d56;
+  --ink: color-mix(in oklab, #f6f5f1, var(--tone, #f6f5f1) 9%); --raised: color-mix(in oklab, #ffffff, var(--tone, #ffffff) 3%); --hover: color-mix(in oklab, #ebe9e2, var(--tone, #ebe9e2) 14%); --line: color-mix(in oklab, #dedbd2, var(--tone, #dedbd2) 22%); --glow: color-mix(in oklab, #f6f5f1, var(--tone, #f6f5f1) 22%); --paper: #17181b; --soft: #55534c;
   --accent: #a86000; --red: #b3261a; --win: #17181b; --lose: #75726a; --underline: #b5b1a5; --shadow: rgb(40 34 20 / .16);
 }
 :root[data-theme="light"]:has(.public-portal-app, .site-ui) body { background: #f6f5f1; }
 .public-portal-app {
-  background: var(--ink) !important; color: var(--paper); font-family: var(--body); font-size: 16px !important; line-height: 1.45 !important;
+  background: linear-gradient(var(--glow), var(--ink) min(900px, 100vh)) var(--ink) !important; color: var(--paper); font-family: var(--body); font-size: 16px !important; line-height: 1.45 !important;
 }
-.site-nav { position: sticky; z-index: 60; top: 0; display: flex; align-items: center; gap: 22px; padding: 0 max(20px, calc((100% - 1240px) / 2)); height: 64px; background: var(--ink); border-bottom: 1px solid var(--line); }
+.site-nav { position: sticky; z-index: 60; top: 0; display: flex; align-items: center; gap: 22px; padding: 0 max(20px, calc((100% - 1240px) / 2)); height: 64px; background: var(--glow); border-bottom: 1px solid var(--line); }
 .site-nav button, .site-nav summary { min-height: 44px; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: 700 15px/1 var(--body); cursor: pointer; white-space: nowrap; }
 .site-nav .site-mark { font: 750 21px/1 var(--display); letter-spacing: -.03em; } .site-mark b { color: var(--accent); font-weight: inherit; }
 .site-links { display: flex; align-items: center; gap: 20px; flex: 1; }
@@ -30,7 +30,7 @@
 .public-portal-app :is(a, button, summary, input, select):focus-visible { outline: 3px solid var(--sand); outline-offset: 2px; }
 .site-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 72px; padding: 28px max(20px, calc((100% - 1240px) / 2)) 40px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; } .site-foot strong { color: var(--paper); font: 750 17px/1 var(--display); letter-spacing: -.03em; } .site-foot a { color: inherit; }
 
-.team-tag, .player-face { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 44px; height: 44px; overflow: hidden; border-radius: 50%; background: #24262b; color: #f4f2ed; font: 700 12px/1 var(--body); font-style: normal; letter-spacing: -.02em; }
+.team-tag, .player-face { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 44px; height: 44px; overflow: hidden; border-radius: 50%; background: var(--badge); color: #f4f2ed; font: 700 12px/1 var(--body); font-style: normal; letter-spacing: -.02em; }
 .team-tag img { display: block; width: 68%; height: 68%; object-fit: contain; } .player-face img { display: block; width: 100%; height: 100%; object-fit: cover; }
 :is(.team-tag, .player-face).is-small { width: 32px; height: 32px; font-size: 10px; } :is(.team-tag, .player-face).is-big { width: 84px; height: 84px; font-size: 21px; } .team-tag.is-bare { width: 100%; height: 100%; border-radius: 0; background: none; } .team-tag.is-bare { position: relative; } .team-tag.is-bare img { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Anything drawn on a photo keeps the dark colours in both modes. */

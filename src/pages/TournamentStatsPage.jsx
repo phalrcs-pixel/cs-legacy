@@ -1,5 +1,5 @@
 import { getTournamentAwardMatches } from "../utils/tournamentAwardRules.js";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import {
   calculatePlayerStats,
   finalizePlayerStats,
@@ -12,7 +12,10 @@ import {
   getPlayerVersionLabel,
 } from "../utils/playerIdentity.js";
 import { matchMatchesStageScope } from "../utils/statScopes.js";
-import { EventLink, LinkRow, TeamLink } from "../components/SiteLinks.jsx";
+import { EventLink, LinkRow, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import { finalOf } from "../site/events.js";
+import { MapPhoto, PlayerFace, SectionHead } from "../site/parts.jsx";
+import "../site/tournaments.css";
 
 // "2021 · NAVI" beside a player opens that player's team.
 function VersionTeam({ player }) {
@@ -110,6 +113,8 @@ function TournamentStatsPage({
   backPage = "tournament",
   profileBackPage = "tournament-stats",
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
+  const [showAll, setShowAll] = useState(false);
   const [stageScope, setStageScope] = useState("overall");
   const [mapFilter, setMapFilter] = useState("all");
   const [minimumMaps, setMinimumMaps] = useState(1);
@@ -167,6 +172,55 @@ function TournamentStatsPage({
     );
 
     setPage("player-profile");
+  }
+
+  if (publicSite) {
+    const leaders = [["Opening kills", advancedLeaders.openings, "openingKills"], ["Trade kills", advancedLeaders.trades, "tradeKills"], ["Clutches", advancedLeaders.clutches, "clutchesWon"], ["Aces", advancedLeaders.aces, "aces"]];
+    const shown = showAll ? players : players.slice(0, 25);
+    return (
+      <div className="site-page events">
+        <button type="button" className="site-back" onClick={() => setPage(backPage)}>{backPage === "tournament-history" ? "Tournaments" : "Tournament"}</button>
+        <header className="ev-hero is-stats on-photo">
+          <MapPhoto map={finalOf(tournament)?.maps.at(-1)?.map} small={false} />
+          {tournamentMvp && <div className="ev-portrait"><PlayerFace player={tournamentMvp} team={tournamentMvp.teamName} size="is-bare" /></div>}
+          <div>
+            <h1>{tournamentMvp ? <button type="button" className="ev-name" onClick={() => openPlayer(tournamentMvp)}>{getPlayerDisplayName(tournamentMvp)}</button> : "Player stats"}</h1>
+            <p className="ev-hero-against">{tournamentMvp && "MVP of "}<EventLink id={tournament.id} name={tournament.name} /></p>
+            {tournamentMvp && <p><VersionTeam player={tournamentMvp} /></p>}
+            {tournamentMvp && <dl className="ev-numbers">{[["Rating", Number.isFinite(Number(tournamentMvp.rating)) ? Number(tournamentMvp.rating).toFixed(2) : "-"], ["Kills", tournamentMvp.kills], ["Assists", tournamentMvp.assists], ["Deaths", tournamentMvp.deaths], ["ADR", Number.isFinite(Number(tournamentMvp.adr)) ? Number(tournamentMvp.adr).toFixed(1) : undefined]].filter(([, value]) => value !== undefined).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+          </div>
+        </header>
+        {!tournamentMatches.length ? <p className="ev-empty">No maps have been played yet.</p> : <>
+          {allStarTeam?.length > 0 && <section className="ev-section">
+            <SectionHead title="All-star team" />
+            <ol className="ev-stars">{allStarTeam.map((player) => <li key={player.id || player.name}><LinkRow className="ev-star" label={`Open ${getPlayerDisplayName(player)}'s profile`} onOpen={() => openPlayer(player)}>
+              <div><PlayerFace player={player} team={player.teamName} size="is-bare" /></div><strong>{getPlayerDisplayName(player)}</strong><small><VersionTeam player={player} /></small><b>{Number(player.rating || 0).toFixed(2)}</b>
+            </LinkRow></li>)}</ol>
+            {derivedTournamentSummary.awardPolicy?.description && <details className="ev-how"><summary>How awards are decided</summary><p>{derivedTournamentSummary.awardPolicy.description}</p></details>}
+          </section>}
+          <section className="ev-section">
+            <SectionHead title="All players" />
+            <div className="ev-filters">
+              <label className="site-field">Stage<select value={stageScope} onChange={(event) => setStageScope(event.target.value)}><option value="overall">Whole event</option><option value="groups">Group stage</option><option value="playoffs">Playoffs</option></select></label>
+              <label className="site-field">Map<select value={mapFilter} onChange={(event) => setMapFilter(event.target.value)}><option value="all">All maps</option>{mapOptions.map((mapName) => <option key={mapName} value={mapName}>{mapName}</option>)}</select></label>
+              <label className="site-field">Minimum maps<select value={minimumMaps} onChange={(event) => setMinimumMaps(Number(event.target.value) || 1)}>{[1, 3, 5, 10].map((count) => <option value={count} key={count}>{count} or more</option>)}</select></label>
+            </div>
+            <p className="ev-note">{players.length} players, {filteredTournamentMatches.length} maps</p>
+            {!players.length ? <p className="ev-empty">No players match these filters.</p> : <>
+              <ol className="ev-rows is-wide">{leaders.filter(([, player]) => player).map(([label, player, key]) => <li key={label}><LinkRow className="ev-row" label={`Open ${getPlayerDisplayName(player)}'s profile`} onOpen={() => openPlayer(player)}><PlayerFace player={player} team={player.teamName} /><span><strong>{getPlayerDisplayName(player)}</strong><small>{label}</small></span><b>{player[key]}</b></LinkRow></li>)}</ol>
+              <div className="site-scroll ev-stats"><table className="site-table">
+                <thead><tr><th scope="col">Player</th>{["Rating", "Maps", "Kills", "Assists", "Deaths", "K/D", "ADR", "KAST", "Openings", "Won", "Trades", "Clutches", "4K", "Aces"].map((label) => <th key={label} scope="col" className="num">{label}</th>)}</tr></thead>
+                <tbody>{shown.map((player, index) => <tr key={player.id}>
+                  <td><span className="ev-who"><em>{index + 1}</em><PlayerFace player={player} team={player.teamName} size="is-small" /><span><button type="button" className="ev-name" onClick={() => openPlayer(player)}>{getPlayerDisplayName(player)}</button><small><VersionTeam player={player} /></small></span></span></td>
+                  {[<strong key="rating">{player.rating}</strong>, player.maps, player.kills, player.assists, player.deaths, player.kd, player.adr, `${player.kast.toFixed(1)}%`, `${player.openingKills}-${player.openingDeaths}`, `${player.openingSuccess.toFixed(1)}%`, player.tradeKills, player.clutchesWon, player.fourKillRounds, player.aces].map((value, cell) => <td key={cell} className="num">{value}</td>)}
+                </tr>)}</tbody>
+              </table></div>
+              {players.length > 25 && <button type="button" className="site-button is-quiet" onClick={() => setShowAll(!showAll)}>{showAll ? "Show the first 25" : `Show all ${players.length} players`}</button>}
+            </>}
+          </section>
+        </>}
+      </div>
+    );
   }
 
 return (

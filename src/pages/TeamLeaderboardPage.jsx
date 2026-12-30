@@ -1,10 +1,39 @@
 import { countTournamentTitles } from "../utils/tournamentProgress.js";
-import { useState } from "react";
+import { SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import { TeamTag } from "../site/parts.jsx";
+import { Empty, More, mostPlayedMap, PageHead, Podium, RankList, StatTable } from "../site/rankings.jsx";
+import { useContext, useState } from "react";
 import { getTeamComparison } from "../utils/matchInsights";
 import { getCorrectedTeamSide } from "../utils/sideStats.js";
 
 import { calculateTeamElo } from "../utils/teamElo.js";
 export { calculateTeamElo } from "../utils/teamElo.js";
+
+const signed = (value) => `${value > 0 ? "+" : ""}${value}`;
+const share = (key) => (team) => `${team[key].toFixed(1)}%`;
+// What the list is sorted by: its name in the menu, beside the number, and the number itself.
+const TEAM_SORTS = {
+  elo: ["Team rating", "rating", (team) => team.elo.toFixed(1)],
+  winPercentage: ["Maps won, %", "maps won", share("winPercentage")],
+  wins: ["Wins", "wins", (team) => team.wins],
+  matches: ["Maps played", "maps", (team) => team.matches],
+  roundDifference: ["Round difference", "rounds", (team) => signed(team.roundDifference)],
+  kast: ["KAST", "KAST", share("kast")],
+  openings: ["Opening duels won", "opening duels won", share("openingSuccess")],
+  trades: ["Trade kills", "trade kills", (team) => team.tradeKills],
+  clutches: ["Clutches", "clutches", (team) => team.clutchesWon],
+  pistols: ["Pistol rounds won", "pistols won", share("pistolPercentage")],
+  postPlant: ["Rounds won after planting", "won after planting", share("postPlantConversion")],
+  ct: ["CT rounds won", "CT rounds won", share("ctWinPercentage")],
+  t: ["T rounds won", "T rounds won", share("tWinPercentage")],
+};
+const TEAM_COLUMNS = [
+  ["Rating", (team) => team.elo.toFixed(1)], ["Since start", (team) => signed(team.eloChange.toFixed(1))], ["Level", (team) => `${team.ratingBand}${team.provisional ? ", provisional" : ""}`, true], ["Rated results", (team) => team.ratingEvents],
+  ["Titles", (team) => team.championshipsWon], ["Maps", (team) => team.matches], ["Wins", (team) => team.wins], ["Losses", (team) => team.losses], ["Ties", (team) => team.ties], ["Won", share("winPercentage")],
+  ["Rounds won", (team) => team.roundsWon], ["Rounds lost", (team) => team.roundsLost], ["Round difference", (team) => signed(team.roundDifference)], ["ADR", (team) => team.adr.toFixed(1)], ["KAST", share("kast")],
+  ["Opening won", share("openingSuccess")], ["Trades", (team) => team.tradeKills], ["Clutches", (team) => team.clutchesWon], ["Pistols won", share("pistolPercentage")], ["After planting", share("postPlantConversion")],
+  ["CT won", share("ctWinPercentage")], ["T won", share("tWinPercentage")],
+];
 
 function TeamLeaderboardPage({
   matchHistory,
@@ -14,6 +43,7 @@ function TeamLeaderboardPage({
   setTeamProfileBackPage,
   publicView = false,
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const [sortBy, setSortBy] =
   useState("elo");
 
@@ -272,6 +302,40 @@ return {
   const displayedTeams = publicView && !searchTerm && !showAll
     ? filteredTeams.slice(0, 20)
     : filteredTeams;
+
+if (publicSite) {
+  const [, unit, value] = TEAM_SORTS[sortBy];
+  const [leader] = filteredTeams;
+  const leaderMap = leader && mostPlayedMap(matchHistory, (match) => match.teams?.some((team) => team.name === leader.name));
+  const rows = displayedTeams.map((team, index) => ({
+    id: team.name,
+    label: team.name,
+    art: (size) => <TeamTag name={team.name} size={size} />,
+    line: `${team.wins} wins, ${team.losses} losses${team.ties > 0 ? `, ${team.ties} ties` : ""}${!index && !searchTerm && leaderMap ? `, most often on ${leaderMap}` : ""}`,
+    number: value(team),
+    facts: [team.matches, `${team.winPercentage.toFixed(1)}%`, team.championshipsWon, sortBy === "elo" ? signed(team.eloChange.toFixed(1)) : team.elo.toFixed(1)],
+    onOpen: () => { setSelectedTeamName(team.name); setTeamProfileBackPage("team-leaderboard"); setPage("team-profile"); },
+  }));
+  return (
+    <div className="site-page rk">
+      <PageHead title="Teams" onBack={() => setPage("home")}>
+        <div className="rk-filters">
+          <label className="site-field">Sort by<select value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
+            {Object.entries(TEAM_SORTS).map(([key, [label]]) => <option key={key} value={key}>{label}</option>)}
+          </select></label>
+          <label className="site-field">Search<input type="search" placeholder="Team" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} /></label>
+        </div>
+      </PageHead>
+      {!rows.length ? <Empty>{teams.length ? "No teams match your search." : "No maps played yet."}</Empty> : <>
+        {!searchTerm && <Podium rows={rows} map={leaderMap} unit={unit} />}
+        <RankList rows={searchTerm ? rows : rows.slice(3)} from={searchTerm ? 1 : 4} facts={["Maps", "Won", "Titles", sortBy === "elo" ? "Since start" : "Rating"]} unit={unit} />
+        {!searchTerm && filteredTeams.length > 20 && <button type="button" className="site-button is-quiet" onClick={() => setShowAll((shown) => !shown)}>{showAll ? "Show the top 20" : `Show all ${filteredTeams.length} teams`}</button>}
+        <More title="All stats"><StatTable rows={displayedTeams} columns={TEAM_COLUMNS} nameLabel="Team" id={(team) => team.name} name={(team) => <><TeamTag name={team.name} size="is-small" /><TeamLink name={team.name} /></>} /></More>
+        <More title="How team rating works"><p>Ratings run from 0 to 100, and every team starts at 50. The first five results move a rating faster. Finals count 1.5 times as much, and a clear win earns more than a close one.</p></More>
+      </>}
+    </div>
+  );
+}
 
 return (
   <section className="team-leaderboard-page">

@@ -2,8 +2,10 @@ import { calculateTournamentSummary } from "../utils/seasonEngine.js";
 import { tournamentTierLabel } from "../utils/tournamentTier.js";
 import { getGroupStandings, tournamentFormatLabel } from "../utils/tournamentEngine.js";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
-import { useState } from "react";
-import { LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { useContext, useState } from "react";
+import { LinkRow, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import { Bracket, EventHero, Groups } from "../site/eventParts.jsx";
+import "../site/tournaments.css";
 
 function TournamentReplayPage({
   tournament: storedTournament,
@@ -13,6 +15,7 @@ function TournamentReplayPage({
   setSeriesDetailsBackPage,
   backPage,
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const [showGroups, setShowGroups] = useState(false);
   const tournament = storedTournament ? { ...storedTournament, ...calculateTournamentSummary(storedTournament, matchHistory) } : null;
   if (!tournament) {
@@ -33,6 +36,28 @@ function TournamentReplayPage({
       </section>
     );
   }
+
+  const openSeries = (match, round, matchIndex, sourceRef = { stageType: "bracket", matchId: match.id, tournamentId: tournament.id }) => {
+    setSelectedSeries({
+      ...match,
+      tournamentId: tournament.id,
+      tournamentName: tournament.name,
+      roundName: round.name,
+      matchNumber: matchIndex + 1,
+      sourceRef,
+    });
+    setSeriesDetailsBackPage("tournament-replay");
+    setPage("series-details");
+  };
+
+  if (publicSite) return (
+    <div className="site-page events">
+      <button type="button" className="site-back" onClick={() => setPage(backPage || "tournament-history")}>Back</button>
+      <EventHero event={tournament} mvp={tournament.mvp} matchHistory={matchHistory} onOpenFinal={openSeries} />
+      <Bracket event={tournament} onOpen={openSeries} />
+      <Groups event={tournament} onOpen={(series, group, index) => openSeries(series, group, index, { stageType: "group", groupId: group.id, matchId: series.id, tournamentId: tournament.id })} />
+    </div>
+  );
 
 return (
   <section className="tournament-replay-page">
@@ -151,18 +176,6 @@ return (
 
       {(() => {
         const isDouble = tournament.format === "double-elimination" || tournament.settings?.playoffFormat === "double-elimination";
-        const openSeries = (match, round, matchIndex) => {
-          setSelectedSeries({
-            ...match,
-            tournamentId: tournament.id,
-            tournamentName: tournament.name,
-            roundName: round.name,
-            matchNumber: matchIndex + 1,
-            sourceRef: { stageType: "bracket", matchId: match.id, tournamentId: tournament.id },
-          });
-          setSeriesDetailsBackPage("tournament-replay");
-          setPage("series-details");
-        };
         const compactCard = (match, round, matchIndex, connector = false) => (
           <div className="hltv-series-wrap-v267" key={match.id || `${round.id || round.name}-${matchIndex}`}>
             <LinkRow

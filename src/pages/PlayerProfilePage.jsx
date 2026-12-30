@@ -1,6 +1,6 @@
-import { EventLink, LinkedText, LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { EventLink, LinkedText, LinkRow, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
 import RatingScaleNote from "../components/RatingScaleNote.jsx";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { buildPlayerStatsForSide } from "../utils/sideStats.js";
 import { getPlayerMatchups } from "../utils/v19Insights.js";
 import { calculateTournamentSummary, getPlayerSeasonHonors } from "../utils/seasonEngine.js";
@@ -16,6 +16,8 @@ import {
 } from "../utils/playerIdentity.js";
 import { getSavedMatchTeamOutcome } from "../utils/matchOutcome.js";
 import { getHistoricalOpponentRank, getTournamentStageMetadata } from "../utils/statScopes.js";
+import PlayerProfileView from "../site/PlayerProfileView.jsx";
+import "../site/profiles.css";
 
 function clampSkill(value) {
   return Math.max(0, Math.min(100, Number(value) || 0));
@@ -105,6 +107,7 @@ function PlayerProfilePage({
   setTeamProfileBackPage,
   setSelectedPlayerName,
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const [profileSideFilter, setProfileSideFilter] = useState("all");
   const [expandedSkill, setExpandedSkill] = useState("");
 
@@ -217,6 +220,7 @@ if (!outcome) {
 
  matchResults.push({
   id: savedMatch.id,
+  savedMatch,
 
   matchName:
     savedMatch.matchName ||
@@ -247,6 +251,8 @@ if (!outcome) {
   tournamentRound: savedMatch.tournamentRound || savedMatch.tournamentMatch?.stageName || "",
   stageMetadata,
   playerTeamName,
+  opponentTeamName: completedMatch.teams[outcome.opponentIndex]?.name || "",
+  ownScore: [outcome.selectedTeamScore, outcome.opponentScore],
   opponentName: historicalOpponent.opponent?.name || "",
   opponentRank: historicalOpponent.rank,
   opponentRankingEvent: historicalOpponent.snapshot?.tournamentName || "",
@@ -577,6 +583,7 @@ const tournamentEventStats = [...tournamentEventGroups.entries()].map(([tourname
     name: archivedTournament?.name || rows.find((row) => row.tournamentName)?.tournamentName || "Tournament",
     tier: archivedTournament ? tournamentTierLabel(archivedTournament) : "",
     placement: archivedTournament && teamName ? getTournamentPlacement(archivedTournament, teamName) : "",
+    teamName,
     completedAt: archivedTournament?.completedAt || rows[0]?.completedAt || "",
     overall,
     groups,
@@ -1189,6 +1196,58 @@ const playerSkillRatings = [
     ],
   },
 ];
+
+if (publicSite) return (
+  <PlayerProfileView
+    key={playerName}
+    playerName={playerName}
+    normalizedName={normalizedPlayerName}
+    profile={selectedProfile}
+    displayName={profileDisplayName}
+    teamName={currentTeamName}
+    versions={playerVersions}
+    side={profileSideFilter}
+    setSide={setProfileSideFilter}
+    onBack={() => setPage(backPage)}
+    openWrapped={openWrapped}
+    onVersion={(name) => setSelectedPlayerName?.(name)}
+    onOpenMatch={(result) => {
+      // The saved record carries the id, so the match gets its own address and the browser's Back returns here.
+      setSelectedHistoryMatch(result.savedMatch);
+      setSummaryBackPage("previous-page");
+      setPage("history-summary");
+    }}
+    matches={matchResults}
+    form={{ matches: recentForm, rating: recentFormRating, adr: recentFormAdr }}
+    figures={{ rating: averageRating, adr: averageAdr, kd: careerKd }}
+    levels={[
+      { label: "KAST", value: `${averageKas.toFixed(1)}%`, number: averageKas, max: 100, okay: 60, great: 75, level: getKasLevel(averageKas) },
+      { label: "ADR", value: averageAdr.toFixed(1), number: averageAdr, max: 120, okay: 65, great: 80, level: getAdrLevel(averageAdr) },
+      { label: "Rating", value: averageRating.toFixed(2), number: averageRating, max: 1.5, okay: 0.9, great: 1.1, level: getRatingLevel(averageRating) },
+    ]}
+    tracked={hasTrackedAdvancedStats}
+    record={{ wins, losses, ties, winRate: winPercentage, kills: totals.kills, assists: totals.assists, deaths: totals.deaths }}
+    stages={stagePerformance}
+    opponents={rankedOpponentRows.length ? opponentStrengthStats : null}
+    unrankedMaps={unrankedOpponentMaps}
+    events={tournamentEventStats}
+    skills={playerSkillRatings}
+    expandedSkill={expandedSkill}
+    setExpandedSkill={setExpandedSkill}
+    sides={[
+      { id: "ct", ...trackedAdvancedTotals.ct, adr: careerCtAdr, kast: careerCtKast },
+      { id: "t", ...trackedAdvancedTotals.t, adr: careerTAdr, kast: careerTKast },
+    ]}
+    weapons={{ plants: trackedAdvancedTotals.bombPlants, defuses: trackedAdvancedTotals.bombDefuses, kills: careerWeaponKills }}
+    matchups={careerMatchups.map((matchup) => ({ ...matchup, versionLabel: matchup.versionLabel || getPlayerVersionLabel(findPlayerProfile(playerDatabase, matchup.name)) }))}
+    mvpCount={mvpCount}
+    awards={{ titles: tournamentChampionships, mvps: tournamentMvps, allStars: tournamentAllStars, evps: tournamentEvps }}
+    maps={playerMapStats}
+    highs={careerHighs}
+    honors={seasonHonors}
+    milestones={playerMilestones}
+  />
+);
 
 return (
   <section className="player-profile-page">

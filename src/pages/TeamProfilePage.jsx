@@ -1,4 +1,7 @@
-import { EventLink, LinkedText, LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { useContext } from "react";
+import { EventLink, LinkedText, LinkRow, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import TeamProfileView from "../site/TeamProfileView.jsx";
+import "../site/profiles.css";
 import { rankingTimestamp } from "../utils/rankingTime.js";
 import { countTournamentTitles, formatEventTime } from "../utils/tournamentProgress.js";
 import { getTeamComparison } from "../utils/matchInsights";
@@ -27,6 +30,7 @@ function TeamProfilePage({
   setSelectedHistoryMatch,
   setSummaryBackPage,
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const normalizedSelectedTeam =
     selectedTeamName.trim().toLowerCase();
 
@@ -747,6 +751,50 @@ const playoffHistory =
           tournament.completedAt,
       };
     });
+
+if (publicSite) return (
+  <TeamProfileView
+    key={selectedTeamName}
+    name={selectedTeamName}
+    onBack={() => setPage(backPage)}
+    openWrapped={openWrapped}
+    matches={teamMatches}
+    record={{ wins, losses, ties, roundsWon, roundsLost, roundDifference, winRate: winPercentage }}
+    bestMap={bestMap}
+    rating={ratingStats}
+    recentRating={recentRatingEvents}
+    titles={countTournamentTitles(tournamentHistory, selectedTeamName)}
+    honors={seasonHonors}
+    qualifications={upcomingQualifications}
+    advanced={teamAdvancedTotals.trackedMatches > 0 ? {
+      figures: [
+        ["ADR", teamAdr.toFixed(1)], ["KAST", `${teamKast.toFixed(1)}%`],
+        ["Opening duels", `${teamAdvancedTotals.openingKills}-${teamAdvancedTotals.openingDeaths}`], ["Opening duels won", `${teamOpeningSuccess.toFixed(1)}%`],
+        ["Rounds won after opening", `${teamOpeningConversion.toFixed(1)}%`], ["Trade kills", teamAdvancedTotals.tradeKills],
+        ["Clutches", `${teamAdvancedTotals.clutchesWon}/${teamAdvancedTotals.clutchAttempts}`],
+        ["Pistol rounds", `${teamAdvancedTotals.pistolWins}-${Math.max(0, teamAdvancedTotals.pistolRounds - teamAdvancedTotals.pistolWins)}`], ["Pistol rounds won", `${teamPistolPercentage.toFixed(1)}%`],
+        ["Won after planting", `${teamPostPlantConversion.toFixed(1)}%`], ["Retakes won", teamAdvancedTotals.retakeWins],
+        ["4K rounds", teamAdvancedTotals.multiKills.four], ["Aces", teamAdvancedTotals.multiKills.five],
+      ],
+      sides: [{ label: "CT", won: teamCtRoundPercentage, ...teamAdvancedTotals.ct }, { label: "T", won: teamTRoundPercentage, ...teamAdvancedTotals.t }],
+    } : null}
+    streaks={{ currentWinStreak, longestWinStreak, currentTournamentWinStreak, longestTournamentWinStreak }}
+    roster={rosterPlayers}
+    maps={mapStats}
+    opponents={headToHeadStats}
+    events={playoffHistory}
+    onOpenPlayer={(name) => {
+      setSelectedPlayerName(name);
+      setPlayerProfileBackPage("team-profile");
+      setPage("player-profile");
+    }}
+    onOpenMatch={(teamMatch) => {
+      setSelectedHistoryMatch(teamMatch.savedMatch);
+      setSummaryBackPage("previous-page"); // Returns to the section that was open.
+      setPage("history-summary");
+    }}
+  />
+);
 
 return (
   <section className="team-profile-page">

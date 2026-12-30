@@ -1,10 +1,14 @@
 import { TOURNAMENT_TIERS, tournamentTierLabel } from "../utils/tournamentTier.js";
-import { Fragment, useMemo, useState } from "react";
-import { LinkedText, LinkRow, MatchLink, TeamLink } from "../components/SiteLinks.jsx";
+import { Fragment, useContext, useMemo, useState } from "react";
+import { EventLink, LinkedText, LinkRow, MatchLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
 import { calculateTeamElo } from "../utils/teamElo.js";
 import { defaultTournamentRewards, normalizeTournamentRewards, tournamentPlacementAwards } from "../utils/tournamentRewards.js";
 import { QUALIFICATION_SCOPES, qualificationHistory, reserveTournamentSourceSlots } from "../utils/qualificationEngine.js";
 import FutureTournamentManager from "../components/FutureTournamentManager.jsx";
+import { Bracket, eventFacts, EventHero, Groups } from "../site/eventParts.jsx";
+import { plainSource } from "../site/events.js";
+import { MapPhoto, SectionHead, TeamTag } from "../site/parts.jsx";
+import "../site/tournaments.css";
 import {
   createTournamentStructure,
   getGroupStandings,
@@ -293,6 +297,54 @@ function GroupStage({
   );
 }
 
+// The current event on the public site.
+function PublicTournament({ tournament, matchHistory, setPage, backPage, onOpenStats, openSeries, seasonStore }) {
+  const { champion, qualificationReward: reward } = tournament;
+  const played = [...(tournament.groupStage?.groups || []), ...(tournament.rounds || [])].flatMap((stage) => (stage.matches || []).map((match, index) => ({ match, stage, index })));
+  const next = champion ? null : played.find(({ match }) => match.status === "In Progress") || played.find(({ match }) => match.team1 && match.team2 && match.status !== "Completed");
+  const lastMap = played.flatMap(({ match }) => match.games || []).at(-1)?.map;
+  const stats = <button type="button" className="ev-second" onClick={() => onOpenStats ? onOpenStats() : setPage("tournament-stats")}>Player stats</button>;
+  const rewards = tournament.rewardDefinition ? normalizeTournamentRewards(tournament.rewardDefinition, tournament.tier) : null;
+  const awards = rewards && tournament.status === "Completed" ? tournamentPlacementAwards(tournament) : [];
+  const target = reward?.targetTournamentId && (seasonStore?.futureTournaments || []).find((event) => event.id === reward.targetTournamentId);
+  const awarded = (target?.slots || []).filter((slot) => slot.sourceTournamentId === tournament.id && slot.team);
+  const places = reward?.slotsAwarded || 1;
+  const field = tournament.qualificationHistory || [];
+  const openGroup = (series, group, index) => openSeries(series, group.name, index, { stageType: "group", groupId: group.id, matchId: series.id, tournamentId: tournament.id });
+  const openBracket = (series, round, matchIndex) => openSeries(series, round.name, matchIndex, { stageType: "bracket", matchId: series.id, roundIndex: tournament.rounds.findIndex((item) => item.id === round.id), matchIndex, tournamentId: tournament.id });
+  return (
+    <div className="site-page events">
+      <button type="button" className="site-back" onClick={() => setPage(backPage)}>Home</button>
+      {champion ? <EventHero event={tournament} mvp={tournament.mvp} matchHistory={matchHistory} onOpenFinal={openBracket}>{stats}</EventHero> : (
+        <header className="ev-hero on-photo"><MapPhoto map={lastMap} small={false} /><div>
+          {next && <div className="ev-versus is-next"><TeamTag name={next.match.team1.name} size="is-bare" /><p>{next.match.status === "In Progress" ? <>{next.match.team1SeriesWins || 0}<span>{next.match.team2SeriesWins || 0}</span></> : <small>against</small>}</p><TeamTag name={next.match.team2.name} size="is-bare" /></div>}
+          <h1>{tournament.name}</h1>
+          {next && <p className="ev-hero-against">{next.match.status === "In Progress" ? "Being played" : "Up next"}: <TeamLink name={next.match.team1.name} /> against <TeamLink name={next.match.team2.name} />, {next.stage.name}</p>}
+          <p>{eventFacts(tournament)}</p>
+          <div className="ev-actions">{next && <button type="button" className="ev-main" onClick={() => (next.stage.teams ? openGroup : openBracket)(next.match, next.stage, next.index)}>See the series</button>}{stats}</div>
+        </div></header>
+      )}
+      <Bracket event={tournament} onOpen={openBracket} />
+      <Groups event={tournament} onOpen={openGroup} />
+      {rewards && <section className="ev-section">
+        <SectionHead title="Season points" />
+        <ol className="ev-rows is-wide">{[["champion", "Champion"], ["runnerUp", "Runner-up"], ["semifinal", "Top 4"]].flatMap(([key, label]) => {
+          const teams = awards.filter((award) => award.key === key).map((award) => award.team.name);
+          return (teams.length ? teams : [""]).map((name) => <li key={`${key}-${name}`}>{name ? <TeamTag name={name} /> : <i className="ev-seat is-big" />}<span><strong>{name ? <TeamLink name={name} /> : label}</strong>{name && <small>{label}</small>}</span><b>{rewards.placementPoints[key]}</b></li>);
+        })}</ol>
+      </section>}
+      {reward?.targetTournamentId && <section className="ev-section">
+        <SectionHead title="What comes next" />
+        <p>{reward.placement || "Champion"} earn{places === 1 ? "s" : ""} {places} place{places === 1 ? "" : "s"} in <EventLink id={reward.targetTournamentId} name={target?.name || reward.targetTournamentName || "the next event"} /></p>
+        {awarded.length > 0 && <ol className="ev-rows is-wide">{awarded.map((slot) => <li key={slot.id}><TeamTag name={slot.team.name} /><span><strong><TeamLink name={slot.team.name} /></strong><small><LinkedText>{plainSource(slot.sourcePlacement || slot.source || "Qualified")}</LinkedText></small></span></li>)}</ol>}
+      </section>}
+      {field.length > 0 && <details className="ev-more"><summary><span>How each team qualified</span><small>{field.length} teams{tournament.seedingMode && `, seeded by ${{ "rating-pots": "rating pots", manual: "hand", "manual-groups": "hand", elo: "team rating" }[tournament.seedingMode] || tournament.seedingMode}`}</small></summary>
+        <ul className="ev-seats">{field.map((slot) => <li key={slot.id}><div><TeamTag name={slot.team?.name} size="is-bare" /></div><strong><TeamLink name={slot.team?.name} /></strong><small><LinkedText>{plainSource(slot.source || slot.method)}</LinkedText>{slot.rankingPosition && !String(slot.source || "").includes(`#${slot.rankingPosition}`) ? ` #${slot.rankingPosition}` : ""}</small></li>)}</ul>
+      </details>}
+    </div>
+  );
+}
+
 function TournamentPage({
   tournament,
   setTournament,
@@ -311,6 +363,7 @@ function TournamentPage({
   tournamentHistory = [],
   readOnly = false,
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const [tournamentName, setTournamentName] = useState("");
   const [teamCount, setTeamCount] = useState(8);
   const [tournamentTier, setTournamentTier] = useState("B");
@@ -567,6 +620,19 @@ function TournamentPage({
     setSeasonStore((current) => ({ ...current, futureTournaments: (current.futureTournaments || []).map((candidate) => candidate.id === event.id ? { ...candidate, status: "Field Locked" } : candidate) }));
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
+
+  if (publicSite && !tournament) return (
+    <div className="site-page events">
+      <button type="button" className="site-back" onClick={() => setPage(backPage)}>Home</button>
+      <h1 className="site-title">No event right now</h1>
+      <button type="button" className="site-button" onClick={() => setPage("tournament-history")}>See past tournaments</button>
+    </div>
+  );
+  if (publicSite) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} openSeries={(series, roundName, matchIndex, sourceRef) => {
+    setSelectedSeries({ ...series, tournamentId: tournament.id, tournamentName: tournament.name, roundName, matchNumber: matchIndex + 1, sourceRef });
+    setSeriesDetailsBackPage("tournament");
+    setPage("series-details");
+  }} />;
 
   if (!tournament && readOnly) {
     return (

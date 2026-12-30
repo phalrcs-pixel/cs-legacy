@@ -3,10 +3,10 @@
 /* Profile pages reorder their sections on phones; the banner stays right under Back. */
 .public-portal-content-v17 :is(.player-profile-page, .team-profile-page) > .pw { order: 0; flex: none; }
 button.pw { cursor: pointer; } button.pw:hover { background: var(--pw-bg); transform: none; } button.pw:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.pw-art { position: absolute; z-index: 1; top: 16px; left: 18px; width: 60px; height: 60px; } .pw-art :is(.team-tag, .player-face).is-bare { width: 100%; height: 100%; border-radius: 50%; background: #24262b; } .pw-art .team-tag.is-bare img { inset: 17%; width: 66%; height: 66%; }
+.pw-art { position: absolute; z-index: 1; top: 16px; left: 18px; width: 60px; height: 60px; } .pw-art :is(.team-tag, .player-face).is-bare { width: 100%; height: 100%; border-radius: 50%; background: var(--badge); } .pw-art .team-tag.is-bare img { inset: 17%; width: 66%; height: 66%; }
 .pw-body { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 18px 18px 16px; }
 .pw-who { display: flex; align-items: center; min-height: 58px; padding-left: 74px; font-weight: 700; }
-.pw-title { display: block; margin-top: 8px; color: var(--pw-accent); font: 750 min(54px, calc((100cqw - 36px) / var(--pw-word) * .96))/.98 var(--display); letter-spacing: -.035em; text-wrap: balance; }
+.pw-title { display: block; margin-top: 8px; color: var(--pw-accent); font: 750 min(var(--pw-most, 54px), calc((100cqw - 36px) / var(--pw-word) * .96))/.98 var(--display); letter-spacing: -.035em; text-wrap: balance; }
 .pw-tagline { margin-top: 12px; font-size: 17px; font-weight: 700; }
 .pw-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: auto; }
 .pw-figures { display: grid; gap: 2px; font-size: 15px; } .pw-figures b { font-size: 20px; font-variant-numeric: tabular-nums; }

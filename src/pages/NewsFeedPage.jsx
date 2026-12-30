@@ -1,4 +1,7 @@
-import { LinkedText, LinkRow } from "../components/SiteLinks.jsx";
+import { LinkedText, LinkRow, SiteLinksContext } from "../components/SiteLinks.jsx";
+import { MapPhoto, PlayerFace, TeamTag } from "../site/parts.jsx";
+import { Empty, PageHead } from "../site/rankings.jsx";
+import { rankingTimestamp } from "../utils/rankingTime.js";
 import { formatEventTime, getSavedMatchMvpName } from "../utils/tournamentProgress.js";
 import { calculateTournamentSummary } from "../utils/seasonEngine.js";
 import {
@@ -9,7 +12,7 @@ import { getCanonicalPlayerKey } from "../utils/playerCareerStats.js";
 import { sortMatchesChronologically } from "../utils/matchOrdering.js";
 import { getMatchHighlights } from "../utils/v19Insights.js";
 import { getPlayerDisplayName, getPlayerIdentityFields, getPlayerVersionLabel } from "../utils/playerIdentity.js";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
   buildV25NewsStories,
   buildCompetitionNewsStories,
@@ -72,6 +75,26 @@ const PLAYER_MILESTONES = {
   ],
 };
 
+// Whose picture goes with a story, and the map it was decided on when there is one.
+function storyPicture(news, { teams, matches, byDate }, forLead = false) {
+  const player = news.playerName || news.linkPlayers?.[0];
+  const saved = news.savedMatch || (["milestone", "mvp", "career-leader", "streak", "streak-ended"].includes(news.type) ? byDate.get(news.date) : null);
+  const inMatch = player && saved?.match?.players?.find((item) => item.name === player);
+  const team = inMatch ? saved.match.teams?.find((item) => item.id === inMatch.teamId)?.name : teams.get(player);
+  const eventId = news.tournament?.id, date = rankingTimestamp(news.date);
+  // A story about a team alone, such as a climb in the rankings, stands on the last map they had played by then.
+  const lastPlayed = forLead && news.teamName && matches.findLast((item) => item.match?.teams?.some((side) => side.name === news.teamName) && rankingTimestamp(item.completedAt) <= date);
+  return {
+    map: saved?.map || lastPlayed?.map || news.series?.games?.findLast((game) => game.winner)?.map || (eventId && matches.findLast((match) => match.tournamentId === eventId)?.map),
+    player, team: player ? team : news.teamName || saved?.winnerName || news.series?.winner?.name || news.tournament?.champion?.name,
+  };
+}
+// "s1mple (2021 · NAVI)" reads "s1mple (NAVI 2021)", which also makes the team a link. Other dots become commas.
+const plainNews = (text) => String(text || "").replace(/\((\d{4}) · ([^)]+)\)/g, "($2 $1)").replace(/ [•·] /g, ", ");
+const newsDay = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" });
+const NewsDate = ({ value }) => { const at = rankingTimestamp(value); return <time title={formatEventTime(value)}>{Number.isFinite(at) ? newsDay.format(at) : ""}</time>; };
+const StoryFace = ({ player, team, size }) => (player ? <PlayerFace player={player} team={team} size={size} /> : <TeamTag name={team} size={size} />);
+
 function NewsFeedPage({
   matchHistory,
   tournamentHistory,
@@ -94,6 +117,7 @@ function NewsFeedPage({
   seasonStore = null,
   publicView = false,
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const newsItems = [];
   const [category, setCategory] = useState("all");
   const [headlineIndex, setHeadlineIndex] = useState(0);
@@ -674,10 +698,11 @@ tournament,
   const topHeadline = topHeadlines[headlineIndex % Math.max(1, topHeadlines.length)] || sortedNews[0];
 
   useEffect(() => {
-    if (topHeadlines.length <= 1) return undefined;
+    // With thousands of stories open below, each turn would redraw them all, so the public page holds still.
+    if (topHeadlines.length <= 1 || (publicSite && showAllStories)) return undefined;
     const timer = window.setInterval(() => setHeadlineIndex((current) => (current + 1) % topHeadlines.length), 7000);
     return () => window.clearInterval(timer);
-  }, [topHeadlines.length]);
+  }, [topHeadlines.length, publicSite, showAllStories]);
 
   function togglePinned(id) {
     setPinnedIds((current) => {
@@ -824,6 +849,37 @@ if (
     "tournament-replay"
   );
 }
+}
+
+if (publicSite) {
+  const sources = {
+    matches: chronologicalMatches,
+    byDate: new Map(chronologicalMatches.map((match) => [match.completedAt, match])),
+    teams: new Map(chronologicalMatches.flatMap(({ match }) => (match?.players || []).map((player) => [player.name, match.teams?.find((team) => team.id === player.teamId)?.name]))),
+  };
+  const lead = topHeadline && storyPicture(topHeadline, sources, true);
+  const listed = topHeadline ? filteredNews.filter((news) => news.id !== topHeadline.id) : [];
+  return (
+    <div className="site-page rk">
+      <PageHead title="News" onBack={() => setPage("home")} />
+      {!topHeadline ? <Empty>No news yet.</Empty> : <>
+        <LinkRow className="rk-first rk-hero rk-lead on-photo" label={topHeadline.headline} onOpen={() => openNewsItem(topHeadline)}>
+          <MapPhoto map={lead.map} small={false} /><div className="rk-art"><StoryFace {...lead} size="is-bare" /></div>
+          <div className="rk-words"><p><NewsDate value={topHeadline.date} /></p><h2><LinkedText player={topHeadline.linkPlayers || topHeadline.playerName}>{plainNews(topHeadline.headline)}</LinkedText></h2><p><LinkedText player={topHeadline.linkPlayers}>{plainNews(topHeadline.description)}</LinkedText></p></div>
+        </LinkRow>
+        <div className="rk-turn" role="group" aria-label="Top headlines">
+          {topHeadlines.map((item, index) => <button type="button" className="rk-dot" aria-pressed={index === headlineIndex % topHeadlines.length} onClick={() => setHeadlineIndex(index)} key={item.id} aria-label={`Headline ${index + 1}`} />)}
+          <button type="button" className="site-more" onClick={() => togglePinned(topHeadline.id)}>{pinnedIds.includes(topHeadline.id) ? "Unpin" : "Pin"}</button>
+        </div>
+        <nav className="site-tabs" aria-label="News categories">{NEWS_CATEGORIES.map(([value, label]) => <button type="button" aria-pressed={category === value} onClick={() => setCategory(value)} key={value}>{label}</button>)}</nav>
+        {!listed.length ? <Empty>Nothing here yet.</Empty> : <ol className="rk-news">{listed.slice(0, showAllStories ? undefined : 12).map((news) => <li key={news.id}><LinkRow className="rk-story" label={news.headline} onOpen={() => openNewsItem(news)}>
+          <NewsDate value={news.date} /><StoryFace {...storyPicture(news, sources)} />
+          <span className="rk-name"><strong><LinkedText player={news.linkPlayers || news.playerName}>{plainNews(news.headline)}</LinkedText></strong><small><LinkedText player={news.linkPlayers}>{plainNews(news.description)}</LinkedText></small></span>
+        </LinkRow></li>)}</ol>}
+        {listed.length > 12 && <button type="button" className="site-button is-quiet" onClick={() => setShowAllStories((shown) => !shown)}>{showAllStories ? "Show the latest 12" : `Show all ${listed.length.toLocaleString()} stories`}</button>}
+      </>}
+    </div>
+  );
 }
 
 return (

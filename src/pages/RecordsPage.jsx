@@ -9,7 +9,10 @@ import {
 import { getBiggestUpsets } from "../utils/v21MatchIntelligence.js";
 import { getPlayerDisplayName, getPlayerIdentityFields, getPlayerVersionLabel } from "../utils/playerIdentity.js";
 import { buildMatchHistoryEntries } from "../utils/seriesHistory.js";
-import { LinkedText, LinkRow, MatchLink, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { LinkedText, LinkRow, MatchLink, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import { MapPhoto, PlayerFace, SectionHead, TeamTag } from "../site/parts.jsx";
+import { Empty, PageHead } from "../site/rankings.jsx";
+import { useContext } from "react";
 
 function playerHolder(player) {
   if (!player) return undefined;
@@ -19,6 +22,9 @@ function playerHolder(player) {
 
 const teamHolder = (team) => (team ? <TeamLink name={team.name} /> : undefined);
 const matchDetail = (record) => (record ? <LinkedText>{record.matchName}</LinkedText> : undefined);
+
+// "Most Career Kills" as "Most career kills", leaving ADR, MVPs and 4K alone.
+const plainTitle = (title) => title.split(" ").map((word, index) => (index && /^[A-Z][a-z]+$/.test(word) ? word.toLowerCase() : word)).join(" ");
 
 function RecordsPage({
   matchHistory,
@@ -31,6 +37,7 @@ function RecordsPage({
   setSelectedHistoryMatch,
   setSummaryBackPage,
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const playerRecords = {};
   const teamRecords = {};
 
@@ -285,6 +292,67 @@ function RecordsPage({
     setPage("team-profile");
   }
 
+  // Each record once, for the admin cards and the public page.
+  const careerRecords = [
+    { icon: "🎯", title: "Most Career Kills", value: mostKills ? `${mostKills.kills.toLocaleString()} kills` : "N/A", holder: playerHolder(mostKills), onClick: () => openPlayer(mostKills), featured: true, player: mostKills, number: mostKills?.kills?.toLocaleString() },
+    { icon: "🤝", title: "Most Career Assists", value: mostAssists ? `${mostAssists.assists.toLocaleString()} assists` : "N/A", holder: playerHolder(mostAssists), onClick: () => openPlayer(mostAssists), player: mostAssists, number: mostAssists?.assists?.toLocaleString() },
+    { icon: "⭐", title: "Most Match MVPs", value: mostMvps ? `${mostMvps.mvps} MVPs` : "N/A", holder: playerHolder(mostMvps), onClick: () => openPlayer(mostMvps), player: mostMvps, number: mostMvps?.mvps?.toLocaleString() },
+    { icon: "⚡", title: "Most Opening Kills", value: mostOpenings ? `${mostOpenings.openingKills} openings` : "N/A", holder: playerHolder(mostOpenings), onClick: () => openPlayer(mostOpenings), player: mostOpenings, number: mostOpenings?.openingKills?.toLocaleString() },
+    { icon: "🔁", title: "Most Trade Kills", value: mostTrades ? `${mostTrades.tradeKills} trades` : "N/A", holder: playerHolder(mostTrades), onClick: () => openPlayer(mostTrades), player: mostTrades, number: mostTrades?.tradeKills?.toLocaleString() },
+    { icon: "🧊", title: "Most Clutches", value: mostClutches ? `${mostClutches.clutches} clutches` : "N/A", holder: playerHolder(mostClutches), onClick: () => openPlayer(mostClutches), player: mostClutches, number: mostClutches?.clutches?.toLocaleString() },
+    { icon: "4", title: "Most Career 4K Rounds", value: mostFourKs ? `${mostFourKs.fourKillRounds} 4Ks` : "N/A", holder: playerHolder(mostFourKs), onClick: () => openPlayer(mostFourKs), player: mostFourKs, number: mostFourKs?.fourKillRounds?.toLocaleString() },
+    { icon: "5", title: "Most Career Aces", value: mostAces ? `${mostAces.aces} aces` : "N/A", holder: playerHolder(mostAces), onClick: () => openPlayer(mostAces), player: mostAces, number: mostAces?.aces?.toLocaleString() },
+  ];
+  const matchRecords = [
+    { icon: "🔥", title: "Most Kills in a Match", value: singleMatchRecords.kills ? `${singleMatchRecords.kills.value} kills` : "N/A", holder: playerHolder(singleMatchRecords.kills?.player), detail: matchDetail(singleMatchRecords.kills), onClick: () => openMatch(singleMatchRecords.kills), player: singleMatchRecords.kills?.player, number: singleMatchRecords.kills?.value, saved: singleMatchRecords.kills?.savedMatch },
+    { icon: "📈", title: "Highest Match Rating", value: singleMatchRecords.rating ? Number(singleMatchRecords.rating.value).toFixed(2) : "N/A", holder: playerHolder(singleMatchRecords.rating?.player), detail: matchDetail(singleMatchRecords.rating), onClick: () => openMatch(singleMatchRecords.rating), player: singleMatchRecords.rating?.player, number: singleMatchRecords.rating && Number(singleMatchRecords.rating.value).toFixed(2), saved: singleMatchRecords.rating?.savedMatch },
+    { icon: "💥", title: "Highest Match ADR", value: singleMatchRecords.adr ? Number(singleMatchRecords.adr.value).toFixed(1) : "N/A", holder: playerHolder(singleMatchRecords.adr?.player), detail: matchDetail(singleMatchRecords.adr), onClick: () => openMatch(singleMatchRecords.adr), player: singleMatchRecords.adr?.player, number: singleMatchRecords.adr && Number(singleMatchRecords.adr.value).toFixed(1), saved: singleMatchRecords.adr?.savedMatch },
+    { icon: "⚡", title: "Most Opening Kills in a Match", value: singleMatchRecords.openingKills ? `${singleMatchRecords.openingKills.value} openings` : "N/A", holder: playerHolder(singleMatchRecords.openingKills?.player), detail: matchDetail(singleMatchRecords.openingKills), onClick: () => openMatch(singleMatchRecords.openingKills), player: singleMatchRecords.openingKills?.player, number: singleMatchRecords.openingKills?.value, saved: singleMatchRecords.openingKills?.savedMatch },
+    { icon: "🧊", title: "Most Clutches in a Match", value: singleMatchRecords.clutches ? `${singleMatchRecords.clutches.value} clutches` : "N/A", holder: playerHolder(singleMatchRecords.clutches?.player), detail: matchDetail(singleMatchRecords.clutches), onClick: () => openMatch(singleMatchRecords.clutches), player: singleMatchRecords.clutches?.player, number: singleMatchRecords.clutches?.value, saved: singleMatchRecords.clutches?.savedMatch },
+    { icon: "5", title: "Most Aces in a Match", value: singleMatchRecords.aces ? `${singleMatchRecords.aces.value} aces` : "N/A", holder: playerHolder(singleMatchRecords.aces?.player), detail: matchDetail(singleMatchRecords.aces), onClick: () => openMatch(singleMatchRecords.aces), player: singleMatchRecords.aces?.player, number: singleMatchRecords.aces?.value, saved: singleMatchRecords.aces?.savedMatch },
+  ];
+  const teamRecordsList = [
+    { icon: "⚔️", title: "Most Match Wins", value: mostWins ? `${mostWins.wins} wins` : "N/A", holder: teamHolder(mostWins), onClick: () => openTeam(mostWins), team: mostWins, number: mostWins?.wins },
+    { icon: "🏆", title: "Most Tournament Titles", value: mostTournamentWins ? `${mostTournamentWins.tournaments} titles` : "N/A", holder: teamHolder(mostTournamentWins), onClick: () => openTeam(mostTournamentWins), team: mostTournamentWins, number: mostTournamentWins?.tournaments },
+    { icon: "🔥", title: "Longest Win Streak", value: longestWinStreak ? `${longestWinStreak.best} matches` : "N/A", holder: teamHolder(longestWinStreak), onClick: () => openTeam(longestWinStreak), team: longestWinStreak, number: longestWinStreak?.best },
+    { icon: "🏆", title: "Longest Series Win Streak", value: longestSeriesWinStreak ? `${longestSeriesWinStreak.best} series` : "N/A", holder: teamHolder(longestSeriesWinStreak), detail: "Consecutive completed tournament series wins", onClick: () => openTeam(longestSeriesWinStreak), team: longestSeriesWinStreak, number: longestSeriesWinStreak?.best },
+  ];
+
+  if (publicSite) {
+    const [mainRecord, ...otherMatchRecords] = matchRecords.filter((record) => record.saved);
+    // Two records from the same map would show the same photo side by side, so the second goes without.
+    const photo = (record, index) => (record.saved.map === (index ? otherMatchRecords[index - 1] : mainRecord).saved.map ? null : <MapPhoto map={record.saved.map} />);
+    const face = ({ player, team }, size = "") => (player ? <PlayerFace player={player} team={player.teamName} size={size} /> : <TeamTag name={team.name} size={size} />);
+    const holder = ({ player, team }) => (player ? <PlayerLink name={player.name}>{getPlayerDisplayName(player)}</PlayerLink> : <TeamLink name={team.name} />);
+    const club = ({ player }) => <TeamLink name={player.teamName} />;
+    const line = (record) => <LinkRow key={record.title} className="rk-row rk-record" label={`Open ${plainTitle(record.title)}`} onOpen={record.onClick}>
+      {face(record)}<span className="rk-name"><small>{plainTitle(record.title)}</small><strong>{holder(record)}</strong>{record.player && <small>{club(record)}</small>}</span><b>{record.number}</b>
+    </LinkRow>;
+    const held = (records) => records.filter((record) => record.player || record.team);
+    return (
+      <div className="site-page rk">
+        <PageHead title="Records" onBack={() => setPage("home")} />
+        {!players.length && !teams.length ? <Empty>No records yet.</Empty> : <>
+          {mainRecord && <LinkRow className="rk-first rk-hero on-photo" label={`Open ${plainTitle(mainRecord.title)}`} onOpen={mainRecord.onClick}>
+            <MapPhoto map={mainRecord.saved.map} small={false} /><div className="rk-art">{face(mainRecord, "is-bare")}</div>
+            <div className="rk-words"><p>{plainTitle(mainRecord.title)}</p><h2>{holder(mainRecord)}</h2><p>{club(mainRecord)}</p><p>{mainRecord.detail}</p></div><p className="rk-number">{mainRecord.number}</p>
+          </LinkRow>}
+          {otherMatchRecords.length > 0 && <ol className="rk-tiles">{otherMatchRecords.map((record, index) => <li key={record.title}><LinkRow className="rk-tile on-photo" label={`Open ${plainTitle(record.title)}`} onOpen={record.onClick}>
+            {photo(record, index)}<p className="rk-tile-top">{face(record, "is-big")}<b>{record.number}</b></p><p>{plainTitle(record.title)}</p><h3>{holder(record)}</h3><p>{club(record)}</p><small>{record.detail}</small>
+          </LinkRow></li>)}</ol>}
+          <section><SectionHead title="Careers" /><div className="rk-pairs">{held(careerRecords).map((record) => line(record))}</div></section>
+          <section><SectionHead title="Teams" /><div className="rk-pairs">{held(teamRecordsList).map((record) => line(record))}</div></section>
+          {biggestUpsets.length > 0 && <section><SectionHead title="Biggest upsets" /><ol className="rk-upsets">{biggestUpsets.map((upset, index) => <li className="rk-row" key={`${upset.seriesKey || upset.date}-${upset.winner}-${index}`}>
+            <em>{index + 1}</em><span className="rk-both"><TeamTag name={upset.winner} /><TeamTag name={upset.opponent} /></span>
+            <span className="rk-name"><strong><TeamLink name={upset.winner} /> beat <TeamLink name={upset.opponent} /></strong><small><MatchLink id={upsetMatchId(upset)}>{upset.stage || "Match"}</MatchLink>{upset.description ? <>, <LinkedText>{upset.description}</LinkedText></> : null}. Upset score {upset.score} of 10</small></span>
+            <b>{upset.winChance.toFixed(1)}%<small>chance to win</small></b>
+          </li>)}</ol></section>}
+          <RatingScaleNote />
+        </>}
+      </div>
+    );
+  }
+
   return (
     <section className="records-page">
       <div className="records-top-bar">
@@ -314,14 +382,7 @@ function RecordsPage({
             </div>
 
             <div className="records-featured-grid records-expanded-grid">
-              <RecordCard icon="🎯" title="Most Career Kills" value={mostKills ? `${mostKills.kills.toLocaleString()} kills` : "N/A"} holder={playerHolder(mostKills)} featured onClick={() => openPlayer(mostKills)} />
-              <RecordCard icon="🤝" title="Most Career Assists" value={mostAssists ? `${mostAssists.assists.toLocaleString()} assists` : "N/A"} holder={playerHolder(mostAssists)} onClick={() => openPlayer(mostAssists)} />
-              <RecordCard icon="⭐" title="Most Match MVPs" value={mostMvps ? `${mostMvps.mvps} MVPs` : "N/A"} holder={playerHolder(mostMvps)} onClick={() => openPlayer(mostMvps)} />
-              <RecordCard icon="⚡" title="Most Opening Kills" value={mostOpenings ? `${mostOpenings.openingKills} openings` : "N/A"} holder={playerHolder(mostOpenings)} onClick={() => openPlayer(mostOpenings)} />
-              <RecordCard icon="🔁" title="Most Trade Kills" value={mostTrades ? `${mostTrades.tradeKills} trades` : "N/A"} holder={playerHolder(mostTrades)} onClick={() => openPlayer(mostTrades)} />
-              <RecordCard icon="🧊" title="Most Clutches" value={mostClutches ? `${mostClutches.clutches} clutches` : "N/A"} holder={playerHolder(mostClutches)} onClick={() => openPlayer(mostClutches)} />
-              <RecordCard icon="4" title="Most Career 4K Rounds" value={mostFourKs ? `${mostFourKs.fourKillRounds} 4Ks` : "N/A"} holder={playerHolder(mostFourKs)} onClick={() => openPlayer(mostFourKs)} />
-              <RecordCard icon="5" title="Most Career Aces" value={mostAces ? `${mostAces.aces} aces` : "N/A"} holder={playerHolder(mostAces)} onClick={() => openPlayer(mostAces)} />
+              {careerRecords.map((record) => <RecordCard key={record.title} {...record} />)}
             </div>
           </section>
 
@@ -332,12 +393,7 @@ function RecordsPage({
             </div>
 
             <div className="records-grid records-expanded-grid">
-              <RecordCard icon="🔥" title="Most Kills in a Match" value={singleMatchRecords.kills ? `${singleMatchRecords.kills.value} kills` : "N/A"} holder={playerHolder(singleMatchRecords.kills?.player)} detail={matchDetail(singleMatchRecords.kills)} onClick={() => openMatch(singleMatchRecords.kills)} />
-              <RecordCard icon="📈" title="Highest Match Rating" value={singleMatchRecords.rating ? Number(singleMatchRecords.rating.value).toFixed(2) : "N/A"} holder={playerHolder(singleMatchRecords.rating?.player)} detail={matchDetail(singleMatchRecords.rating)} onClick={() => openMatch(singleMatchRecords.rating)} />
-              <RecordCard icon="💥" title="Highest Match ADR" value={singleMatchRecords.adr ? Number(singleMatchRecords.adr.value).toFixed(1) : "N/A"} holder={playerHolder(singleMatchRecords.adr?.player)} detail={matchDetail(singleMatchRecords.adr)} onClick={() => openMatch(singleMatchRecords.adr)} />
-              <RecordCard icon="⚡" title="Most Opening Kills in a Match" value={singleMatchRecords.openingKills ? `${singleMatchRecords.openingKills.value} openings` : "N/A"} holder={playerHolder(singleMatchRecords.openingKills?.player)} detail={matchDetail(singleMatchRecords.openingKills)} onClick={() => openMatch(singleMatchRecords.openingKills)} />
-              <RecordCard icon="🧊" title="Most Clutches in a Match" value={singleMatchRecords.clutches ? `${singleMatchRecords.clutches.value} clutches` : "N/A"} holder={playerHolder(singleMatchRecords.clutches?.player)} detail={matchDetail(singleMatchRecords.clutches)} onClick={() => openMatch(singleMatchRecords.clutches)} />
-              <RecordCard icon="5" title="Most Aces in a Match" value={singleMatchRecords.aces ? `${singleMatchRecords.aces.value} aces` : "N/A"} holder={playerHolder(singleMatchRecords.aces?.player)} detail={matchDetail(singleMatchRecords.aces)} onClick={() => openMatch(singleMatchRecords.aces)} />
+              {matchRecords.map((record) => <RecordCard key={record.title} {...record} />)}
             </div>
           </section>
 
@@ -373,10 +429,7 @@ function RecordsPage({
             </div>
 
             <div className="records-grid">
-              <RecordCard icon="⚔️" title="Most Match Wins" value={mostWins ? `${mostWins.wins} wins` : "N/A"} holder={teamHolder(mostWins)} onClick={() => openTeam(mostWins)} />
-              <RecordCard icon="🏆" title="Most Tournament Titles" value={mostTournamentWins ? `${mostTournamentWins.tournaments} titles` : "N/A"} holder={teamHolder(mostTournamentWins)} onClick={() => openTeam(mostTournamentWins)} />
-              <RecordCard icon="🔥" title="Longest Win Streak" value={longestWinStreak ? `${longestWinStreak.best} matches` : "N/A"} holder={teamHolder(longestWinStreak)} onClick={() => openTeam(longestWinStreak)} />
-              <RecordCard icon="🏆" title="Longest Series Win Streak" value={longestSeriesWinStreak ? `${longestSeriesWinStreak.best} series` : "N/A"} holder={teamHolder(longestSeriesWinStreak)} detail="Consecutive completed tournament series wins" onClick={() => openTeam(longestSeriesWinStreak)} />
+              {teamRecordsList.map((record) => <RecordCard key={record.title} {...record} />)}
             </div>
           </section>
         </>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import {
   activateSeasonInStore,
   analyzeSeasonReadiness,
@@ -15,7 +15,11 @@ import { tournamentTierLabel } from "../utils/tournamentTier.js";
 import { calculateTeamElo } from "../utils/teamElo.js";
 import { buildPlayerCareerLeaderboard } from "../utils/playerCareerStats.js";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
-import { LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { EventLink, LinkRow, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import { EventTile, Places } from "../site/eventParts.jsx";
+import { eventDay, finalOf, finalPhotos, plainSource, takenSlots } from "../site/events.js";
+import { MapPhoto, PlayerFace, SectionHead, TeamTag } from "../site/parts.jsx";
+import "../site/tournaments.css";
 
 // "2021 · NAVI" beside a player opens that player's team.
 function VersionTeam({ player }) {
@@ -60,13 +64,54 @@ function ScoreComponent({ label, weight, value }) {
   );
 }
 
-function PlayerMini({ player, scoreLabel = "Score", awardType = "overall" }) {
-  if (!player) return <span className="season-empty-inline">Not enough qualified data</span>;
-  const score = player.awardScore ?? player.seasonScore;
+// How a player's award score is made up.
+function AwardBreakdown({ player, awardType, plain = false }) {
   const breakdown = player.awardBreakdown || player.seasonScoreBreakdown || null;
   const isSeason = Boolean(player.seasonScoreBreakdown);
   const isImproved = awardType === "improved";
   const isImpact = awardType === "impact";
+  if (!breakdown) return null;
+  return (
+    <div className="season-award-breakdown">
+      <div className="season-score-components">
+        {isImproved ? (
+          <>
+            <ScoreComponent label="Rating improvement" weight="60%" value={breakdown.ratingImprovement} />
+            <ScoreComponent label="ADR improvement" weight="20%" value={breakdown.adrImprovement} />
+            <ScoreComponent label="K/D improvement" weight="10%" value={breakdown.kdImprovement} />
+            <ScoreComponent label="KAST improvement" weight="10%" value={breakdown.kastImprovement} />
+          </>
+        ) : isImpact ? (
+          <>
+            <ScoreComponent label="Round Swing rank" weight="80%" value={breakdown.roundSwing} />
+            <ScoreComponent label="Rating rank" weight="20%" value={breakdown.rating} />
+          </>
+        ) : isSeason ? (
+          <>
+            <ScoreComponent label="Performance" weight="60%" value={breakdown.performance} />
+            <ScoreComponent label="Longevity" weight="10%" value={breakdown.longevity} />
+            <ScoreComponent label="Tournament résumé" weight="15%" value={breakdown.resume} />
+            <ScoreComponent label="Playoff / high-stakes" weight="10%" value={breakdown.playoff} />
+            <ScoreComponent label="Opponent strength" weight="5%" value={breakdown.schedule} />
+          </>
+        ) : breakdown.components?.length ? (
+          <>{breakdown.components.map((component) => <ScoreComponent key={component.label} label={component.label} weight={`${Math.round(component.weight * 100)}%`} value={component.value} />)}</>
+        ) : (
+          <>
+            <ScoreComponent label="Performance" weight="60%" value={breakdown.performance} />
+            <ScoreComponent label="Volume / consistency" weight="20%" value={breakdown.volumeConsistency} />
+            <ScoreComponent label="Tournament résumé" weight="20%" value={breakdown.accomplishments} />
+          </>
+        )}
+      </div>
+      <small className="season-award-metrics">{plain ? plainSource(awardMetricLine(player, awardType)) : awardMetricLine(player, awardType)}</small>
+    </div>
+  );
+}
+
+function PlayerMini({ player, scoreLabel = "Score", awardType = "overall" }) {
+  if (!player) return <span className="season-empty-inline">Not enough qualified data</span>;
+  const score = player.awardScore ?? player.seasonScore;
   return (
     <div className="season-award-player season-award-player-detailed">
       <div className="season-award-player-main">
@@ -76,42 +121,7 @@ function PlayerMini({ player, scoreLabel = "Score", awardType = "overall" }) {
         </div>
         <div className="season-score-badge"><small>{scoreLabel}</small><b>{score != null ? fmt(score, 1) : fmt(player.rating)}</b></div>
       </div>
-      {breakdown && (
-        <div className="season-award-breakdown">
-          <div className="season-score-components">
-            {isImproved ? (
-              <>
-                <ScoreComponent label="Rating improvement" weight="60%" value={breakdown.ratingImprovement} />
-                <ScoreComponent label="ADR improvement" weight="20%" value={breakdown.adrImprovement} />
-                <ScoreComponent label="K/D improvement" weight="10%" value={breakdown.kdImprovement} />
-                <ScoreComponent label="KAST improvement" weight="10%" value={breakdown.kastImprovement} />
-              </>
-            ) : isImpact ? (
-              <>
-                <ScoreComponent label="Round Swing rank" weight="80%" value={breakdown.roundSwing} />
-                <ScoreComponent label="Rating rank" weight="20%" value={breakdown.rating} />
-              </>
-            ) : isSeason ? (
-              <>
-                <ScoreComponent label="Performance" weight="60%" value={breakdown.performance} />
-                <ScoreComponent label="Longevity" weight="10%" value={breakdown.longevity} />
-                <ScoreComponent label="Tournament résumé" weight="15%" value={breakdown.resume} />
-                <ScoreComponent label="Playoff / high-stakes" weight="10%" value={breakdown.playoff} />
-                <ScoreComponent label="Opponent strength" weight="5%" value={breakdown.schedule} />
-              </>
-            ) : breakdown.components?.length ? (
-              <>{breakdown.components.map((component) => <ScoreComponent key={component.label} label={component.label} weight={`${Math.round(component.weight * 100)}%`} value={component.value} />)}</>
-            ) : (
-              <>
-                <ScoreComponent label="Performance" weight="60%" value={breakdown.performance} />
-                <ScoreComponent label="Volume / consistency" weight="20%" value={breakdown.volumeConsistency} />
-                <ScoreComponent label="Tournament résumé" weight="20%" value={breakdown.accomplishments} />
-              </>
-            )}
-          </div>
-          <small className="season-award-metrics">{awardMetricLine(player, awardType)}</small>
-        </div>
-      )}
+      <AwardBreakdown player={player} awardType={awardType} />
     </div>
   );
 }
@@ -156,6 +166,36 @@ function AwardCard({ icon, label, player, calculatedPlayer, race = [], scoreLabe
   );
 }
 
+// One award on the public site: who leads it, then how the score is made and who is close.
+function PublicAward({ label, player, calculatedPlayer, race, scoreLabel, awardType, expanded, onToggle, onPlayer, limit, onToggleLimit }) {
+  const score = player ? player.awardScore ?? player.seasonScore : null;
+  return (
+    <li className={`ev-award ${expanded ? "is-open" : ""}`}>
+      {player && <div className="ev-picture"><PlayerFace player={player} team={player.teamName} size="is-bare" /></div>}
+      <div className="ev-award-body">
+        <h3>{label}</h3>
+        {player ? <>
+          <p className="ev-award-who"><strong><PlayerLink name={player.name}>{getPlayerDisplayName(player)}</PlayerLink></strong><b title={scoreLabel}>{score != null ? fmt(score, 1) : fmt(player.rating)}</b></p>
+          <small><VersionTeam player={player} />, {player.maps} maps, {fmt(player.rating)} rating</small>
+          {calculatedPlayer && calculatedPlayer.name !== player.name && <small>First on score: <PlayerLink name={calculatedPlayer.name}>{getPlayerDisplayName(calculatedPlayer)}</PlayerLink></small>}
+        </> : <small>Not enough data yet</small>}
+        {(race.length > 0 || player) && <button type="button" className="ev-text" aria-expanded={expanded} aria-label={`${expanded ? "Close" : "See the race"}: ${label}`} onClick={onToggle}>{expanded ? "Close" : "See the race"}</button>}
+      </div>
+      {expanded && <div className="ev-race">
+        {player && <AwardBreakdown player={player} awardType={awardType} plain />}
+        {race.length > 0 && <div className="site-scroll"><table className="site-table">
+          <thead><tr><th scope="col">Player</th><th scope="col" className="num">{scoreLabel.replace(/ S/, " s")}</th><th scope="col" className="num">Maps</th><th scope="col" className="num">Rating</th><th scope="col" className="num">For this award</th><th scope="col" className="num">Titles</th><th scope="col" className="num">MVPs</th></tr></thead>
+          <tbody>{race.slice(0, limit).map((candidate, index) => <tr key={candidate.id || candidate.name}><td><span className="ev-who"><em>{index + 1}</em><PlayerFace player={candidate} team={candidate.teamName} size="is-small" /><span><button type="button" className="ev-name" onClick={() => onPlayer(candidate)}>{getPlayerDisplayName(candidate)}</button><small><VersionTeam player={candidate} /></small></span></span></td>
+            <td className="num"><strong>{fmt(candidate.awardScore ?? candidate.seasonScore, 1)}</strong></td><td className="num">{candidate.maps}</td><td className="num">{fmt(candidate.rating)}</td><td className="num">{comparisonMetric(candidate, awardType).replace("RTG", "rating")}</td><td className="num">{candidate.titles || 0}</td><td className="num">{candidate.tournamentMvps || 0}</td></tr>)}</tbody>
+        </table></div>}
+        {race.length > 5 && <button type="button" className="ev-text" onClick={onToggleLimit}>{limit === 5 ? "Show the top 10" : "Show the top 5"}</button>}
+      </div>}
+    </li>
+  );
+}
+
+const AWARD_NAMES = { overall: "Player of the season", awper: "Best AWPer", rifler: "Best rifler", entry: "Best entry", clutcher: "Best clutcher", improved: "Most improved", impact: "Impact player", breakthrough: "Breakthrough player" };
+
 export default function SeasonsPage({
   seasonStore,
   setSeasonStore,
@@ -174,6 +214,7 @@ export default function SeasonsPage({
   readOnly = false,
 }) {
   const seasons = seasonStore?.seasons || [];
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const [selectedId, setSelectedId] = useState(seasonStore?.activeSeasonId || seasons[0]?.id || "");
   const [draftName, setDraftName] = useState(`Season ${seasons.length + 1}`);
   const [expandedAward, setExpandedAward] = useState("");
@@ -326,6 +367,99 @@ export default function SeasonsPage({
     ? [tournament, ...(tournamentHistory || [])]
     : tournamentHistory || [];
 
+  const openPlayer = (player) => { setSelectedPlayerName(player.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); };
+  const openStandings = () => { sessionStorage.setItem("csLegacyStandingsSeason", selectedSeason.id); setPage("power-rankings"); };
+  const awardRows = displayedAwards ? [
+    ["overall", "👑", "PLAYER OF THE SEASON", displayedAwards.playerOfSeason, displayedAwards.races?.overall || [], "Season Score"],
+    ["awper", "🎯", "BEST AWPER", displayedAwards.bestAWPer, displayedAwards.races?.awper || [], "Award Score"],
+    ["rifler", "🔫", "BEST RIFLER", displayedAwards.bestRifler, displayedAwards.races?.rifler || [], "Award Score"],
+    ["entry", "⚡", "BEST ENTRY", displayedAwards.bestEntry, displayedAwards.races?.entry || [], "Award Score"],
+    ["clutcher", "🧊", "BEST CLUTCHER", displayedAwards.bestClutcher, displayedAwards.races?.clutcher || [], "Award Score"],
+    ["improved", "📈", "MOST IMPROVED", displayedAwards.mostImproved, displayedAwards.races?.improved || [], "Improvement Score"],
+    ["impact", "💥", "IMPACT PLAYER", displayedAwards.impactPlayer, displayedAwards.races?.impact || [], "Impact Score"],
+    ["breakthrough", "🌟", "BREAKTHROUGH PLAYER", displayedAwards.breakthroughPlayer, displayedAwards.races?.breakthrough || [], "Season Score"],
+  ] : [];
+  const awardProps = (type, player, race) => ({
+    calculatedPlayer: displayedAwards.manualOverrides?.[type]?.calculatedWinner || race[0] || player,
+    expanded: expandedAward === type,
+    onToggle: () => { setExpandedAward((current) => current === type ? "" : type); setAwardRaceLimit(5); },
+    limit: awardRaceLimit,
+    onToggleLimit: () => setAwardRaceLimit((current) => current === 5 ? 10 : 5),
+    onPlayer: openPlayer,
+  });
+
+  if (publicSite) {
+    const [leader, ...chasers] = displayedTeams;
+    const best = (displayedAwards?.top20 || displayedAwards?.ranked || []).slice(0, 20);
+    const coming = isCompleted ? [] : (seasonStore?.futureTournaments || []).filter((event) => event.seasonId === selectedSeason?.id && !["Cancelled", "Completed"].includes(event.status) && !availableTournaments.some((played) => played.name === event.name));
+    const photos = finalPhotos(displayedTournaments);
+    const lastFinal = [...displayedTournaments].sort((a, b) => (Date.parse(b.completedAt) || 0) - (Date.parse(a.completedAt) || 0)).map(finalOf).find(Boolean);
+    const lineup = (displayedAwards?.seasonLineup || []).filter((slot) => slot.player);
+    if (!selectedSeason) return <div className="site-page events"><button type="button" className="site-back" onClick={() => setPage("home")}>Home</button><h1 className="site-title">No season yet</h1></div>;
+    return (
+      <div className="site-page events">
+        <button type="button" className="site-back" onClick={() => setPage("home")}>Home</button>
+        {seasons.length > 1 && <div className="site-tabs" role="group" aria-label="Season">{seasons.map((season) => <button type="button" key={season.id} aria-pressed={season.id === selectedSeason.id} onClick={() => setSelectedId(season.id)}>{season.name}</button>)}</div>}
+        <header className="ev-hero is-season on-photo">
+          <MapPhoto map={lastFinal?.maps.at(-1)?.map} small={false} />
+          {leader && <div className="ev-leader"><TeamTag name={leader.name} size="is-bare" /></div>}
+          <div>
+            <h1>{leader ? <><TeamLink name={leader.name} /> {isCompleted ? "finished" : "lead"} {selectedSeason.name}{isCompleted && " on top"}</> : selectedSeason.name}</h1>
+            {leader && <p className="ev-points">{leader.points}<small>points</small></p>}
+            <p>{summaryCounts.tournaments} tournaments, {summaryCounts.matches} maps, {summaryCounts.players} players</p>
+            <p>{isCompleted ? `Finished${frozenSnapshot?.frozenAt ? `, results locked ${eventDay(frozenSnapshot.frozenAt)}` : ""}` : selectedSeason.status === SEASON_STATUSES.active ? "Still being played" : selectedSeason.status}</p>
+          </div>
+        </header>
+
+        {chasers.length > 0 && <section className="ev-section">
+          <SectionHead title="Standings" action="Full standings" onAction={openStandings} />
+          <ol className="ev-rows is-wide is-down">{displayedTeams.slice(0, 10).map((team, index) => <li key={team.id || team.name}><em>{index + 1}</em><TeamTag name={team.name} /><span><strong><TeamLink name={team.name} /></strong><small>{team.seriesWins || 0} series won, {team.seriesLosses || 0} lost</small></span><b className={index ? undefined : "is-first"}>{team.points}</b></li>)}</ol>
+        </section>}
+
+        {coming.length > 0 && <section className="ev-section">
+          <SectionHead title="Who has qualified" />
+          {coming.map((event) => <div className="ev-coming" key={event.id}><h3><EventLink id={event.id} name={event.name} /></h3><p>{takenSlots(event).length} of {event.slots?.length || event.fieldSize} teams are in</p><Places event={event} /></div>)}
+        </section>}
+
+        {displayedTournaments.length > 0 && <section className="ev-section">
+          <SectionHead title="Tournaments" />
+          <ol className="ev-tiles">{displayedTournaments.map((item, index) => <li key={item.id}><EventTile event={item} photo={photos[index]} onOpen={() => viewTournamentReplay(item)} /></li>)}</ol>
+        </section>}
+
+        <section className="ev-section">
+          <SectionHead title={isCompleted ? "Awards" : "Awards so far"} />
+          <ol className="ev-awards">{awardRows.map(([type, , , player, race, scoreLabel]) => <PublicAward key={type} label={AWARD_NAMES[type]} player={player} race={race} scoreLabel={scoreLabel} awardType={type} {...awardProps(type, player, race)} />)}</ol>
+          <details className="ev-how"><summary>Who can win, and how</summary>
+            <p>{displayedAwards.eligibleCount} players qualify with {displayedAwards.minimumMaps} maps or more. That is half of the most maps anyone played, and never under 5.</p>
+            <p>Role awards look at the role first and need enough play in it. Impact player is 80% average round swing rank and 20% rating rank. Breakthrough player must not have qualified in the last finished season. Most improved compares a player with their previous season.</p>
+            <ol className="ev-rows is-wide">{(displayedAwards.eligibility || []).map((row) => <li key={row.id || row.name}><LinkRow className={`ev-row ${row.eligible ? "" : "is-out"}`} label={`Open ${getPlayerDisplayName(row)}'s profile`} onOpen={() => openPlayer(row)}><TeamTag name={row.teamName} size="is-small" /><span><strong>{getPlayerDisplayName(row)}</strong><small><TeamLink name={row.teamName} />, {row.maps} maps. {row.reason}</small></span></LinkRow></li>)}</ol>
+          </details>
+        </section>
+
+        {lineup.length > 0 && <section className="ev-section">
+          <SectionHead title="Team of the season" />
+          <ol className="ev-stars">{lineup.map((slot, index) => <li key={`${slot.label}-${index}`}><LinkRow className="ev-star" label={`Open ${getPlayerDisplayName(slot.player)}'s profile`} onOpen={() => openPlayer(slot.player)}><div><PlayerFace player={slot.player} team={slot.player.teamName} size="is-bare" /></div><strong>{getPlayerDisplayName(slot.player)}</strong><small>{slot.label}, <VersionTeam player={slot.player} /></small><b>{fmt(slot.player.rating)}</b></LinkRow></li>)}</ol>
+          <p className="ev-note">One AWPer, one entry, two riflers and one flex player. This is a lineup, not an award.</p>
+        </section>}
+
+        {best.length > 0 && <section className="ev-section">
+          <SectionHead title="Season top 20" />
+          <ol className="ev-rows is-wide is-down is-ten">{best.map((player, index) => <li key={player.id || player.name}><LinkRow className="ev-row" label={`Open ${getPlayerDisplayName(player)}'s profile`} onOpen={() => openPlayer(player)}><em>{index + 1}</em><PlayerFace player={player} team={player.teamName} /><span><strong>{getPlayerDisplayName(player)}</strong><small><VersionTeam player={player} />, {player.role ? `${player.role}, ` : ""}{player.maps} maps, {fmt(player.rating)} rating</small></span><b className={index ? undefined : "is-first"}>{fmt(player.seasonScore, 1)}</b></LinkRow></li>)}</ol>
+          <p className="ev-note">Season score: 60% performance, 15% tournament results, 10% playoffs, 10% maps played, 5% opponents.</p>
+        </section>}
+
+        {displayedPlayers.length > 0 && <section className="ev-section">
+          <SectionHead title="Player stats" />
+          <div className="site-scroll ev-stats"><table className="site-table">
+            <thead><tr><th scope="col">Player</th>{["Rating", "Maps", "ADR", "K/D", "KAST", "Openings", "Clutches"].map((label) => <th scope="col" className="num" key={label}>{label}</th>)}</tr></thead>
+            <tbody>{displayedPlayers.slice(0, 40).map((player, index) => <tr key={player.id}><td><span className="ev-who"><em>{index + 1}</em><PlayerFace player={player} team={player.teamName} size="is-small" /><span><button type="button" className="ev-name" onClick={() => openPlayer(player)}>{getPlayerDisplayName(player)}</button><small><VersionTeam player={player} /></small></span></span></td>
+              {[<strong key="rating">{fmt(player.rating)}</strong>, player.maps, fmt(player.adr, 1), fmt(player.kd), `${fmt(player.kast, 1)}%`, `${player.openingKills}-${player.openingDeaths}`, player.clutchesWon].map((value, cell) => <td className="num" key={cell}>{value}</td>)}</tr>)}</tbody>
+          </table></div>
+        </section>}
+      </div>
+    );
+  }
+
   return (
     <section className="seasons-page">
       <div className="season-topbar">
@@ -429,30 +563,16 @@ export default function SeasonsPage({
           <section className="season-panel">
             <div className="season-panel-heading"><div><span>SEASON AWARDS</span><h2>Awards Race</h2></div><small>{!isCompleted && <b className="season-provisional-heading">PROVISIONAL · </b>}{displayedAwards.minimumMaps}+ maps required · {displayedAwards.eligibleCount} qualified</small></div>
             <div className="season-awards-grid">
-              {[
-                ["overall", "👑", "PLAYER OF THE SEASON", displayedAwards.playerOfSeason, displayedAwards.races?.overall || [], "Season Score"],
-                ["awper", "🎯", "BEST AWPER", displayedAwards.bestAWPer, displayedAwards.races?.awper || [], "Award Score"],
-                ["rifler", "🔫", "BEST RIFLER", displayedAwards.bestRifler, displayedAwards.races?.rifler || [], "Award Score"],
-                ["entry", "⚡", "BEST ENTRY", displayedAwards.bestEntry, displayedAwards.races?.entry || [], "Award Score"],
-                ["clutcher", "🧊", "BEST CLUTCHER", displayedAwards.bestClutcher, displayedAwards.races?.clutcher || [], "Award Score"],
-                ["improved", "📈", "MOST IMPROVED", displayedAwards.mostImproved, displayedAwards.races?.improved || [], "Improvement Score"],
-                ["impact", "💥", "IMPACT PLAYER", displayedAwards.impactPlayer, displayedAwards.races?.impact || [], "Impact Score"],
-                ["breakthrough", "🌟", "BREAKTHROUGH PLAYER", displayedAwards.breakthroughPlayer, displayedAwards.races?.breakthrough || [], "Season Score"],
-              ].map(([type, icon, label, player, race, scoreLabel]) => (
+              {awardRows.map(([type, icon, label, player, race, scoreLabel]) => (
                 <AwardCard
                   key={type}
                   icon={icon}
                   label={label}
                   player={player}
-                  calculatedPlayer={displayedAwards.manualOverrides?.[type]?.calculatedWinner || race[0] || player}
+                  {...awardProps(type, player, race)}
                   race={race}
                   scoreLabel={scoreLabel}
                   awardType={type}
-                  expanded={expandedAward === type}
-                  onToggle={() => { setExpandedAward((current) => current === type ? "" : type); setAwardRaceLimit(5); }}
-                  limit={awardRaceLimit}
-                  onToggleLimit={() => setAwardRaceLimit((current) => current === 5 ? 10 : 5)}
-                  onPlayer={(candidate) => { setSelectedPlayerName(candidate.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}
                   provisional={!isCompleted}
                   canOverride={isCompleted && !readOnly}
                   onOverride={(candidate) => overrideFinalAward(type, candidate)}
