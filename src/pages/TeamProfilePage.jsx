@@ -9,6 +9,7 @@ import { getTournamentPlacement, tournamentTierLabel } from "../utils/tournament
 import { getPlayerDisplayName, getPlayerIdentityFields, getPlayerVersionLabel } from "../utils/playerIdentity.js";
 import { getTeamSeasonHonors } from "../utils/seasonEngine.js";
 import ProfileSectionNav from "../components/ProfileSectionNav.jsx";
+import ProfileWrapped from "../wrapped/ProfileWrapped.jsx";
 import { getSavedMatchTeamOutcome } from "../utils/matchOutcome.js";
 
 function TeamProfilePage({
@@ -20,6 +21,7 @@ function TeamProfilePage({
   selectedTeamName,
   setPage,
   backPage,
+  openWrapped,
   setSelectedPlayerName,
   setPlayerProfileBackPage,
   setSelectedHistoryMatch,
@@ -760,6 +762,7 @@ return (
         ← Back
       </button>
     </div>
+    {openWrapped && <ProfileWrapped type="team" name={selectedTeamName} onOpen={openWrapped} />}
 
     <header className="team-profile-hero">
       <span className="team-profile-label">

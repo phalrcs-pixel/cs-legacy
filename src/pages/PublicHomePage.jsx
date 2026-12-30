@@ -1,277 +1,160 @@
-import { EventLink, LinkedText, LinkRow, TeamLink } from "../components/SiteLinks.jsx";
-import { reconcileCompletedLiveMatch } from "../utils/stateRepairs.js";
+import { EventLink, LinkedText, LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { RoundStrip, SectionHead, TeamTag } from "../site/parts.jsx";
+import { teamLook } from "../site/teamLook.js";
+import { buildCompetitionNewsStories, buildV25NewsStories, dedupeFeaturedStories, selectTopHeadlines } from "../utils/newsStories.js";
 import { buildPlayerCareerLeaderboard } from "../utils/playerCareerStats.js";
-import { sortMatchesNewestFirst } from "../utils/matchOrdering.js";
-import { calculateTeamElo } from "../utils/teamElo.js";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
-import { useEffect, useState } from "react";
-import { buildV25NewsStories, selectTopHeadlines, sortNewsStories } from "../utils/newsStories.js";
+import { buildMatchHistoryEntries } from "../utils/seriesHistory.js";
+import { reconcileCompletedLiveMatch } from "../utils/stateRepairs.js";
+import { calculateTeamElo } from "../utils/teamElo.js";
+import { useMemo } from "react";
+import "../site/home.css";
 
-function getCompletedMatch(savedMatch) {
-  return savedMatch?.match || savedMatch || null;
+const MINIMUM_MAPS = 20;
+const time = (value) => Date.parse(value) || 0;
+const day = (value) => (time(value) ? new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
+const colours = (name) => { const { background, color } = teamLook(name); return { "--team": background, "--team-ink": color }; };
+
+// A single map and a series, in the same shape.
+function toResult(entry) {
+  if (entry.kind === "series") return { ...entry, maps: entry.matches, teams: [entry.team1Name, entry.team2Name], score: [entry.team1Score, entry.team2Score], event: entry.tournamentName, stage: entry.tournamentRound };
+  const saved = entry.savedMatch, teams = saved?.match?.teams || [];
+  return {
+    id: entry.id, saved, maps: [saved], completedAt: entry.completedAt, winnerName: saved.winnerName,
+    teams: [saved.team1Name || teams[0]?.name || "Team 1", saved.team2Name || teams[1]?.name || "Team 2"],
+    score: [Number(saved.team1Score) || 0, Number(saved.team2Score) || 0], event: saved.tournamentName, stage: saved.tournamentRound,
+  };
 }
 
-function getScore(savedMatch, index) {
-  const match = getCompletedMatch(savedMatch);
-  return Number(
-    index === 0
-      ? savedMatch?.team1Score ?? match?.team1Score ?? 0
-      : savedMatch?.team2Score ?? match?.team2Score ?? 0
+function Hero({ result, champion, onOpen }) {
+  const { teams, score, winnerName, event, stage } = result;
+  const winner = teams.includes(winnerName) ? winnerName : teams[0];
+  const loser = teams.find((name) => name !== winner);
+  const ordered = winner === teams[0] ? score : [...score].reverse();
+  return (
+    <section className={`home-lead ${winner === teams[0] ? "wins-first" : "wins-second"}`} style={colours(winner)}>
+      <div className="home-lead-top">
+        <div>
+          <h1><TeamLink name={winner} /></h1>
+          <p className="home-lead-event">{champion ? <>Champions of <EventLink name={event} /></> : <>Beat <TeamLink name={loser} />{event && <> at <EventLink name={event} /></>}</>}</p>
+        </div>
+        <p className="home-lead-score" aria-label={`Won ${ordered[0]} to ${ordered[1]}`}>{ordered[0]}-{ordered[1]}</p>
+      </div>
+      <ol className="home-maps">{result.maps.map((saved) => {
+        const flip = saved.team1Name !== winner;
+        return <li key={saved.id}><p><span>{saved.map}</span><b>{flip ? saved.team2Score : saved.team1Score}-{flip ? saved.team1Score : saved.team2Score}</b></p><RoundStrip match={saved.match} /></li>;
+      })}</ol>
+      <div className="home-lead-foot">
+        <button type="button" className="home-button" onClick={onOpen}>See the {result.maps.length > 1 ? "series" : "match"}</button>
+        <p>{champion && <>{stage || "Final"} against <TeamLink name={loser} />. </>}Every block is a round, dark for the ones {winner} won.</p>
+      </div>
+    </section>
   );
 }
 
-function formatDate(value) {
-  if (!value) return "Completed match";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Completed match";
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-}
-
-function buildNews(matchHistory, tournamentHistory) {
-  const matchItems = sortMatchesNewestFirst(matchHistory).slice(0, 4).map((savedMatch, index) => {
-    const match = getCompletedMatch(savedMatch);
-    const team1 = match?.teams?.[0]?.name || "Team 1";
-    const team2 = match?.teams?.[1]?.name || "Team 2";
-    const score1 = getScore(savedMatch, 0);
-    const score2 = getScore(savedMatch, 1);
-    const winner = score1 === score2 ? "Draw" : score1 > score2 ? team1 : team2;
-    return {
-      id: savedMatch?.id || `match-news-${index}`,
-      type: "result",
-      eyebrow: "MATCH RESULT",
-      headline: score1 === score2 ? `${team1} and ${team2} draw` : `${winner} defeats ${winner === team1 ? team2 : team1}`,
-      detail: `${score1}–${score2} · ${match?.map || "Map"}`,
-      date: savedMatch?.completedAt,
-    };
-  });
-
-  const tournamentItems = (tournamentHistory || []).slice(0, 2).map((tournament, index) => ({
-    id: tournament?.id || `tournament-news-${index}`,
-    type: "championship",
-    eyebrow: "TOURNAMENT",
-    headline: tournament?.champion?.name
-      ? `${tournament.champion.name} wins ${tournament.name || "the tournament"}`
-      : `${tournament?.name || "Tournament"} completed`,
-    detail: `${tournament?.teams?.length || tournament?.participants?.length || 0} teams`,
-    date: tournament?.completedAt,
-  }));
-
-  const supplemental = buildV25NewsStories(matchHistory).map((item) => ({
-    ...item,
-    eyebrow: item.type.replaceAll("-", " ").toUpperCase(),
-    detail: item.description,
-  }));
-  return sortNewsStories([...tournamentItems, ...supplemental, ...matchItems]);
+function LiveHero({ liveMatch, final }) {
+  const { match, score, sessionId } = liveMatch;
+  return (
+    <section className="home-lead is-live">
+      <h1 className="home-live-score">{[0, 1].map((side) => <p key={side}><TeamLink name={match.teams?.[side]?.name || `Team ${side + 1}`} /><span>{score?.[`team${side + 1}`] ?? 0}</span></p>)}</h1>
+      <div className="home-lead-foot">
+        <a className="home-button" href={`/live/${encodeURIComponent(sessionId)}`}>{final ? "See the match" : "Watch live"}</a>
+        <p>{final ? "Just finished" : "Live now"}{match.map && ` on ${match.map}`}</p>
+      </div>
+    </section>
+  );
 }
 
 export default function PublicHomePage({
-  matchHistory,
-  teamDatabase,
-  playerDatabase,
-  tournament,
-  tournamentHistory,
-  seasonStore,
-  liveMatch,
-  setPage,
-  setSelectedPlayerName,
-  setSelectedTeamName,
-  setSelectedHistoryMatch,
-  openWrapped,
-  openTop20,
+  matchHistory, tournamentHistory, seasonStore, powerRankingSnapshots, liveMatch, setPage,
+  setSelectedPlayerName, setSelectedTeamName, setSelectedHistoryMatch, openSeries, openWrapped, openTop20,
 }) {
-  const [headlineIndex, setHeadlineIndex] = useState(0);
-  const recentMatches = sortMatchesNewestFirst(matchHistory).slice(0, 5);
-  const topPlayers = buildPlayerCareerLeaderboard(matchHistory)
-    .sort((playerA, playerB) => playerB.averageRating - playerA.averageRating)
-    .slice(0, 5);
-  const topTeams = calculateTeamElo(matchHistory || []).slice(0, 5);
-  const news = buildNews(matchHistory, tournamentHistory);
-  const topHeadlines = selectTopHeadlines(news, 5);
-  const topHeadline = topHeadlines[headlineIndex % Math.max(1, topHeadlines.length)];
-  liveMatch = reconcileCompletedLiveMatch(liveMatch, matchHistory);
-  const activeMatch = liveMatch?.match;
-  const liveFinal = liveMatch?.status === "completed" || Boolean(activeMatch?.logTracking?.gameOver);
-  const team1Name = activeMatch?.teams?.[0]?.name || "Team 1";
-  const team2Name = activeMatch?.teams?.[1]?.name || "Team 2";
+  const { results, players, teams, events, news } = useMemo(() => {
+    const played = (tournamentHistory || []).filter((event) => event.champion?.name).sort((a, b) => time(b.completedAt) - time(a.completedAt));
+    const stories = [
+      ...played.map((event) => ({ id: `champion-${event.id}`, type: "championship", date: event.completedAt, headline: `${event.champion.name} wins ${event.name}` })),
+      ...buildV25NewsStories(matchHistory), ...buildCompetitionNewsStories(powerRankingSnapshots, seasonStore),
+    ];
+    return {
+      results: buildMatchHistoryEntries(matchHistory).sort((a, b) => time(b.completedAt) - time(a.completedAt)).slice(0, 9).map(toResult),
+      players: buildPlayerCareerLeaderboard(matchHistory).filter((player) => player.matches >= MINIMUM_MAPS).sort((a, b) => b.averageRating - a.averageRating).slice(0, 5),
+      teams: calculateTeamElo(matchHistory || []).slice(0, 5),
+      events: played,
+      news: selectTopHeadlines(dedupeFeaturedStories(stories), 5),
+    };
+  }, [matchHistory, tournamentHistory, seasonStore, powerRankingSnapshots]);
 
-  useEffect(() => {
-    if (topHeadlines.length <= 1) return undefined;
-    const timer = window.setInterval(() => setHeadlineIndex((current) => (current + 1) % topHeadlines.length), 7000);
-    return () => window.clearInterval(timer);
-  }, [topHeadlines.length]);
-
-  function openMatch(savedMatch) {
-    setSelectedHistoryMatch(savedMatch);
-    setPage("history-summary");
-  }
+  const live = reconcileCompletedLiveMatch(liveMatch, matchHistory);
+  const liveFinal = live?.status === "completed" || Boolean(live?.match?.logTracking?.gameOver);
+  const [latest] = results;
+  const champion = latest && events.some((event) => event.name === latest.event && event.champion.name === latest.winnerName) && /^(grand )?final$/i.test(latest.stage || "");
+  const upcoming = (seasonStore?.futureTournaments || []).filter((event) => !["Cancelled", "Completed"].includes(event.status) && !(tournamentHistory || []).some((played) => played.name === event.name));
+  const open = (result) => {
+    if (result.saved) { setSelectedHistoryMatch(result.saved); setPage("history-summary"); }
+    else openSeries(result.series);
+  };
+  const others = live?.match ? results.slice(0, 8) : results.slice(1);
 
   return (
-    <section className="public-home-v17">
-      <header className="public-home-hero-v17">
-        <div>
-          <span>CS LEGACY STATISTICS</span>
-          <h1>The history lives here.</h1>
-          <p>Live matches, career rankings, team ratings, tournaments, records and every result in one public archive.</p>
-        </div>
-        <div className="public-home-counts-v17" aria-label="Database totals">
-          <div><strong>{(matchHistory || []).length}</strong><span>Matches</span></div>
-          <div><strong>{(playerDatabase || []).length}</strong><span>Players</span></div>
-          <div><strong>{(teamDatabase || []).length}</strong><span>Teams</span></div>
-        </div>
-      </header>
+    <div className="home">
+      {live?.match ? <LiveHero liveMatch={live} final={liveFinal} /> : latest ? <Hero result={latest} champion={champion} onOpen={() => open(latest)} /> : <section><h1>No matches yet</h1></section>}
 
-      {openTop20 && (
-        <button type="button" className="wrapped-home-card top20-home-card" onClick={openTop20}>
-          <span><strong>Top 20 players of 2026</strong><span>The best players of the year, and why.</span></span>
-          <b>Open</b>
-        </button>
-      )}
-
-      {openWrapped && (
-        <button type="button" className="wrapped-home-card" onClick={openWrapped}>
-          <span><strong>2026 Wrapped</strong><span>The champions, the upsets and the player of the year.</span></span>
-          <b>Play</b>
-        </button>
-      )}
-
-      {topHeadline && (
-        <section className="public-top-headline-v25">
-          <LinkRow label={"Read the news"} className="public-top-headline-main-v25" onOpen={() => setPage("news-feed")}>
-            <span>TOP HEADLINE</span>
-            <strong><LinkedText>{topHeadline.headline}</LinkedText></strong>
-            <small><LinkedText>{topHeadline.detail || topHeadline.description}</LinkedText></small>
-            <b>Read story ›</b>
+      {others.length > 0 && <section>
+        <SectionHead title="Latest results" action="All matches" onAction={() => setPage("match-history")} />
+        <ol className="home-results">{others.map((result) => <li key={result.id}>
+          <LinkRow className="home-result" label={`Open ${result.teams.join(" against ")}`} onOpen={() => open(result)}>
+            {result.teams.map((name, side) => <p key={name} className={name === result.winnerName ? "is-winner" : undefined}><TeamTag name={name} /><TeamLink name={name} /><b>{result.score[side]}</b></p>)}
+            <small>{[result.stage, result.event].filter(Boolean).map((part, index) => <span key={part}>{index > 0 && ", "}<LinkedText>{part}</LinkedText></span>)}{result.saved && ` on ${result.saved.map}`}</small>
           </LinkRow>
-          <div className="public-headline-dots-v25" aria-label="Top headlines">
-            {topHeadlines.map((item, index) => <button type="button" key={item.id} className={index === headlineIndex % topHeadlines.length ? "active" : ""} onClick={() => setHeadlineIndex(index)} aria-label={`Show headline ${index + 1}`} />)}
-          </div>
-        </section>
-      )}
+        </li>)}</ol>
+      </section>}
 
-      {activeMatch && (
-        <section className={`public-live-feature-v17 ${liveFinal ? "final" : "live"}`}>
-          <div className="public-live-feature-copy-v17">
-            <span className="public-live-pill-v17">{liveFinal ? "FINAL" : "● LIVE NOW"}</span>
-            <small>{activeMatch.map || "Map"}</small>
-          </div>
-          <div className="public-live-feature-score-v17">
-            <span><TeamLink name={team1Name} /></span>
-            <strong>{liveMatch.score?.team1 ?? 0}<i>:</i>{liveMatch.score?.team2 ?? 0}</strong>
-            <span><TeamLink name={team2Name} /></span>
-          </div>
-          <a href={`/live/${encodeURIComponent(liveMatch.sessionId)}`}>
-            {liveFinal ? "View match" : "Watch live"} <span>›</span>
-          </a>
-        </section>
-      )}
+      {events.length > 0 && <section className="home-champions">
+        <SectionHead title="Every champion" action="All tournaments" onAction={() => setPage("tournament-history")} />
+        <ol>{events.map((event) => <li key={event.id}><div className="home-champion" style={colours(event.champion.name)}>
+          <time>{day(event.completedAt)}</time>
+          <strong><TeamLink name={event.champion.name} /></strong>
+          <span><EventLink name={event.name} id={event.id} /></span>
+          {event.mvp?.name && <small>MVP <PlayerLink name={event.mvp.name}>{getPlayerDisplayName(event.mvp)}</PlayerLink></small>}
+        </div></li>)}</ol>
+      </section>}
 
-      <div className="public-dashboard-grid-v17">
-        <section className="public-dashboard-card-v17 public-results-v17">
-          <div className="public-dashboard-title-v17">
-            <div><span>RESULTS</span><h2>Latest matches</h2></div>
-            <button type="button" onClick={() => setPage("match-history")}>All matches ›</button>
-          </div>
-          {recentMatches.length ? recentMatches.map((savedMatch, index) => {
-            const match = getCompletedMatch(savedMatch);
-            const score1 = getScore(savedMatch, 0);
-            const score2 = getScore(savedMatch, 1);
-            return (
-              <LinkRow label={`Open ${match?.teams?.[0]?.name || "Team 1"} vs ${match?.teams?.[1]?.name || "Team 2"}`} className="public-result-row-v17" key={savedMatch?.id || index} onOpen={() => openMatch(savedMatch)}>
-                <div>
-                  <strong><TeamLink name={match?.teams?.[0]?.name || "Team 1"} /></strong>
-                  <strong><TeamLink name={match?.teams?.[1]?.name || "Team 2"} /></strong>
-                </div>
-                <div className="public-result-score-v17">
-                  <b className={score1 > score2 ? "winner" : ""}>{score1}</b>
-                  <b className={score2 > score1 ? "winner" : ""}>{score2}</b>
-                </div>
-                <small>{match?.map || "Map"}<br />{formatDate(savedMatch?.completedAt)}</small>
-              </LinkRow>
-            );
-          }) : <p className="public-empty-v17">Completed matches will appear here.</p>}
-        </section>
+      <section className="home-posters">
+        <button type="button" className="home-poster" onClick={openTop20}><em aria-hidden="true">20</em><strong>Top 20 players of 2026</strong><span>Counted down to number one</span></button>
+        <button type="button" className="home-poster is-blue" onClick={openWrapped}><em aria-hidden="true">26</em><strong>2026 Wrapped</strong><span>The whole year, then your own team</span></button>
+      </section>
 
-        <section className="public-dashboard-card-v17">
-          <div className="public-dashboard-title-v17">
-            <div><span>RANKINGS</span><h2>Top players</h2></div>
-            <button type="button" onClick={() => setPage("leaderboard")}>Full rankings ›</button>
-          </div>
-          <div className="public-ranking-list-v17">
-            {topPlayers.length ? topPlayers.map((player, index) => (
-              <LinkRow className="public-ranking-row" label={`Open ${getPlayerDisplayName(player)}`} key={player.name} onOpen={() => { setSelectedPlayerName(player.name); setPage("player-profile"); }}>
-                <em>{index + 1}</em>
-                <span><strong>{getPlayerDisplayName(player)}</strong><small><TeamLink name={player.teamName}>{getPlayerVersionLabel(player, player.teamName)}</TeamLink> · {player.matches} matches · {player.kd.toFixed(2)} K/D</small></span>
-                <b>{player.rating.toFixed(2)}</b>
-              </LinkRow>
-            )) : <p className="public-empty-v17">Player rankings will appear after matches are completed.</p>}
-          </div>
-        </section>
-
-        <section className="public-dashboard-card-v17">
-          <div className="public-dashboard-title-v17">
-            <div><span>RATING</span><h2>Team rankings</h2></div>
-            <button type="button" onClick={() => setPage("team-leaderboard")}>All teams ›</button>
-          </div>
-          <div className="public-ranking-list-v17 team">
-            {topTeams.length ? topTeams.map((team, index) => (
-              <button type="button" key={team.name} onClick={() => { setSelectedTeamName(team.name); setPage("team-profile"); }}>
-                <em>{index + 1}</em>
-                <span><strong>{team.name}</strong><small>{team.wins}-{team.losses}{team.ties ? `-${team.ties}` : ""} · {team.winPercentage.toFixed(0)}% win</small></span>
-                <b>{team.elo}</b>
-              </button>
-            )) : <p className="public-empty-v17">Team ratings will appear after matches are completed.</p>}
-          </div>
-        </section>
-
-        <section className="public-dashboard-card-v17 public-tournament-card-v17">
-          <div className="public-dashboard-title-v17">
-            <div><span>TOURNAMENT</span><h2><EventLink name={tournament?.name || "Current tournament"} /></h2></div>
-            <button type="button" onClick={() => setPage("tournament")}>View bracket ›</button>
-          </div>
-          {tournament ? (
-            <>
-              <div className="public-tournament-status-v17">
-                <strong>{tournament.status || "In progress"}</strong>
-                <span>{tournament.teams?.length || tournament.participants?.length || 0} teams</span>
-              </div>
-              <p>Follow the bracket and tournament statistics without any admin controls.</p>
-              <button className="public-primary-action-v17" type="button" onClick={() => setPage("tournament-stats")}>Tournament stats</button>
-            </>
-          ) : (
-            <p className="public-empty-v17">No tournament is active right now. Past champions are available in Tournament History.</p>
-          )}
-        </section>
-
-        <section className="public-dashboard-card-v17 public-tournament-card-v17">
-          <div className="public-dashboard-title-v17">
-            <div><span>SEASONS</span><h2>{(seasonStore?.seasons || []).find((season) => season.id === seasonStore?.activeSeasonId)?.name || (seasonStore?.seasons || [])[0]?.name || "Season archive"}</h2></div>
-            <button type="button" onClick={() => setPage("seasons")}>View seasons ›</button>
-          </div>
-          {(seasonStore?.seasons || []).length ? (
-            <>
-              <div className="public-tournament-status-v17"><strong>{(seasonStore?.seasons || []).find((season) => season.id === seasonStore?.activeSeasonId)?.status || "Archive"}</strong><span>{(seasonStore?.seasons || []).length} season{(seasonStore?.seasons || []).length === 1 ? "" : "s"}</span></div>
-              <p>Season standings, scoped statistics, awards, Season Top 20, and tournament history.</p>
-              <button className="public-primary-action-v17" type="button" onClick={() => setPage("seasons")}>Season center</button>
-            </>
-          ) : <p className="public-empty-v17">Season history will appear here when the first season is created.</p>}
-        </section>
-      </div>
-
-      <section className="public-news-preview-v17">
-        <div className="public-dashboard-title-v17">
-          <div><span>NEWS FEED</span><h2>Recent activity</h2></div>
-          <button type="button" onClick={() => setPage("news-feed")}>Open news feed ›</button>
+      <section className="home-tables">
+        <div>
+          <SectionHead title="Best players" action="All players" onAction={() => setPage("leaderboard")} />
+          <ol>{players.map((player, index) => <li key={player.name}><LinkRow className="home-rank" label={`Open ${getPlayerDisplayName(player)}`} onOpen={() => { setSelectedPlayerName(player.name); setPage("player-profile"); }}>
+            <em>{index + 1}</em><TeamTag name={player.teamName} /><span><strong>{getPlayerDisplayName(player)}</strong><small><TeamLink name={player.teamName}>{getPlayerVersionLabel(player, player.teamName)}</TeamLink></small></span><b>{player.rating.toFixed(2)}</b>
+          </LinkRow></li>)}</ol>
+          <p className="home-note">Career rating, at least {MINIMUM_MAPS} maps</p>
         </div>
-        <div className="public-news-grid-v17">
-          {news.length ? news.slice(0, 4).map((item) => (
-            <article key={item.id}>
-              <span>{item.eyebrow}</span>
-              <strong><LinkedText>{item.headline}</LinkedText></strong>
-              <small><LinkedText>{item.detail}</LinkedText></small>
-            </article>
-          )) : <p className="public-empty-v17">Results, records and tournament milestones will appear here.</p>}
+        <div>
+          <SectionHead title="Best teams" action="All teams" onAction={() => setPage("team-leaderboard")} />
+          <ol>{teams.map((team, index) => <li key={team.name}><LinkRow className="home-rank" label={`Open ${team.name}`} onOpen={() => { setSelectedTeamName(team.name); setPage("team-profile"); }}>
+            <em>{index + 1}</em><TeamTag name={team.name} /><span><strong>{team.name}</strong><small>{team.wins} wins, {team.losses} losses</small></span><b>{team.elo}</b>
+          </LinkRow></li>)}</ol>
+          <p className="home-note">Team rating</p>
         </div>
       </section>
-    </section>
+
+      <section className="home-split">
+        <div className="home-news">
+          <SectionHead title="News" action="All news" onAction={() => setPage("news-feed")} />
+          <ol>{news.map((story) => <li key={story.id}><LinkRow className="home-story" label="Read the news" onOpen={() => setPage("news-feed")}><time>{day(story.date)}</time><strong><LinkedText player={story.linkPlayers || story.playerName}>{story.headline}</LinkedText></strong></LinkRow></li>)}</ol>
+        </div>
+        {upcoming.length > 0 && <div className="home-next">
+          <SectionHead title="Coming up" action="Season standings" onAction={() => setPage("seasons")} />
+          <ol>{upcoming.map((event) => {
+            const slots = event.slots || [], taken = slots.filter((slot) => slot.team?.name);
+            return <li key={event.id}><strong><EventLink name={event.name} id={event.id} /></strong><p>{taken.length ? `${taken.length} of ${slots.length} teams are in` : `${slots.length || event.fieldSize} teams, none decided yet`}</p>
+              {slots.length > 0 && <div className="home-seats" aria-hidden="true">{[...taken, ...slots.filter((slot) => !slot.team?.name)].map((slot) => <i key={slot.id} style={slot.team?.name ? { background: teamLook(slot.team.name).background } : undefined} />)}</div>}</li>;
+          })}</ol>
+        </div>}
+      </section>
+    </div>
   );
 }

@@ -5,6 +5,7 @@ import { buildPlayerStatsForSide } from "../utils/sideStats.js";
 import { getPlayerMatchups } from "../utils/v19Insights.js";
 import { calculateTournamentSummary, getPlayerSeasonHonors } from "../utils/seasonEngine.js";
 import ProfileSectionNav from "../components/ProfileSectionNav.jsx";
+import ProfileWrapped from "../wrapped/ProfileWrapped.jsx";
 import { getTournamentPlacement, tournamentTierLabel } from "../utils/tournamentTier.js";
 import {
   findPlayerProfile,
@@ -99,6 +100,7 @@ function PlayerProfilePage({
   setSelectedHistoryMatch,
   setSummaryBackPage,
   backPage,
+  openWrapped,
   setSelectedTeamName,
   setTeamProfileBackPage,
   setSelectedPlayerName,
@@ -1201,6 +1203,7 @@ return (
         ← Back
       </button>
     </div>
+    {openWrapped && <ProfileWrapped type="player" name={playerName} onOpen={openWrapped} />}
 
 <header className="player-profile-hero">
   <span className="player-profile-label">

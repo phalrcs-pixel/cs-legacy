@@ -21,6 +21,8 @@ import { getBackendLiveMatch, getPublicData } from "../services/backendClient.js
 import { normalizePublicTrackerData } from "../utils/publicData.js";
 import { SiteLinksContext } from "../components/SiteLinks.jsx";
 import { buildSiteDirectory } from "../utils/siteLinks.js";
+import { TeamTag } from "../site/parts.jsx";
+import "../site/site.css";
 
 const WrappedPage = lazy(() => import("./WrappedPage.jsx"));
 // The "Back" target of a page opened from a link: wherever the visitor came from.
@@ -112,18 +114,20 @@ function findUpdatedSeries(current, nextData) {
 }
 
 const NAV_ITEMS = [
-  ["home", "Home"],
-  ["leaderboard", "Players"],
-  ["team-leaderboard", "Teams"],
-  ["power-rankings", "Power"],
-  ["tournament", "Tournament"],
-  ["records", "Records"],
-  ["match-history", "Matches"],
-  ["tournament-history", "Tournaments"],
-  ["seasons", "Seasons"],
+  ["match-history", "Matches", ["history-summary", "series-details"]],
+  ["tournament-history", "Tournaments", ["tournament-replay", "upcoming-event", "historical-tournament-stats"]],
+  ["leaderboard", "Players", ["player-profile"]],
+  ["team-leaderboard", "Teams", ["team-profile"]],
+  ["power-rankings", "Power rankings"],
   ["top-20", "Top 20"],
+];
+const MORE_ITEMS = [
+  ["tournament", "Current event", ["tournament-stats"]],
+  ["seasons", "Seasons"],
+  ["records", "Records"],
   ["compare", "Compare"],
   ["news-feed", "News"],
+  ["wrapped", "2026 Wrapped"],
 ];
 
 export default function PublicPortal() {
@@ -240,7 +244,11 @@ export default function PublicPortal() {
     setMobileNavOpen(false);
     setPageState("wrapped");
     const path = routePath("wrapped", refs.current);
-    if (path !== window.location.pathname) window.history.pushState({}, "", path);
+    if (path === window.location.pathname) return;
+    // How many stories deep the visitor is, so Close returns to the page they came from.
+    const from = window.history.state?.storyDepth;
+    const direct = window.location.pathname.startsWith("/wrapped") && !from;
+    window.history.pushState(direct ? {} : { storyDepth: (from || 0) + 1 }, "", path);
   }, []);
 
   useEffect(() => {
@@ -359,44 +367,52 @@ export default function PublicPortal() {
     },
   };
 
-  const commonShell = (content) => (
+  const found = siteSearch.trim().toLowerCase();
+  const foundTeams = found ? (data.teamDatabase || []).filter((team) => team.name.toLowerCase().includes(found)).slice(0, 5) : [];
+  const foundPlayers = found ? (data.playerDatabase || []).filter((player) => player.active !== false && [player.name, player.displayName, player.versionLabel].join(" ").toLowerCase().includes(found)).slice(0, 7) : [];
+  const isOpen = ([target, , inside = []]) => page === target || inside.includes(page);
+  const navButton = (item) => (
+    <button type="button" key={item[0]} className={isOpen(item) ? "active" : ""} aria-current={page === item[0] ? "page" : undefined} onClick={(event) => {
+      event.currentTarget.closest("details")?.removeAttribute("open");
+      if (item[0] === "top-20") openTop20();
+      else if (item[0] === "wrapped") openStory({ type: "league" });
+      else setPage(item[0]);
+    }}>{item[1]}</button>
+  );
+
+  // Home runs edge to edge. Other pages sit in the shared column.
+  const commonShell = (content, { wide = false } = {}) => (
     <SiteLinksContext.Provider value={siteLinks}>
     <main className="app public-portal-app">
-      <nav className="public-portal-nav-v17">
-        <button className="public-wordmark-v17" type="button" onClick={() => setPage("home")}>CS LEGACY</button>
-        <button className="public-mobile-menu-v26" type="button" aria-expanded={mobileNavOpen} aria-label="Toggle navigation" onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? "Close" : "Menu"}</button>
-        <div className={`public-nav-links-v17 ${mobileNavOpen ? "open" : ""}`} aria-label="Public statistics navigation">
-          {NAV_ITEMS.map(([target, label]) => (
-            <button
-              type="button"
-              key={target}
-              className={page === target || (target === "leaderboard" && page === "player-profile") || (target === "team-leaderboard" && page === "team-profile") ? "active" : ""}
-              onClick={() => (target === "top-20" ? openTop20() : setPage(target))}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="public-nav-tools-v26">
-          <label className={`public-site-search-v26 ${siteSearch ? "active" : ""}`}>
-            <span aria-hidden="true">⌕</span>
-            <input value={siteSearch} onChange={(event) => setSiteSearch(event.target.value)} placeholder="Search players or teams" aria-label="Search players or teams" />
-          </label>
-          {siteSearch && <div className="public-site-search-results-v26">
-            {(data.teamDatabase || []).filter((team) => team.name.toLowerCase().includes(siteSearch.toLowerCase())).slice(0, 5).map((team) => <button type="button" key={team.id} onClick={() => { setSelectedTeamName(team.name); setTeamProfileBackPage("home"); setPage("team-profile"); }}><strong>{team.name}</strong><small>Team</small></button>)}
-            {(data.playerDatabase || []).filter((player) => player.active !== false && [player.name, player.displayName, player.versionLabel].join(" ").toLowerCase().includes(siteSearch.toLowerCase())).slice(0, 7).map((player) => <button type="button" key={player.id} onClick={() => { setSelectedPlayerName(player.name); setPlayerProfileBackPage("home"); setPage("player-profile"); }}><strong>{player.displayName || player.name}</strong><small>{player.versionLabel || "Player"}</small></button>)}
-            {!(data.teamDatabase || []).some((team) => team.name.toLowerCase().includes(siteSearch.toLowerCase())) && !(data.playerDatabase || []).some((player) => [player.name, player.displayName, player.versionLabel].join(" ").toLowerCase().includes(siteSearch.toLowerCase())) && <p>No players or teams found.</p>}
+      <nav className="site-nav" aria-label="Main">
+        <button className="site-mark" type="button" onClick={() => setPage("home")}>CS <b>Legacy</b></button>
+        <div className="site-search">
+          <input type="search" value={siteSearch} onChange={(event) => setSiteSearch(event.target.value)} placeholder="Find a player or team" aria-label="Find a player or team" />
+          {found && <div className="site-found">
+            {foundTeams.map((team) => <button type="button" key={team.id} onClick={() => { setSelectedTeamName(team.name); setTeamProfileBackPage(PREVIOUS); setPage("team-profile"); }}><TeamTag name={team.name} size="is-small" /><span>{team.name}</span><small>Team</small></button>)}
+            {foundPlayers.map((player) => <button type="button" key={player.id} onClick={() => { setSelectedPlayerName(player.name); setPlayerProfileBackPage(PREVIOUS); setPage("player-profile"); }}><span>{player.displayName || player.name}</span><small>{player.versionLabel || "Player"}</small></button>)}
+            {!foundTeams.length && !foundPlayers.length && <p>No players or teams found.</p>}
           </div>}
         </div>
+        <button className="site-menu" type="button" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? "Close" : "Menu"}</button>
+        <div className={`site-links ${mobileNavOpen ? "open" : ""}`}>
+          {NAV_ITEMS.map(navButton)}
+          <details className={MORE_ITEMS.some(isOpen) ? "has-active" : ""} open={mobileNavOpen || undefined}
+            onBlur={(event) => { if (!mobileNavOpen && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
+            <summary>More</summary>
+            <div>{MORE_ITEMS.map(navButton)}</div>
+          </details>
+        </div>
       </nav>
-      <div className="public-portal-content-v17">
+      <div className={wide ? "site-wide" : "public-portal-content-v17"}>
         {data.dataQualityIssues?.length > 0 && <aside className="season-note" role="status" style={{padding:16,border:'1px solid #997333',borderRadius:8,marginBottom:16}}>
           <strong>Match data under review</strong>
           {data.dataQualityIssues.map(issue=><p key={issue.id}>{issue.matchName}: score and player statistics unavailable; excluded from competitive stats.{issue.confirmedWinner ? ` Bracket-confirmed winner: ${issue.confirmedWinner}.` : ''}</p>)}
         </aside>}{content}</div>
-      <footer className="public-site-footer-v17">
-        <div><strong>CS LEGACY</strong><span>Live broadcasts · rankings · historical statistics</span></div>
-        <a className="public-footer-admin-v26" href="/admin">Admin access</a>
+      <footer className="site-foot">
+        <strong>CS Legacy</strong>
+        <span>{(data.matchHistory || []).length} maps, {(data.playerDatabase || []).length} players and {(data.teamDatabase || []).length} teams on record</span>
+        <a href="/admin">Admin</a>
       </footer>
     </main>
     </SiteLinksContext.Provider>
@@ -414,7 +430,7 @@ export default function PublicPortal() {
       <WrappedPage
         story={story}
         setStory={openStory}
-        onExit={() => setPage("home")}
+        onExit={() => { const depth = window.history.state?.storyDepth; if (depth) window.history.go(-depth); else setPage("home"); }}
         onOpenMatch={(id) => {
           const saved = data.matchHistory.find((item) => matchId(item) === id);
           if (saved) viewHistoryStats(saved);
@@ -438,19 +454,19 @@ export default function PublicPortal() {
   if (page === "home") return commonShell(
     <PublicHomePage
       matchHistory={matchHistory}
-      teamDatabase={teamDatabase}
-      playerDatabase={playerDatabase}
-      tournament={tournament}
       tournamentHistory={tournamentHistory}
       seasonStore={seasonStore}
+      powerRankingSnapshots={powerRankingSnapshots}
       liveMatch={liveMatch}
       setPage={setPage}
       setSelectedPlayerName={setSelectedPlayerName}
       setSelectedTeamName={setSelectedTeamName}
       setSelectedHistoryMatch={setSelectedHistoryMatch}
+      openSeries={(series) => { viewHistorySeries(series); setSeriesDetailsBackPage(PREVIOUS); }}
       openTop20={() => openTop20()}
       openWrapped={() => openStory({ type: "league" })}
-    />
+    />,
+    { wide: true }
   );
 
   if (page === "top-20") return commonShell(
@@ -486,6 +502,7 @@ export default function PublicPortal() {
       setSelectedHistoryMatch={setSelectedHistoryMatch}
       setSummaryBackPage={setSummaryBackPage}
       backPage={playerProfileBackPage}
+      openWrapped={openStory}
       setSelectedTeamName={setSelectedTeamName}
       setTeamProfileBackPage={setTeamProfileBackPage}
       setSelectedPlayerName={(name) => {
@@ -509,6 +526,7 @@ export default function PublicPortal() {
       selectedTeamName={selectedTeamName}
       setPage={setPage}
       backPage={teamProfileBackPage}
+      openWrapped={openStory}
       setSelectedPlayerName={setSelectedPlayerName}
       setPlayerProfileBackPage={setPlayerProfileBackPage}
       setSelectedHistoryMatch={setSelectedHistoryMatch}
