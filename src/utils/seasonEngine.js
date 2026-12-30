@@ -671,7 +671,8 @@ export function calculateSeasonAwards(players = [], tournaments = [], matchHisto
   const { maxMaps, minimumMaps } = awardEligibility(players);
   const resumeByPlayer = buildTournamentResume(players, tournaments, matchHistory);
   const enriched = players.map((player) => ({ ...player, ...(resumeByPlayer.get(player.id) || {}) }));
-  const eligible = enriched.filter((player) => player.maps >= minimumMaps);
+  // A yearly list may also admit named players, such as event MVPs, below the minimum.
+  const eligible = enriched.filter((player) => player.maps >= minimumMaps || comparison.alsoEligible?.has(player.id));
 
   const overallRanked = eligible.map((player) => addSeasonScore(eligible, player, maxMaps))
     .sort((a, b) => b.seasonScore - a.seasonScore || b.rating - a.rating || b.maps - a.maps);

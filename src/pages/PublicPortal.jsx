@@ -20,6 +20,7 @@ import { getBackendLiveMatch, getPublicData } from "../services/backendClient.js
 import { normalizePublicTrackerData } from "../utils/publicData.js";
 
 const WrappedPage = lazy(() => import("./WrappedPage.jsx"));
+const Top20Page = lazy(() => import("./Top20Page.jsx"));
 const WRAPPED_TYPES = ["player", "team", "find"];
 
 function safeDecode(value) {
@@ -49,6 +50,7 @@ function routeFromLocation() {
   if (segments[0] === "power-rankings") return { page: "power-rankings" };
   if (segments[0] === "compare") return { page: "compare" };
   if (segments[0] === "news") return { page: "news-feed" };
+  if (segments[0] === "top-20") return { page: "top-20", place: Number(segments[1]) || null };
   if (segments[0] === "wrapped") {
     const type = WRAPPED_TYPES.includes(segments[1]) ? segments[1] : "league";
     return { page: "wrapped", story: { type, key: segments[2] || "" } };
@@ -81,6 +83,7 @@ function routePath(page, refs) {
   if (page === "power-rankings") return "/power-rankings";
   if (page === "compare") return "/compare";
   if (page === "news-feed") return "/news";
+  if (page === "top-20") return refs.place ? `/top-20/${refs.place}` : "/top-20";
   if (page === "wrapped") {
     const { type = "league", key } = refs.story || {};
     return type === "league" ? "/wrapped" : `/wrapped/${type}${key ? `/${encodeURIComponent(key)}` : ""}`;
@@ -112,6 +115,7 @@ const NAV_ITEMS = [
   ["match-history", "Matches"],
   ["tournament-history", "Tournaments"],
   ["seasons", "Seasons"],
+  ["top-20", "Top 20"],
   ["compare", "Compare"],
   ["news-feed", "News"],
 ];
@@ -121,6 +125,7 @@ export default function PublicPortal() {
   const [page, setPageState] = useState(initialRoute.page);
   const [state, setState] = useState("loading");
   const [story, setStoryState] = useState(initialRoute.story || { type: "league" });
+  const [place, setPlaceState] = useState(initialRoute.place || null);
   const [data, setData] = useState({
     matchHistory: [],
     teamDatabase: [],
@@ -151,6 +156,7 @@ export default function PublicPortal() {
     historyMatch: null,
     tournament: null,
     story: initialRoute.story || { type: "league" },
+    place: initialRoute.place || null,
   });
 
   function setSelectedPlayerName(value) {
@@ -174,6 +180,7 @@ export default function PublicPortal() {
   }
 
   function applyRoute(route, nextData = data) {
+    if (route.page === "top-20") { refs.current.place = route.place; setPlaceState(route.place); }
     if (route.story) { refs.current.story = route.story; setStoryState(route.story); }
     if (route.playerName) setSelectedPlayerName(route.playerName);
     if (route.teamName) setSelectedTeamName(route.teamName);
@@ -344,6 +351,12 @@ export default function PublicPortal() {
     </main>
   );
 
+  function openTop20(next = null) {
+    refs.current.place = next;
+    setPlaceState(next);
+    setPage("top-20");
+  }
+
   if (page === "wrapped") return (
     <Suspense fallback={null}>
       <WrappedPage
@@ -376,8 +389,22 @@ export default function PublicPortal() {
       setSelectedPlayerName={setSelectedPlayerName}
       setSelectedTeamName={setSelectedTeamName}
       setSelectedHistoryMatch={setSelectedHistoryMatch}
+      openTop20={() => openTop20()}
       openWrapped={() => openStory({ type: "league" })}
     />
+  );
+
+  if (page === "top-20") return commonShell(
+    <Suspense fallback={<div className="public-portal-state">Loading the Top 20…</div>}>
+      <Top20Page
+        place={place}
+        setPlace={openTop20}
+        onHome={() => setPage("home")}
+        onOpenPlayer={(key) => window.location.assign(`/players/${encodeURIComponent(key)}`)}
+        onOpenTeam={(name) => window.location.assign(`/teams/${encodeURIComponent(name)}`)}
+        onOpenMatch={(id) => window.location.assign(`/matches/${encodeURIComponent(id)}`)}
+      />
+    </Suspense>
   );
 
   if (page === "leaderboard") return commonShell(

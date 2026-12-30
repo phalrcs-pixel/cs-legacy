@@ -16095,3 +16095,4 @@ tbody tr:hover {
 .wrapped-home-card strong { display: block; font-family: "Arial Black", Impact, system-ui, sans-serif; font-size: clamp(24px, 6vw, 36px); line-height: 1; letter-spacing: -.03em; }
 .wrapped-home-card span span { display: block; margin-top: 8px; font-size: 15px; } .wrapped-home-card b { flex: none; padding: 12px 18px; border-radius: 9px; background: #17120a; color: #f2b632; }
 .wrapped-home-card:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.top20-home-card { border: 2px solid #f2b632; background: #0d1118; color: #f3efe4; } .top20-home-card strong { color: #f2b632; } .top20-home-card b { background: #f2b632; color: #17120a; }

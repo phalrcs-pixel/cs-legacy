@@ -76,6 +76,7 @@ export default function PublicHomePage({
   setSelectedTeamName,
   setSelectedHistoryMatch,
   openWrapped,
+  openTop20,
 }) {
   const [headlineIndex, setHeadlineIndex] = useState(0);
   const recentMatches = sortMatchesNewestFirst(matchHistory).slice(0, 5);
@@ -117,6 +118,13 @@ export default function PublicHomePage({
           <div><strong>{(teamDatabase || []).length}</strong><span>Teams</span></div>
         </div>
       </header>
+
+      {openTop20 && (
+        <button type="button" className="wrapped-home-card top20-home-card" onClick={openTop20}>
+          <span><strong>Top 20 players of 2026</strong><span>The best players of the year, and why.</span></span>
+          <b>Open</b>
+        </button>
+      )}
 
       {openWrapped && (
         <button type="button" className="wrapped-home-card" onClick={openWrapped}>
