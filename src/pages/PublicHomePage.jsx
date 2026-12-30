@@ -64,14 +64,14 @@ function HeroMaps({ result, onOpenMap }) {
   })}</ol>;
 }
 
-function LiveHero({ liveMatch, final }) {
+function LiveHero({ liveMatch }) {
   const { match, score, sessionId } = liveMatch;
   return (
     <section className="home-lead is-live on-photo"><MapPhoto map={match.map} small={false} /><div className="home-lead-in">
       <h1 className="home-live-score">{[0, 1].map((side) => <p key={side}><TeamLink name={match.teams?.[side]?.name || `Team ${side + 1}`} /><span>{score?.[`team${side + 1}`] ?? 0}</span></p>)}</h1>
       <div className="home-lead-foot">
-        <a className="home-button" href={`/live/${encodeURIComponent(sessionId)}`}>{final ? "See the match" : "Watch live"}</a>
-        <p>{final ? "Just finished" : "Live now"}{match.map && ` on ${match.map}`}</p>
+        <a className="home-button" href={`/live/${encodeURIComponent(sessionId)}`}>Watch live</a>
+        <p>Live now{match.map && ` on ${match.map}`}</p>
       </div>
     </div></section>
   );
@@ -96,8 +96,9 @@ export default function PublicHomePage({
     };
   }, [matchHistory, tournamentHistory, seasonStore, powerRankingSnapshots]);
 
-  const live = reconcileCompletedLiveMatch(liveMatch, matchHistory);
-  const liveFinal = live?.status === "completed" || Boolean(live?.match?.logTracking?.gameOver);
+  // The site keeps the last live match after it ends. It only leads the page while it is being played.
+  const current = reconcileCompletedLiveMatch(liveMatch, matchHistory);
+  const live = current?.status === "completed" || current?.match?.logTracking?.gameOver ? null : current;
   const [latest] = results;
   const champion = latest && events.some((event) => event.name === latest.event && event.champion.name === latest.winnerName) && /^(grand )?final$/i.test(latest.stage || "");
   const upcoming = (seasonStore?.futureTournaments || []).filter((event) => !["Cancelled", "Completed"].includes(event.status) && !(tournamentHistory || []).some((played) => played.name === event.name));
@@ -112,7 +113,7 @@ export default function PublicHomePage({
 
   return (
     <div className="home">
-      {live?.match ? <LiveHero liveMatch={live} final={liveFinal} /> : latest ? <><Hero result={latest} champion={champion} mvp={finalEvent?.mvp} onOpen={() => open(latest)} /><section className="home-hero-maps"><HeroMaps result={latest} onOpenMap={openMap} /></section></> : <section><h1>No matches yet</h1></section>}
+      {live?.match ? <LiveHero liveMatch={live} /> : latest ? <><Hero result={latest} champion={champion} mvp={finalEvent?.mvp} onOpen={() => open(latest)} /><section className="home-hero-maps"><HeroMaps result={latest} onOpenMap={openMap} /></section></> : <section><h1>No matches yet</h1></section>}
 
       {others.length > 0 && <section>
         <SectionHead title="Latest results" action="All matches" onAction={() => setPage("match-history")} />

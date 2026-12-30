@@ -116,6 +116,11 @@ for (const folder of ["pages", "top20", "wrapped"]) for (const file of fs.readdi
     check("Series", show(Series, one), show(Series, { ...one, onUpdateVeto: none, onStartSeries: none }), "mx-hero", ["Series controls", "Generate Automatic Veto", "Save Manual Veto"]);
     const Seasons = await load("SeasonsPage"), seasons = { seasonStore: { activeSeasonId: "s", seasons: [{ id: "s", name: "Season 1", status: "Active", tournamentIds: [] }] }, setSeasonStore: none, tournamentHistory: [], matchHistory: [], teamDatabase: teams, playerDatabase: players };
     check("Seasons", show(Seasons, { ...seasons, readOnly: true }), show(Seasons, seasons), "Season 1", ["Season controls", "New season", "Complete Season"]);
+    // A match leads the home page only while it is being played.
+    const Home = await load("PublicHomePage"), playing = { sessionId: "x", status: "live", score: { team1: 1, team2: 0 }, match: { ...match, map: "Mirage" } };
+    const home = (liveMatch) => show(Home, { matchHistory: [], tournamentHistory: [], seasonStore: { seasons: [] }, powerRankingSnapshots: [], liveMatch });
+    assert.ok(home(playing).includes("Live now"));
+    for (const over of [{ ...playing, status: "completed" }, { ...playing, match: { ...playing.match, logTracking: { gameOver: true } } }]) assert.ok(!home(over).includes("is-live"), "a finished match leaves the home page");
     const Summary = await load("SummaryPage"), summary = { match, setMatch: none, matchHistory: [], resetMatch: none, updatePlayerAdr: none };
     check("Match", show(Summary, { ...summary, readOnly: true }), show(Summary, summary), "mx-hero", ["Start new match", "Enter ADR by hand"]);
   } finally { await vite.close(); }
