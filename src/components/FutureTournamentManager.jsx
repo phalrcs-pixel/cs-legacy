@@ -6,7 +6,6 @@ import {
   canLockTournamentField,
   createFutureTournament,
   canFinalizeAutomaticInvites,
-  finalizeAutomaticInvites,
   qualificationFieldProgress,
   filledQualificationSlots,
   normalizeFutureTournament,
@@ -19,8 +18,8 @@ import {
   updateQualificationSlot,
 } from "../utils/qualificationEngine.js";
 import { TOURNAMENT_TIERS } from "../utils/tournamentTier.js";
-import { calculateTeamElo } from "../utils/teamElo.js";
-import { buildSeasonSnapshot } from "../utils/seasonEngine.js";
+import { openFutureEvents } from "../utils/tournamentPlan.js";
+import { useFieldInvites } from "../hooks/useFieldInvites.js";
 
 const futureFormatLabel = (format) => FUTURE_TOURNAMENT_FORMATS.find((item) => item.id === (format || ""))?.label || "Decide Later";
 
@@ -34,31 +33,7 @@ export default function FutureTournamentManager({ seasonStore, setSeasonStore, t
   const fieldSizes = [4,8,16,32,64].filter((size) => size >= (tier?.minimumTeams || 4));
   const saveEvent = (nextEvent) => setSeasonStore((current) => ({ ...current, futureTournaments: (current.futureTournaments || []).map((event) => event.id === nextEvent.id ? nextEvent : event) }));
 
-  const ratingRows = useMemo(() => calculateTeamElo(matchHistory).map((row, index) => ({ team: teamDatabase.find((team) => team.id === row.id) || teamDatabase.find((team) => team.name === row.name) || { id: row.id || row.name, name: row.name }, rank: index + 1, score: row.elo })).filter((row) => row.team?.name), [matchHistory, teamDatabase]);
-  const latestPower = useMemo(() => [...powerRankingSnapshots].sort((a,b) => (Date.parse(b.completedAt || "") || 0) - (Date.parse(a.completedAt || "") || 0))[0] || null, [powerRankingSnapshots]);
-  const powerRows = useMemo(() => (latestPower?.rankings || []).map((row) => ({ team: teamDatabase.find((team) => team.name === row.name) || { id: row.id || row.name, name: row.name }, rank: row.rank, score: row.powerScore })), [latestPower, teamDatabase]);
-
-  const seasonSnapshotFor = (event) => {
-    const season = (seasonStore?.seasons || []).find((item) => item.id === event.seasonId);
-    if (!season) return null;
-    return season.status === "Completed" && season.finalSnapshot ? season.finalSnapshot : buildSeasonSnapshot(season, tournamentHistory, matchHistory, seasonStore, activeTournament);
-  };
-
-  const seasonRowsFor = (event) => {
-    const snapshot = seasonSnapshotFor(event);
-    return (snapshot?.teams || []).map((row, index) => ({ team: teamDatabase.find((team) => team.id === row.id) || teamDatabase.find((team) => team.name === row.name) || { id: row.id || row.name, name: row.name }, rank: index + 1, score: row.points }));
-  };
-
-  const seasonMapCountsFor = (event) => {
-    const snapshot = seasonSnapshotFor(event);
-    const counts = {};
-    (snapshot?.teams || []).forEach((row) => {
-      const maps = Number(row.mapWins || 0) + Number(row.mapLosses || 0);
-      if (row.id != null) counts[String(row.id)] = maps;
-      counts[String(row.name || "").trim().toLowerCase()] = maps;
-    });
-    return counts;
-  };
+  const { fillField } = useFieldInvites({ seasonStore, teamDatabase, matchHistory, tournamentHistory, powerRankingSnapshots, activeTournament });
 
   const create = () => {
     if (!draft.name.trim()) return setError("Enter a tournament name.");
@@ -117,21 +92,11 @@ export default function FutureTournamentManager({ seasonStore, setSeasonStore, t
 
   const finalizeField = (event) => {
     try {
-      const next = finalizeAutomaticInvites(event, {
-        ratingRows,
-        powerRows,
-        seasonRows: seasonRowsFor(event),
-        teamDatabase,
-        mapCounts: seasonMapCountsFor(event),
-        futureEvents: events,
-        tournamentHistory,
-      });
-      saveEvent(next); setError("");
+      saveEvent(fillField(event)); setError("");
     } catch (problem) { setError(problem.message); }
   };
 
   return <section className="future-events-v261 future-events-v262">
-    <div className="future-events-header-v261"><div><span>V26.5 · QUALIFICATION CIRCUIT</span><h2>Announced Future Tournaments</h2><p>Plan tournament-result routes first. Once every reserved result is decided, finalize ranking invites and automatic wildcards, then lock the completed field into the bracket builder.</p></div></div>
     <div className="future-event-create-v261 future-event-create-v262">
       <label className="future-event-name-v261"><span>Tournament Name</span><input placeholder="CS Legacy Masters S2" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
       <label><span>Event Type</span><select value={draft.eventType} onChange={(e) => setDraft({ ...draft, eventType: e.target.value })}>{FUTURE_EVENT_TYPES.map((type) => <option key={type}>{type}</option>)}</select></label>
@@ -143,9 +108,8 @@ export default function FutureTournamentManager({ seasonStore, setSeasonStore, t
       <label><span>Status</span><select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}><option>Announced</option><option>Qualification Open</option></select></label>
       <div className="future-event-create-action-v261"><button type="button" onClick={create}>Announce Tournament</button></div>
     </div>
-    <p className="future-event-helper-v261">{draft.tier === "S" || draft.tier === "A" ? "S/A events require at least 16 teams." : `${draft.tier}-Tier events can use fields of 4 teams or larger.`} Format is optional and can be changed after announcement, including after field lock, until the tournament is generated. Qualification slots stay separate from the bracket until field lock.</p>
     {error && <p className="future-event-error-v261">{error}</p>}
-    <div className="future-event-list-v261">{events.map((rawEvent) => { const event = normalizeFutureTournament(rawEvent); const filled = filledQualificationSlots(event).length; const eventPlan = plan[event.id] || { method: "Power Ranking invite", count: 1, source: "", sourceKind: "announced", sourceId: "", scope: "champion" }; return <details key={event.id} className={`future-event-card-v261 ${event.status === "Cancelled" ? "cancelled-v262" : ""}`}>
+    <div className="future-event-list-v261">{openFutureEvents(events, tournamentHistory).map((rawEvent) => { const event = normalizeFutureTournament(rawEvent); const filled = filledQualificationSlots(event).length; const eventPlan = plan[event.id] || { method: "Power Ranking invite", count: 1, source: "", sourceKind: "announced", sourceId: "", scope: "champion" }; return <details key={event.id} className={`future-event-card-v261 ${event.status === "Cancelled" ? "cancelled-v262" : ""}`}>
       <summary><span><b>{event.name}</b><small>{event.eventType} · {event.tier}-Tier · {futureFormatLabel(event.plannedFormat)} · {(seasonStore?.seasons || []).find((season) => season.id === event.seasonId)?.name || "Unassigned"}</small></span><strong>{filled}/{event.fieldSize} · {event.status}</strong></summary>
       <div className="future-event-meta-v262">
         <label><span>Name</span><input defaultValue={event.name} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== event.name && patchEvent(event, { name: e.target.value.trim() })} /></label>
@@ -209,7 +173,7 @@ export default function FutureTournamentManager({ seasonStore, setSeasonStore, t
         {slot.rankingPosition && <span className="qualification-rank-v262">#{slot.rankingPosition}</span>}
         {slot.frozen && <span title="Earned qualification">🔒</span>}
       </div>)}</div></details>}
-      {event.status !== "Cancelled" && <div className="future-event-actions-v261"><button type="button" disabled={!canLockTournamentField(event)} onClick={() => onConfigure(event)}>Lock Field & Configure Bracket</button><small>{canLockTournamentField(event) ? "All slots contain unique teams and the field is ready." : `${event.fieldSize - filled} slots still need teams. Reserved slots do not count as filled until a team is actually awarded.`}</small></div>}
+      {event.status !== "Cancelled" && <div className="future-event-actions-v261"><button type="button" disabled={!canLockTournamentField(event)} onClick={() => onConfigure(event)}>Set up this tournament</button><small>{canLockTournamentField(event) ? "All slots contain unique teams and the field is ready." : `${event.fieldSize - filled} slots still need teams. Reserved slots do not count as filled until a team is actually awarded.`}</small></div>}
       {event.audit.length > 0 && <details className="qualification-audit-v261"><summary>Audit history ({event.audit.length})</summary>{event.audit.slice().reverse().map((entry) => <p key={entry.id}><b>{entry.action}</b> · {entry.reason || entry.resolution || new Date(entry.at).toLocaleString()}</p>)}</details>}
     </details>; })}</div>
   </section>;

@@ -5,12 +5,47 @@ import { buildSiteDirectory } from "../src/utils/siteLinks.js";
 import { packData, unpackData } from "../src/utils/packedData.js";
 import { getCorrectedTeamSide } from "../src/utils/sideStats.js";
 import { aggregatePlayers } from "../src/utils/seasonEngine.js";
+import { DEFAULT_SETTINGS, TOURNAMENT_PRESETS, buildTournament, freeTournamentName, futureEventsAfterCreating, getTournamentPlan, openFutureEvents } from "../src/utils/tournamentPlan.js";
+import { createFutureTournament, reserveFutureTournamentQualification, setPredeterminedField } from "../src/utils/qualificationEngine.js";
+import { defaultTournamentRewards } from "../src/utils/tournamentRewards.js";
+import { TOURNAMENT_TIERS } from "../src/utils/tournamentTier.js";
 import { calculateMatchSwing, calculatePlayerRoundSwing } from "../src/utils/matchSwing.js";
 
 // Ad blockers hide anything with a class like "ad-button": the admin's own buttons vanished in Chrome.
 for (const file of fs.readdirSync(new URL("../src", import.meta.url), { recursive: true }).filter((name) => /\.(jsx|css)$/.test(name))) {
   const found = fs.readFileSync(new URL(`../src/${file.replaceAll("\\", "/")}`, import.meta.url), "utf8").match(/(?<![\w-])(ad|ads|advert|banner|sponsor)[-_][a-z]+/g);
   assert.equal(found, null, `${file} uses a class name ad blockers hide`);
+}
+
+// Creating a tournament.
+{
+  const field = Array.from({ length: 64 }, (_, index) => ({ id: `t${index}`, name: `Team ${index}` }));
+  const make = (more) => buildTournament({ id: "new", name: " Cup ", tier: "B", teams: field.slice(0, 8), format: "single-elimination", seedingMode: "elo", settings: DEFAULT_SETTINGS, rewards: defaultTournamentRewards("B"), ...more });
+  for (const preset of TOURNAMENT_PRESETS) {
+    assert.ok(getTournamentPlan(preset.teams, preset.format, preset.settings).valid, preset.label);
+    assert.ok(preset.teams >= TOURNAMENT_TIERS.find((tier) => tier.id === preset.tier).minimumTeams, `${preset.label} is big enough for its tier`);
+    const made = make({ tier: preset.tier, teams: field.slice(0, preset.teams), format: preset.format, seedingMode: preset.seeding, settings: preset.settings, rewards: defaultTournamentRewards(preset.tier) });
+    assert.equal(made.teams.length, preset.teams);
+    const series = [...(made.groupStage?.groups || []), ...made.rounds].flatMap((stage) => stage.matches);
+    if (preset.format !== "double-elimination") assert.equal(series.length, getTournamentPlan(preset.teams, preset.format, preset.settings).series, `${preset.label} promises the right number of series`);
+    assert.equal(made.rewardDefinition.placementPoints.champion, defaultTournamentRewards(preset.tier).placementPoints.champion);
+  }
+  assert.equal(make({}).name, "Cup");
+  assert.equal(freeTournamentName("CS Legacy Cup", ["cs legacy cup", "CS Legacy Cup 2"]), "CS Legacy Cup 3");
+  const byHand = make({ format: "groups-playoffs", seedingMode: "manual-groups", teams: field.slice(0, 8).reverse() });
+  assert.deepEqual(byHand.groupStage.groups[0].teams.map((team) => team.id).sort(), ["t4", "t5", "t6", "t7"], "groups set by hand stay as set");
+  // An announced event: a swapped team is recorded, its places in the next event are kept, and it leaves the list.
+  let planned = setPredeterminedField(createFutureTournament({ name: "Last Chance", tier: "B", fieldSize: 8, seasonId: "s2" }), field.slice(0, 8));
+  const finals = reserveFutureTournamentQualification(createFutureTournament({ name: "Finals", tier: "B", fieldSize: 8, seasonId: "s2" }), planned, "top4");
+  const swapped = [...field.slice(0, 7), field[20]];
+  const made = make({ event: planned, futureTournaments: [planned, finals], teams: swapped });
+  assert.equal(made.seasonId, "s2");
+  assert.deepEqual(made.qualificationHistory.map((slot) => slot.team.id).sort(), swapped.map((team) => team.id).sort());
+  assert.deepEqual([made.qualificationReward.targetTournamentId, made.qualificationReward.slotsAwarded], [finals.id, 4]);
+  const left = futureEventsAfterCreating([planned, finals], made);
+  assert.deepEqual(left.map((event) => event.name), ["Finals"]);
+  assert.equal(left[0].slots.filter((slot) => slot.sourceTournamentId === made.id || slot.sourceFutureEventId === planned.id).length, 4, "no extra places are taken");
+  assert.deepEqual(openFutureEvents([planned, finals], [{ futureEventId: planned.id }]).map((event) => event.name), ["Finals"], "a played event is not offered again");
 }
 
 // Names on the public site open their own page.

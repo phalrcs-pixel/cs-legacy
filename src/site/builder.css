@@ -1,0 +1,40 @@
+/* Creating a tournament. Admin only; colours come from site.css. */
+.tb { color: var(--paper); text-align: left; }
+.tb > section { margin: 0 0 40px; } .tb :is(h2, h3, h4) { margin: 0; color: var(--paper); font-family: var(--display); letter-spacing: -.02em; text-transform: none; text-align: left; }
+.tb h2 { margin-bottom: 16px; font-size: 28px; line-height: 1.1; } .tb h2 span { margin-left: 8px; color: var(--soft); font: 500 18px/1 var(--body); letter-spacing: 0; }
+.tb .site-back { display: block; margin-bottom: 14px; }
+.tb-note { margin: 0; color: var(--soft); font-size: 15px; line-height: 1.45; } .tb-error { margin: 0 0 16px; color: var(--red); font-size: 15px; line-height: 1.45; }
+
+.tb-planned { display: grid; gap: 10px; } .tb-planned article { display: flex; align-items: center; justify-content: space-between; gap: 14px 20px; padding: 18px 20px; border-radius: 20px; background: var(--raised); } .tb-planned h3 { font-size: 21px; line-height: 1.2; } .tb-planned p { margin: 5px 0 0; color: var(--soft); font-size: 15px; line-height: 1.4; } .tb-planned .ctl-button { flex: none; }
+.tb-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.tb-presets button { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; min-height: 190px; margin: 0; padding: 20px; border: 0; border-radius: 22px; color: #fff; font-family: var(--body); text-align: left; cursor: pointer; }
+.tb-presets b { margin-bottom: auto; font: 750 44px/1 var(--display); letter-spacing: -.03em; } .tb-presets b small { font: 600 16px/1 var(--body); letter-spacing: 0; } .tb-presets strong { font: 750 23px/1.15 var(--display); letter-spacing: -.02em; } .tb-presets span { margin-top: 4px; color: var(--soft); font-size: 15px; }
+.tb button:focus-visible, .tb summary:focus-visible, .tb :is(input, select):focus-visible { outline: 3px solid var(--sand); outline-offset: 2px; }
+
+.site-page:has(> .is-setup) > .ctl-head { display: none; }
+.tb-basics { display: grid; gap: 22px; }
+.tb-name { display: grid; gap: 6px; color: var(--soft); font-size: 15px; } .tb-name input { box-sizing: border-box; width: 100%; height: 64px; margin: 0; padding: 0 18px; border: 0; border-radius: 18px; background: var(--raised); color: var(--paper); font: 750 26px/1 var(--display); letter-spacing: -.02em; }
+.tb-pick > span { display: block; margin-bottom: 8px; color: var(--soft); font-size: 15px; } .tb-pick > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.tb-pick button { width: auto; min-width: 56px; min-height: 46px; margin: 0; padding: 0 18px; border: 0; border-radius: 23px; background: var(--raised); color: var(--paper); font: 700 16px/1 var(--body); cursor: pointer; } .tb-pick button[aria-pressed="true"] { background: var(--sand); color: var(--on-sand); }
+
+.tb-teams-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; } .tb-teams-head h2 { margin: 0; } .tb .ctl-button:disabled { opacity: .45; cursor: default; }
+.tb-search { box-sizing: border-box; width: 100%; height: 48px; margin: 0 0 12px; padding: 0 16px; border: 0; border-radius: 16px; background: var(--raised); color: var(--paper); font: 16px/1 var(--body); }
+.tb-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.tb-teams button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; min-width: 0; min-height: 132px; margin: 0; padding: 16px 8px 12px; border: 2px solid transparent; border-radius: 18px; background: var(--raised); color: var(--paper); font-family: var(--body); text-align: center; cursor: pointer; }
+.tb-teams .team-tag { width: 56px; height: 56px; margin-bottom: 4px; } .tb-teams strong { max-width: 100%; font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; } .tb-teams small { color: var(--soft); font-size: 14px; }
+.tb-teams button[aria-pressed="true"] { border-color: var(--sand); background: var(--hover); } .tb-teams button[aria-pressed="true"]::after { content: "✓"; position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--sand); color: var(--on-sand); font: 800 14px/1 var(--body); } .tb-teams button:disabled { opacity: .45; cursor: default; }
+
+.tb-order ol { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; } .tb-order.is-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 22px; } .tb-order h4 { margin-bottom: 8px; font-size: 18px; }
+.tb-order li { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 4px 6px 4px 14px; border-radius: 14px; background: var(--raised); } .tb-order li.is-dragged { opacity: .5; } .tb-order i { width: 22px; color: var(--soft); font-style: normal; font-variant-numeric: tabular-nums; } .tb-order strong { flex: 1; min-width: 0; font-size: 15px; } .tb-order button { width: 44px; height: 44px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 12px; background: var(--hover); color: var(--paper); font-size: 17px; cursor: pointer; } .tb-order button:disabled { opacity: .35; }
+
+.tb-more { margin: 0 0 30px; padding: 0; border-top: 1px solid var(--line); } .tb-more > summary { padding: 20px 0; font: 750 20px/1.2 var(--display); cursor: pointer; } .tb-more h3 { margin: 28px 0 12px; font-size: 18px; } .tb-more .tb-note { margin-top: 10px; }
+.tb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; } .tb-grid.is-numbers { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.tb-bar { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 12px 12px 20px; border: 1px solid var(--line); border-radius: 22px; background: var(--ink); box-shadow: 0 10px 34px var(--shadow); }
+.tb-bar p { min-width: 0; margin: 0; } .tb-bar strong { display: block; font-size: 16px; line-height: 1.25; } .tb-bar p span { display: block; margin-top: 2px; color: var(--soft); font-size: 14px; line-height: 1.3; } .tb-bar .ctl-button { flex: none; min-height: 50px; padding: 0 22px; font-size: 16px; }
+@media (max-width: 900px) { .tb-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .tb h2 { font-size: 24px; } .tb-name input { height: 58px; padding: 0 14px; font-size: 20px; } .tb-planned article { align-items: stretch; flex-direction: column; }
+  .tb-presets { gap: 10px; } .tb-presets button { min-height: 158px; padding: 14px; border-radius: 18px; } .tb-presets b { font-size: 34px; } .tb-presets strong { font-size: 19px; } .tb-presets span { font-size: 14px; }
+  .tb-teams { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .tb-teams button { min-height: 122px; padding: 12px 4px 10px; } .tb-teams .team-tag { width: 48px; height: 48px; } .tb-teams strong { font-size: 14px; }
+  .tb-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tb-pick button { padding: 0 15px; } .tb-bar { padding-left: 16px; } .tb-bar .ctl-button { padding: 0 16px; }
+}

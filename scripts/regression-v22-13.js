@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { TOURNAMENT_PRESETS } from "../src/utils/tournamentPlan.js";
 import fs from "node:fs";
 import { calculateSeasonAwards, createFinalSeasonAwards, getPlayerSeasonHonors } from "../src/utils/seasonEngine.js";
 import { buildCsBotConsoleCommand, buildCsBotConsoleCommandGroups, getPlannedTeamOneSide } from "../src/utils/csConsoleSetup.js";
@@ -102,10 +103,6 @@ catalog.teams.forEach((teamOne, teamOneIndex) => {
   });
 });
 
-const tournamentSource = fs.readFileSync(new URL("../src/pages/TournamentPage.jsx", import.meta.url), "utf8");
-assert.ok(tournamentSource.includes("8-Team C-Tier Open Cup"));
-assert.ok(tournamentSource.includes("16-Team B-Tier Challenger"));
-assert.ok(tournamentSource.includes('setTournamentTier("C")'));
-assert.ok(tournamentSource.includes('setTournamentTier("B")'));
+for (const [tier, teams] of [["C", 8], ["B", 16]]) assert.ok(TOURNAMENT_PRESETS.some((preset) => preset.tier === tier && preset.teams === teams), `${teams}-team ${tier}-Tier preset`);
 
 console.log("✓ v22.13 C/B presets, Most Improved award, overtime settings, and combined bot command verified");
