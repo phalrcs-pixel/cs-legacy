@@ -1,6 +1,5 @@
 import { EventLink, LinkedText, LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
-import { RoundStrip, SectionHead, TeamTag } from "../site/parts.jsx";
-import { teamLook } from "../site/teamLook.js";
+import { LeadChart, SectionHead, TeamTag } from "../site/parts.jsx";
 import { buildCompetitionNewsStories, buildV25NewsStories, dedupeFeaturedStories, selectTopHeadlines } from "../utils/newsStories.js";
 import { buildPlayerCareerLeaderboard } from "../utils/playerCareerStats.js";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
@@ -13,7 +12,6 @@ import "../site/home.css";
 const MINIMUM_MAPS = 20;
 const time = (value) => Date.parse(value) || 0;
 const day = (value) => (time(value) ? new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
-const colours = (name) => { const { background, color } = teamLook(name); return { "--team": background, "--team-ink": color }; };
 
 // A single map and a series, in the same shape.
 function toResult(entry) {
@@ -32,7 +30,7 @@ function Hero({ result, champion, onOpen }) {
   const loser = teams.find((name) => name !== winner);
   const ordered = winner === teams[0] ? score : [...score].reverse();
   return (
-    <section className={`home-lead ${winner === teams[0] ? "wins-first" : "wins-second"}`} style={colours(winner)}>
+    <section className="home-lead"><div className="home-panel">
       <div className="home-lead-top">
         <div>
           <h1><TeamLink name={winner} /></h1>
@@ -42,26 +40,26 @@ function Hero({ result, champion, onOpen }) {
       </div>
       <ol className="home-maps">{result.maps.map((saved) => {
         const flip = saved.team1Name !== winner;
-        return <li key={saved.id}><p><span>{saved.map}</span><b>{flip ? saved.team2Score : saved.team1Score}-{flip ? saved.team1Score : saved.team2Score}</b></p><RoundStrip match={saved.match} /></li>;
+        return <li key={saved.id}><p><span>{saved.map}</span><b>{flip ? saved.team2Score : saved.team1Score}-{flip ? saved.team1Score : saved.team2Score}</b></p><LeadChart match={saved.match} team={winner} /></li>;
       })}</ol>
       <div className="home-lead-foot">
         <button type="button" className="home-button" onClick={onOpen}>See the {result.maps.length > 1 ? "series" : "match"}</button>
-        <p>{champion && <>{stage || "Final"} against <TeamLink name={loser} />. </>}Every block is a round, dark for the ones {winner} won.</p>
+        <p>{champion && <>{stage || "Final"} against <TeamLink name={loser} />. </>}The line climbs with every round {winner} won.</p>
       </div>
-    </section>
+    </div></section>
   );
 }
 
 function LiveHero({ liveMatch, final }) {
   const { match, score, sessionId } = liveMatch;
   return (
-    <section className="home-lead is-live">
+    <section className="home-lead is-live"><div className="home-panel">
       <h1 className="home-live-score">{[0, 1].map((side) => <p key={side}><TeamLink name={match.teams?.[side]?.name || `Team ${side + 1}`} /><span>{score?.[`team${side + 1}`] ?? 0}</span></p>)}</h1>
       <div className="home-lead-foot">
         <a className="home-button" href={`/live/${encodeURIComponent(sessionId)}`}>{final ? "See the match" : "Watch live"}</a>
         <p>{final ? "Just finished" : "Live now"}{match.map && ` on ${match.map}`}</p>
       </div>
-    </section>
+    </div></section>
   );
 }
 
@@ -111,8 +109,8 @@ export default function PublicHomePage({
 
       {events.length > 0 && <section className="home-champions">
         <SectionHead title="Every champion" action="All tournaments" onAction={() => setPage("tournament-history")} />
-        <ol>{events.map((event) => <li key={event.id}><div className="home-champion" style={colours(event.champion.name)}>
-          <time>{day(event.completedAt)}</time>
+        <ol>{events.map((event) => <li key={event.id}><div className="home-champion">
+          <p><TeamTag name={event.champion.name} /><time>{day(event.completedAt)}</time></p>
           <strong><TeamLink name={event.champion.name} /></strong>
           <span><EventLink name={event.name} id={event.id} /></span>
           {event.mvp?.name && <small>MVP <PlayerLink name={event.mvp.name}>{getPlayerDisplayName(event.mvp)}</PlayerLink></small>}
@@ -121,7 +119,7 @@ export default function PublicHomePage({
 
       <section className="home-posters">
         <button type="button" className="home-poster" onClick={openTop20}><em aria-hidden="true">20</em><strong>Top 20 players of 2026</strong><span>Counted down to number one</span></button>
-        <button type="button" className="home-poster is-blue" onClick={openWrapped}><em aria-hidden="true">26</em><strong>2026 Wrapped</strong><span>The whole year, then your own team</span></button>
+        <button type="button" className="home-poster is-quiet" onClick={openWrapped}><em aria-hidden="true">26</em><strong>2026 Wrapped</strong><span>The whole year, then your own team</span></button>
       </section>
 
       <section className="home-tables">
@@ -151,7 +149,7 @@ export default function PublicHomePage({
           <ol>{upcoming.map((event) => {
             const slots = event.slots || [], taken = slots.filter((slot) => slot.team?.name);
             return <li key={event.id}><strong><EventLink name={event.name} id={event.id} /></strong><p>{taken.length ? `${taken.length} of ${slots.length} teams are in` : `${slots.length || event.fieldSize} teams, none decided yet`}</p>
-              {slots.length > 0 && <div className="home-seats" aria-hidden="true">{[...taken, ...slots.filter((slot) => !slot.team?.name)].map((slot) => <i key={slot.id} style={slot.team?.name ? { background: teamLook(slot.team.name).background } : undefined} />)}</div>}</li>;
+              {slots.length > 0 && <div className="home-seats" aria-hidden="true">{[...taken, ...slots.filter((slot) => !slot.team?.name)].map((slot) => <i key={slot.id} className={slot.team?.name ? "is-taken" : undefined} />)}</div>}</li>;
           })}</ol>
         </div>}
       </section>

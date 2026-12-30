@@ -1,22 +1,29 @@
-import { teamLook } from "./teamLook.js";
+import { teamTag } from "./teamTag.js";
 import "./site.css";
 
-// The team's broadcast tag. It only repeats the name beside it, so screen readers skip it.
+// The team's initials. They only repeat the name beside them, so screen readers skip them.
 export function TeamTag({ name, size = "" }) {
-  const { tag, background, color } = teamLook(name);
-  return <i className={`team-tag ${size}`.trim()} style={{ background, color }} aria-hidden="true">{tag}</i>;
+  return <i className={`team-tag ${size}`.trim()} aria-hidden="true">{teamTag(name)}</i>;
 }
 
-// One map as it was played: a block for every round, on the winner's row, with a gap at half-time.
-export function RoundStrip({ match }) {
-  const [first, second] = match?.teams || [];
+// How one map went: the line climbs when `team` wins a round and falls when they lose one.
+export function LeadChart({ match, team }) {
+  const side = match?.teams?.find((item) => item.name === team);
   const rounds = (match?.rounds || []).filter((round) => round.winnerTeamId);
-  if (!first || !second || !rounds.length) return null;
-  const won = (team) => rounds.filter((round) => round.winnerTeamId === team.id).length;
+  if (!side || !rounds.length) return null;
+  const leads = [0];
+  rounds.forEach((round) => leads.push(leads.at(-1) + (round.winnerTeamId === side.id ? 1 : -1)));
+  const top = Math.max(2, ...leads), low = Math.min(0, ...leads);
+  const x = (index) => (100 * index) / rounds.length, y = (lead) => (40 * (top - lead)) / (top - low);
+  const line = leads.map((lead, index) => {
+    if (!index) return `M0 ${y(0)}`;
+    const middle = (x(index - 1) + x(index)) / 2;
+    return `C${middle} ${y(leads[index - 1])} ${middle} ${y(lead)} ${x(index)} ${y(lead)}`;
+  }).join("");
   return (
-    <div className="round-strip" role="img" aria-label={`Round by round: ${first.name} won ${won(first)}, ${second.name} won ${won(second)}`} style={{ "--first": teamLook(first.name).background, "--second": teamLook(second.name).background, "--rounds": rounds.length }}>
-      {rounds.map((round, index) => <i key={round.number ?? index} className={`${round.winnerTeamId === first.id ? "is-first" : "is-second"} ${index === 15 ? "is-half" : ""}`} style={{ gridColumn: index + 1 }} />)}
-    </div>
+    <svg className="lead-chart" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={`${team} led by up to ${Math.max(...leads)} and trailed by up to ${-low} rounds`}>
+      <path className="even" d={`M0 ${y(0)}H100`} /><path className="area" d={`${line}V${y(0)}H0Z`} /><path className="line" d={line} />
+    </svg>
   );
 }
 
