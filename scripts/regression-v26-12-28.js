@@ -116,6 +116,9 @@ for (const folder of ["pages", "top20", "wrapped"]) for (const file of fs.readdi
     check("Series", show(Series, one), show(Series, { ...one, onUpdateVeto: none, onStartSeries: none }), "mx-hero", ["Series controls", "Generate Automatic Veto", "Save Manual Veto"]);
     const Seasons = await load("SeasonsPage"), seasons = { seasonStore: { activeSeasonId: "s", seasons: [{ id: "s", name: "Season 1", status: "Active", tournamentIds: [] }] }, setSeasonStore: none, tournamentHistory: [], matchHistory: [], teamDatabase: teams, playerDatabase: players };
     check("Seasons", show(Seasons, { ...seasons, readOnly: true }), show(Seasons, seasons), "Season 1", ["Season controls", "New season", "Complete Season"]);
+    // The countdown shows every player's whole card.
+    const countdown = fs.readFileSync(new URL("../src/top20/countdownSlides.jsx", import.meta.url), "utf8");
+    assert.ok(countdown.includes("<Top20Card player={player}") && !countdown.includes("See the full card"));
     // A match leads the home page only while it is being played.
     const Home = await load("PublicHomePage"), playing = { sessionId: "x", status: "live", score: { team1: 1, team2: 0 }, match: { ...match, map: "Mirage" } };
     const home = (liveMatch) => show(Home, { matchHistory: [], tournamentHistory: [], seasonStore: { seasons: [] }, powerRankingSnapshots: [], liveMatch });

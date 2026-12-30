@@ -4,15 +4,17 @@ import "./wrapped.css";
 const HOLD_MS = 220;
 
 // slides: [{ id, theme, seconds, content }]. onExit gets the slide that was showing.
-export function Story({ title, slides, onExit, onPicker, pickerLabel = "Find" }) {
+// wide: use the whole screen on a computer. A slide taller than the screen scrolls, and scrolling stops its timer.
+export function Story({ title, slides, onExit, onPicker, pickerLabel = "Find", wide = false }) {
   // The browser history remembers the slide, so Back from a linked page returns to it.
   const [index, setIndex] = useState(() => Math.min(slides.length - 1, Number(window.history.state?.slide) || 0));
   const [held, setHeld] = useState(false);
   const [stopped, setStopped] = useState(() => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
   const [hidden, setHidden] = useState(document.hidden);
+  const [reading, setReading] = useState(null);
   const press = useRef(null);
   const slide = slides[index];
-  const paused = held || stopped || hidden;
+  const paused = held || stopped || hidden || reading === slide.id;
   const go = useCallback((step) => setIndex((now) => Math.max(0, Math.min(slides.length - 1, now + step))), [slides.length]);
 
   useEffect(() => { window.history.replaceState({ ...window.history.state, slide: index }, ""); }, [index]);
@@ -49,7 +51,7 @@ export function Story({ title, slides, onExit, onPicker, pickerLabel = "Find" })
   }
 
   return (
-    <section className={`w-story w-theme-${slide.theme} ${slide.tone ? "w-toned" : ""} ${paused ? "w-paused" : ""}`} style={slide.tone ? { "--tone": slide.tone } : undefined} aria-roledescription="story" aria-label={title}>
+    <section className={`w-story w-theme-${slide.theme} ${slide.tone ? "w-toned" : ""} ${paused ? "w-paused" : ""} ${wide ? "w-wide" : ""}`} style={slide.tone ? { "--tone": slide.tone } : undefined} aria-roledescription="story" aria-label={title}>
       <div className="w-bars" aria-hidden="true">
         {slides.map((item, position) => (
           <span key={item.id} className={position < index ? "done" : position === index ? "now" : ""}>
@@ -64,7 +66,7 @@ export function Story({ title, slides, onExit, onPicker, pickerLabel = "Find" })
         <button type="button" onClick={onPicker}>{pickerLabel}</button>
         <button type="button" onClick={() => onExit(slide)}>Close</button>
       </div>
-      <div className="w-slide" key={slide.id} aria-live="polite" onPointerDown={down} onPointerUp={up} onPointerCancel={() => { press.current = null; setHeld(false); }}>
+      <div className="w-slide" key={slide.id} aria-live="polite" onScroll={() => setReading(slide.id)} onPointerDown={down} onPointerUp={up} onPointerCancel={() => { press.current = null; setHeld(false); }}>
         {slide.content}
       </div>
     </section>
