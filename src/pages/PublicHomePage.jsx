@@ -1,3 +1,4 @@
+import { EventLink, LinkedText, LinkRow, TeamLink } from "../components/SiteLinks.jsx";
 import { reconcileCompletedLiveMatch } from "../utils/stateRepairs.js";
 import { buildPlayerCareerLeaderboard } from "../utils/playerCareerStats.js";
 import { sortMatchesNewestFirst } from "../utils/matchOrdering.js";
@@ -135,12 +136,12 @@ export default function PublicHomePage({
 
       {topHeadline && (
         <section className="public-top-headline-v25">
-          <button type="button" className="public-top-headline-main-v25" onClick={() => setPage("news-feed")}>
+          <LinkRow label={"Read the news"} className="public-top-headline-main-v25" onOpen={() => setPage("news-feed")}>
             <span>TOP HEADLINE</span>
-            <strong>{topHeadline.headline}</strong>
-            <small>{topHeadline.detail || topHeadline.description}</small>
+            <strong><LinkedText>{topHeadline.headline}</LinkedText></strong>
+            <small><LinkedText>{topHeadline.detail || topHeadline.description}</LinkedText></small>
             <b>Read story ›</b>
-          </button>
+          </LinkRow>
           <div className="public-headline-dots-v25" aria-label="Top headlines">
             {topHeadlines.map((item, index) => <button type="button" key={item.id} className={index === headlineIndex % topHeadlines.length ? "active" : ""} onClick={() => setHeadlineIndex(index)} aria-label={`Show headline ${index + 1}`} />)}
           </div>
@@ -154,9 +155,9 @@ export default function PublicHomePage({
             <small>{activeMatch.map || "Map"}</small>
           </div>
           <div className="public-live-feature-score-v17">
-            <span>{team1Name}</span>
+            <span><TeamLink name={team1Name} /></span>
             <strong>{liveMatch.score?.team1 ?? 0}<i>:</i>{liveMatch.score?.team2 ?? 0}</strong>
-            <span>{team2Name}</span>
+            <span><TeamLink name={team2Name} /></span>
           </div>
           <a href={`/live/${encodeURIComponent(liveMatch.sessionId)}`}>
             {liveFinal ? "View match" : "Watch live"} <span>›</span>
@@ -175,17 +176,17 @@ export default function PublicHomePage({
             const score1 = getScore(savedMatch, 0);
             const score2 = getScore(savedMatch, 1);
             return (
-              <button type="button" className="public-result-row-v17" key={savedMatch?.id || index} onClick={() => openMatch(savedMatch)}>
+              <LinkRow label={`Open ${match?.teams?.[0]?.name || "Team 1"} vs ${match?.teams?.[1]?.name || "Team 2"}`} className="public-result-row-v17" key={savedMatch?.id || index} onOpen={() => openMatch(savedMatch)}>
                 <div>
-                  <strong>{match?.teams?.[0]?.name || "Team 1"}</strong>
-                  <strong>{match?.teams?.[1]?.name || "Team 2"}</strong>
+                  <strong><TeamLink name={match?.teams?.[0]?.name || "Team 1"} /></strong>
+                  <strong><TeamLink name={match?.teams?.[1]?.name || "Team 2"} /></strong>
                 </div>
                 <div className="public-result-score-v17">
                   <b className={score1 > score2 ? "winner" : ""}>{score1}</b>
                   <b className={score2 > score1 ? "winner" : ""}>{score2}</b>
                 </div>
                 <small>{match?.map || "Map"}<br />{formatDate(savedMatch?.completedAt)}</small>
-              </button>
+              </LinkRow>
             );
           }) : <p className="public-empty-v17">Completed matches will appear here.</p>}
         </section>
@@ -197,11 +198,11 @@ export default function PublicHomePage({
           </div>
           <div className="public-ranking-list-v17">
             {topPlayers.length ? topPlayers.map((player, index) => (
-              <button type="button" key={player.name} onClick={() => { setSelectedPlayerName(player.name); setPage("player-profile"); }}>
+              <LinkRow className="public-ranking-row" label={`Open ${getPlayerDisplayName(player)}`} key={player.name} onOpen={() => { setSelectedPlayerName(player.name); setPage("player-profile"); }}>
                 <em>{index + 1}</em>
-                <span><strong>{getPlayerDisplayName(player)}</strong><small>{getPlayerVersionLabel(player, player.teamName)} · {player.matches} matches · {player.kd.toFixed(2)} K/D</small></span>
+                <span><strong>{getPlayerDisplayName(player)}</strong><small><TeamLink name={player.teamName}>{getPlayerVersionLabel(player, player.teamName)}</TeamLink> · {player.matches} matches · {player.kd.toFixed(2)} K/D</small></span>
                 <b>{player.rating.toFixed(2)}</b>
-              </button>
+              </LinkRow>
             )) : <p className="public-empty-v17">Player rankings will appear after matches are completed.</p>}
           </div>
         </section>
@@ -224,7 +225,7 @@ export default function PublicHomePage({
 
         <section className="public-dashboard-card-v17 public-tournament-card-v17">
           <div className="public-dashboard-title-v17">
-            <div><span>TOURNAMENT</span><h2>{tournament?.name || "Current tournament"}</h2></div>
+            <div><span>TOURNAMENT</span><h2><EventLink name={tournament?.name || "Current tournament"} /></h2></div>
             <button type="button" onClick={() => setPage("tournament")}>View bracket ›</button>
           </div>
           {tournament ? (
@@ -265,8 +266,8 @@ export default function PublicHomePage({
           {news.length ? news.slice(0, 4).map((item) => (
             <article key={item.id}>
               <span>{item.eyebrow}</span>
-              <strong>{item.headline}</strong>
-              <small>{item.detail}</small>
+              <strong><LinkedText>{item.headline}</LinkedText></strong>
+              <small><LinkedText>{item.detail}</LinkedText></small>
             </article>
           )) : <p className="public-empty-v17">Results, records and tournament milestones will appear here.</p>}
         </div>

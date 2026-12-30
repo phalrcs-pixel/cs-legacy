@@ -1,3 +1,4 @@
+import { EventLink, LinkedText, TeamLink } from "../components/SiteLinks.jsx";
 import "./card.css";
 
 const show = (item) => `${item.value.toFixed(item.digits)}${item.unit}`;
@@ -5,7 +6,7 @@ const versusAverage = (fill) => (fill > 50 ? "above average" : fill < 50 ? "belo
 
 function Events({ names }) {
   if (!names?.length) return <p className="t20-none">None this year</p>;
-  return <ul className="t20-events">{names.map((name) => <li key={name}>{name}</li>)}</ul>;
+  return <ul className="t20-events">{names.map((name) => <li key={name}><EventLink name={name} /></li>)}</ul>;
 }
 
 // The player's own seven stats as a shape inside a crosshair. Halfway out is average.
@@ -45,8 +46,8 @@ export default function Top20Card({ player, year, onOpenPlayer, onOpenTeam, onOp
           <h2 id={`t20-name-${place}`} className="t20-name" style={{ "--t20-letters": Math.max(5, name.length) }}>
             <span className="t20-sr">Number {place} of {year}: </span>{name}
           </h2>
-          <p className="t20-details"><strong>{team}</strong><span>{role}</span><span>{maps} maps</span><span>{kills.toLocaleString("en-US")} kills</span></p>
-          <p className="t20-reason">{reason}</p>
+          <p className="t20-details"><strong><TeamLink name={team} /></strong><span>{role}</span><span>{maps} maps</span><span>{kills.toLocaleString("en-US")} kills</span></p>
+          <p className="t20-reason"><LinkedText>{reason}</LinkedText></p>
           <div className="t20-actions">
             <button type="button" className="t20-button is-main" onClick={() => onOpenPlayer?.(player.key)}>{name}&apos;s profile</button>
             <button type="button" className="t20-button" onClick={() => onOpenTeam?.(team)}>{team}</button>
@@ -94,15 +95,15 @@ export default function Top20Card({ player, year, onOpenPlayer, onOpenTeam, onOp
           <section>
             <h3>Best event</h3>
             {bestEvent
-              ? <><p className="t20-best-title">{bestEvent.name}</p><p><b>{bestEvent.rating.toFixed(2)}</b> rating over {bestEvent.maps} maps</p></>
+              ? <><p className="t20-best-title"><EventLink name={bestEvent.name} /></p><p><b>{bestEvent.rating.toFixed(2)}</b> rating over {bestEvent.maps} maps</p></>
               : <p className="t20-none">None this year</p>}
           </section>
           <section>
             <h3>Best map</h3>
             {bestMap
               ? <>
-                <p className="t20-best-title">{bestMap.map}, {bestMap.score} against {bestMap.opponent}</p>
-                <p><b>{bestMap.rating.toFixed(2)}</b> rating, {bestMap.kills} kills and {bestMap.deaths} deaths{bestMap.event ? ` at ${bestMap.event}` : ""}</p>
+                <p className="t20-best-title">{bestMap.map}, {bestMap.score} against <TeamLink name={bestMap.opponent} /></p>
+                <p><b>{bestMap.rating.toFixed(2)}</b> rating, {bestMap.kills} kills and {bestMap.deaths} deaths{bestMap.event && <> at <EventLink name={bestMap.event} /></>}</p>
                 {bestMap.matchId && <button type="button" className="t20-button" onClick={() => onOpenMatch?.(bestMap.matchId)}>Open this match</button>}
               </>
               : <p className="t20-none">None this year</p>}

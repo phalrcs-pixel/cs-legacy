@@ -15,6 +15,13 @@ import { tournamentTierLabel } from "../utils/tournamentTier.js";
 import { calculateTeamElo } from "../utils/teamElo.js";
 import { buildPlayerCareerLeaderboard } from "../utils/playerCareerStats.js";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
+import { LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+
+// "2021 · NAVI" beside a player opens that player's team.
+function VersionTeam({ player }) {
+  const label = getPlayerVersionLabel(player, player.teamName);
+  return label ? <TeamLink name={player.teamName}>{label}</TeamLink> : null;
+}
 
 const fmt = (value, digits = 2) => Number(value || 0).toFixed(digits);
 
@@ -64,8 +71,8 @@ function PlayerMini({ player, scoreLabel = "Score", awardType = "overall" }) {
     <div className="season-award-player season-award-player-detailed">
       <div className="season-award-player-main">
         <div>
-          <strong>{getPlayerDisplayName(player)}</strong>
-          <span>{getPlayerVersionLabel(player, player.teamName)} · {player.maps} maps · {fmt(player.rating)} RTG</span>
+          <strong><PlayerLink name={player.name}>{getPlayerDisplayName(player)}</PlayerLink></strong>
+          <span><VersionTeam player={player} /> · {player.maps} maps · {fmt(player.rating)} RTG</span>
         </div>
         <div className="season-score-badge"><small>{scoreLabel}</small><b>{score != null ? fmt(score, 1) : fmt(player.rating)}</b></div>
       </div>
@@ -126,7 +133,7 @@ function AwardCard({ icon, label, player, calculatedPlayer, race = [], scoreLabe
         <span>{icon} {label}{provisional && <em className="season-provisional-badge">Provisional</em>}</span><b>{expanded ? "▴" : "▾"}</b>
       </button>
       <PlayerMini player={player} scoreLabel={scoreLabel} awardType={awardType} />
-      {calculatedPlayer && calculatedPlayer.name !== player?.name && <small className="season-calculated-note">Calculated recommendation: {getPlayerDisplayName(calculatedPlayer)}</small>}
+      {calculatedPlayer && calculatedPlayer.name !== player?.name && <small className="season-calculated-note">Calculated recommendation: <PlayerLink name={calculatedPlayer.name}>{getPlayerDisplayName(calculatedPlayer)}</PlayerLink></small>}
       {expanded && (
         <div className="season-award-race-list">
           <div className="season-award-race-heading"><strong>Top {Math.min(limit, race.length)} comparison</strong><small>{canOverride ? "Select a finalized winner or open a profile" : "Live calculated race"}</small></div>
@@ -134,7 +141,7 @@ function AwardCard({ icon, label, player, calculatedPlayer, race = [], scoreLabe
           {race.slice(0, limit).map((candidate, index) => (
             <div className={`season-award-race-row ${candidate.name === player?.name ? "selected" : ""}`} key={`${awardType}-${candidate.id || candidate.name}`}>
               <span className="season-award-rank">{index + 1}</span>
-              <button type="button" className="season-award-race-player" onClick={() => onPlayer(candidate)}><strong>{getPlayerDisplayName(candidate)}</strong><small>{getPlayerVersionLabel(candidate, candidate.teamName)}</small></button>
+              <LinkRow className="season-award-race-player" label={`Open ${getPlayerDisplayName(candidate)}'s profile`} onOpen={() => onPlayer(candidate)}><strong>{getPlayerDisplayName(candidate)}</strong><small><VersionTeam player={candidate} /></small></LinkRow>
               <span>{candidate.maps}</span><span>{fmt(candidate.rating)}</span><span>{comparisonMetric(candidate, awardType)}</span><span>{candidate.titles || candidate.tournamentMvps ? `${candidate.titles || 0}T · ${candidate.tournamentMvps || 0}MVP` : "—"}</span>
               <b>{fmt(candidate.awardScore ?? candidate.seasonScore, 1)}</b>
               {canOverride ? <button type="button" className="season-award-override" disabled={candidate.name === player?.name} onClick={() => onOverride(candidate)}>{candidate.name === player?.name ? "Winner" : "Select"}</button> : <span />}
@@ -415,7 +422,7 @@ export default function SeasonsPage({
           )}
 
           <section className="season-panel season-leader-summary-v26">
-            <div><span>SEASON STANDINGS</span><h2>{displayedTeams[0] ? `${displayedTeams[0].name} leads with ${displayedTeams[0].points} PTS` : "No standings yet"}</h2><p>Placement awards, series wins, and map wins are combined in the shared Season Points ledger.</p></div>
+            <div><span>SEASON STANDINGS</span><h2>{displayedTeams[0] ? <><TeamLink name={displayedTeams[0].name} /> leads with {displayedTeams[0].points} PTS</> : "No standings yet"}</h2><p>Placement awards, series wins, and map wins are combined in the shared Season Points ledger.</p></div>
             <button type="button" onClick={() => { sessionStorage.setItem("csLegacyStandingsSeason", selectedSeason.id); setPage("power-rankings"); }}>View full standings →</button>
           </section>
 
@@ -455,20 +462,20 @@ export default function SeasonsPage({
             <small className="season-formula">Role awards prioritize actual role impact and require meaningful role activity. Impact Player is 80% average Round Swing rank and 20% Rating rank. Breakthrough requires a qualified season without a qualified appearance in the previous completed season. Most Improved compares the same player across consecutive seasons. Eligibility requires at least 50% of the map leader's total, with a 5-map minimum.</small>
             <details className="season-eligibility-v25">
               <summary>View individual eligibility</summary>
-              <div>{(displayedAwards.eligibility || []).map((row) => <button type="button" key={row.id || row.name} onClick={() => { setSelectedPlayerName(row.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}><span><strong>{getPlayerDisplayName(row)}</strong><small>{row.teamName} · {row.maps} maps</small></span><b className={row.eligible ? "qualified" : "excluded"}>{row.reason}</b></button>)}</div>
+              <div>{(displayedAwards.eligibility || []).map((row) => <LinkRow className="season-eligibility-row" label={`Open ${getPlayerDisplayName(row)}'s profile`} key={row.id || row.name} onOpen={() => { setSelectedPlayerName(row.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}><span><strong>{getPlayerDisplayName(row)}</strong><small><TeamLink name={row.teamName} /> · {row.maps} maps</small></span><b className={row.eligible ? "qualified" : "excluded"}>{row.reason}</b></LinkRow>)}</div>
             </details>
           </section>
 
           <section className="season-panel season-lineup-v25">
             <div className="season-panel-heading"><div><span>SEASON FEATURE</span><h2>Team of the Season Lineup</h2></div><small>Editorial lineup · not an award</small></div>
             <p className="season-note">A balanced five-player lineup selected from the season race: one AWPer, one entry, two riflers, and one flex/impact player. A player can occupy only one slot.</p>
-            <div className="season-lineup-grid-v25">{(displayedAwards.seasonLineup || []).map((slot, index) => <button type="button" key={`${slot.label}-${slot.player?.id || slot.player?.name || index}`} onClick={() => { setSelectedPlayerName(slot.player.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}><span>{slot.label}</span><strong>{getPlayerDisplayName(slot.player)}</strong><small>{getPlayerVersionLabel(slot.player, slot.player.teamName)} · {fmt(slot.player.rating)} RTG</small></button>)}</div>
+            <div className="season-lineup-grid-v25">{(displayedAwards.seasonLineup || []).map((slot, index) => <LinkRow className="season-lineup-card" label={`Open ${getPlayerDisplayName(slot.player)}'s profile`} key={`${slot.label}-${slot.player?.id || slot.player?.name || index}`} onOpen={() => { setSelectedPlayerName(slot.player.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}><span>{slot.label}</span><strong>{getPlayerDisplayName(slot.player)}</strong><small><VersionTeam player={slot.player} /> · {fmt(slot.player.rating)} RTG</small></LinkRow>)}</div>
           </section>
 
           <section className="season-panel">
             <div className="season-panel-heading"><div><span>SEASON HONORS</span><h2>Season Top 20</h2></div><small>No role quotas</small></div>
             <div className="season-top20-list">
-              {(displayedAwards.top20 || displayedAwards.ranked || []).slice(0, 20).map((player, index) => <button key={player.id || player.name} className="season-team-player" onClick={() => { setSelectedPlayerName(player.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}><span>#{index + 1}</span><strong>{getPlayerDisplayName(player)}</strong><small>{getPlayerVersionLabel(player, player.teamName)} · {player.role} · {player.maps} maps · {fmt(player.rating)} RTG</small><b title="Season Score">{fmt(player.seasonScore, 1)}</b></button>)}
+              {(displayedAwards.top20 || displayedAwards.ranked || []).slice(0, 20).map((player, index) => <LinkRow key={player.id || player.name} className="season-team-player" label={`Open ${getPlayerDisplayName(player)}'s profile`} onOpen={() => { setSelectedPlayerName(player.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}><span>#{index + 1}</span><strong>{getPlayerDisplayName(player)}</strong><small><VersionTeam player={player} /> · {player.role} · {player.maps} maps · {fmt(player.rating)} RTG</small><b title="Season Score">{fmt(player.seasonScore, 1)}</b></LinkRow>)}
               {!(displayedAwards.top20 || displayedAwards.ranked || []).length && <p>No qualified player data yet.</p>}
             </div>
             <small className="season-formula">Season Top 20 uses the Player of the Season score: 60% individual performance · 10% longevity · 15% tier-weighted tournament résumé · 10% playoff/high-stakes performance · 5% opponent strength. There are no AWPer or rifler limits.</small>
@@ -477,14 +484,14 @@ export default function SeasonsPage({
           <section className="season-panel">
             <div className="season-panel-heading"><div><span>SEASON PLAYER STATS</span><h2>Leaderboard</h2></div></div>
             <div className="season-table-wrap"><table className="season-table"><thead><tr><th>#</th><th>Player</th><th>Team</th><th>Maps</th><th>Rating</th><th>ADR</th><th>K/D</th><th>KAST</th><th>OP</th><th>Clutches</th></tr></thead><tbody>
-              {displayedPlayers.slice(0, 40).map((player, index) => <tr key={player.id}><td>{index + 1}</td><td><button className="season-link" onClick={() => { setSelectedPlayerName(player.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}>{getPlayerDisplayName(player)}</button></td><td>{getPlayerVersionLabel(player, player.teamName)}</td><td>{player.maps}</td><td><strong>{fmt(player.rating)}</strong></td><td>{fmt(player.adr, 1)}</td><td>{fmt(player.kd)}</td><td>{fmt(player.kast, 1)}%</td><td>{player.openingKills}-{player.openingDeaths}</td><td>{player.clutchesWon}</td></tr>)}
+              {displayedPlayers.slice(0, 40).map((player, index) => <tr key={player.id}><td>{index + 1}</td><td><button className="season-link" onClick={() => { setSelectedPlayerName(player.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}>{getPlayerDisplayName(player)}</button></td><td><VersionTeam player={player} /></td><td>{player.maps}</td><td><strong>{fmt(player.rating)}</strong></td><td>{fmt(player.adr, 1)}</td><td>{fmt(player.kd)}</td><td>{fmt(player.kast, 1)}%</td><td>{player.openingKills}-{player.openingDeaths}</td><td>{player.clutchesWon}</td></tr>)}
             </tbody></table></div>
           </section>
 
           <section className="season-panel">
             <div className="season-panel-heading"><div><span>SEASON ARCHIVE</span><h2>Tournaments</h2></div></div>
             <div className="season-archive-grid">
-              {displayedTournaments.map((tournament) => <button key={tournament.id} onClick={() => viewTournamentReplay(tournament)}><span>{tournament.status === "Completed" ? `🏆 ${tournament.champion?.name || "Unknown"}` : "In progress"}</span><strong>{tournament.name}</strong><small>{tournament.teamCount} teams · {tournamentTierLabel(tournament, true)} · {tournament.status === "Completed" ? tournament.completedAt || "Completed" : "Not finished"}</small></button>)}
+              {displayedTournaments.map((tournament) => <LinkRow className="season-archive-card" label={`Open ${tournament.name}`} key={tournament.id} onOpen={() => viewTournamentReplay(tournament)}><span>{tournament.status === "Completed" ? <>🏆 {tournament.champion?.name ? <TeamLink name={tournament.champion.name} /> : "Unknown"}</> : "In progress"}</span><strong>{tournament.name}</strong><small>{tournament.teamCount} teams · {tournamentTierLabel(tournament, true)} · {tournament.status === "Completed" ? tournament.completedAt || "Completed" : "Not finished"}</small></LinkRow>)}
               {!displayedTournaments.length && <p>No tournaments assigned.</p>}
             </div>
           </section>

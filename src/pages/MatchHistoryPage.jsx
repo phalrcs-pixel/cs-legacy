@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { formatEventTime, getSavedMatchMvpName } from "../utils/tournamentProgress.js";
 import { rankingTimestamp } from "../utils/rankingTime.js";
 import { buildMatchHistoryEntries } from "../utils/seriesHistory.js";
+import { EventLink, LinkedText, MatchLink, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 
 function normalize(value) {
   return String(value || "").trim().toLowerCase();
@@ -397,14 +398,14 @@ function MatchHistoryPage({
                 const team2Won = entry.winnerName === entry.team2Name;
                 return (
                   <article className={`match-history-card history-series-card ${entry.favorite ? "favorite" : ""}`} key={entry.key}>
-                    <div className="match-history-card-top"><div><span>{format} · {entry.maps.length} map{entry.maps.length === 1 ? "" : "s"}</span><h2>{entry.team1Name} vs {entry.team2Name}</h2></div>{entry.completedAt && <span className="match-history-date">{formatEventTime(entry.completedAt)}</span>}</div>
-                    <div className="match-history-tournament-tag">{entry.tournamentName}{entry.tournamentRound ? ` · ${entry.tournamentRound}` : ""}</div>
+                    <div className="match-history-card-top"><div><span>{format} · {entry.maps.length} map{entry.maps.length === 1 ? "" : "s"}</span><h2><TeamLink name={entry.team1Name} /> vs <TeamLink name={entry.team2Name} /></h2></div>{entry.completedAt && <span className="match-history-date">{formatEventTime(entry.completedAt)}</span>}</div>
+                    <div className="match-history-tournament-tag"><EventLink name={entry.tournamentName} />{entry.tournamentRound ? ` · ${entry.tournamentRound}` : ""}</div>
                     <div className="match-history-scoreboard">
-                      <div className={team1Won ? "match-history-team winner" : "match-history-team"}><span>{entry.team1Name}</span><strong>{entry.team1Score}</strong></div>
+                      <div className={team1Won ? "match-history-team winner" : "match-history-team"}><span><TeamLink name={entry.team1Name} /></span><strong>{entry.team1Score}</strong></div>
                       <span className="match-history-score-divider">-</span>
-                      <div className={team2Won ? "match-history-team winner right" : "match-history-team right"}><strong>{entry.team2Score}</strong><span>{entry.team2Name}</span></div>
+                      <div className={team2Won ? "match-history-team winner right" : "match-history-team right"}><strong>{entry.team2Score}</strong><span><TeamLink name={entry.team2Name} /></span></div>
                     </div>
-                    <div className="history-series-maps">{entry.series.games.map((game) => <span key={game.completedMatchId}>Map {game.gameNumber}: {game.map} · {game.team1Score}-{game.team2Score}</span>)}</div>
+                    <div className="history-series-maps">{entry.series.games.map((game) => <span key={game.completedMatchId}><MatchLink id={game.completedMatchId}>Map {game.gameNumber}: {game.map} · {game.team1Score}-{game.team2Score}</MatchLink></span>)}</div>
                     <div className="match-history-actions"><button type="button" className="match-history-view" onClick={() => viewHistorySeries(entry.series)}>Open Match Center <span>›</span></button></div>
                   </article>
                 );
@@ -418,7 +419,7 @@ function MatchHistoryPage({
                   <div className="match-history-card-top">
                     <div>
                       <span>{savedMatch.map || "Unknown Map"}</span>
-                      <h2>{savedMatch.matchName || "Untitled Match"}</h2>
+                      <h2><LinkedText>{savedMatch.matchName || "Untitled Match"}</LinkedText></h2>
                     </div>
                     <div className="match-history-card-top-actions">
                       {savedMatch.completedAt && <span className="match-history-date">{formatEventTime(savedMatch.completedAt)}</span>}
@@ -438,23 +439,23 @@ function MatchHistoryPage({
 
                   {savedMatch.tournamentName && (
                     <div className="match-history-tournament-tag">
-                      {savedMatch.tournamentName}{savedMatch.tournamentRound ? ` · ${savedMatch.tournamentRound}` : ""}
+                      <EventLink name={savedMatch.tournamentName} />{savedMatch.tournamentRound ? ` · ${savedMatch.tournamentRound}` : ""}
                     </div>
                   )}
 
                   <div className="match-history-scoreboard">
                     <div className={team1Won ? "match-history-team winner" : "match-history-team"}>
-                      <span>{savedMatch.team1Name}</span><strong>{savedMatch.team1Score}</strong>
+                      <span><TeamLink name={savedMatch.team1Name} /></span><strong>{savedMatch.team1Score}</strong>
                     </div>
                     <span className="match-history-score-divider">-</span>
                     <div className={team2Won ? "match-history-team winner right" : "match-history-team right"}>
-                      <strong>{savedMatch.team2Score}</strong><span>{savedMatch.team2Name}</span>
+                      <strong>{savedMatch.team2Score}</strong><span><TeamLink name={savedMatch.team2Name} /></span>
                     </div>
                   </div>
 
                   <div className="match-history-meta">
-                    <div><span>Winner</span><strong>{savedMatch.winnerName || "Tie"}</strong></div>
-                    <div><span>MVP</span><strong>{getSavedMatchMvpName(savedMatch) || "N/A"}</strong></div>
+                    <div><span>Winner</span><strong><TeamLink name={savedMatch.winnerName || "Tie"} /></strong></div>
+                    <div><span>MVP</span><strong><PlayerLink name={getSavedMatchMvpName(savedMatch) || "N/A"} /></strong></div>
                   </div>
 
                   {savedMatch.isUpset && (

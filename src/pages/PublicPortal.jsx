@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PlayerLeaderboardPage from "./PlayerLeaderboardPage.jsx";
 import PlayerProfilePage from "./PlayerProfilePage.jsx";
 import TeamLeaderboardPage from "./TeamLeaderboardPage.jsx";
@@ -18,8 +18,12 @@ import SeasonsPage from "./SeasonsPage.jsx";
 import PowerRankingsPage from "./PowerRankingsPage.jsx";
 import { getBackendLiveMatch, getPublicData } from "../services/backendClient.js";
 import { normalizePublicTrackerData } from "../utils/publicData.js";
+import { SiteLinksContext } from "../components/SiteLinks.jsx";
+import { buildSiteDirectory } from "../utils/siteLinks.js";
 
 const WrappedPage = lazy(() => import("./WrappedPage.jsx"));
+// The "Back" target of a page opened from a link: wherever the visitor came from.
+const PREVIOUS = "previous-page";
 const Top20Page = lazy(() => import("./Top20Page.jsx"));
 const WRAPPED_TYPES = ["player", "team", "find"];
 
@@ -141,7 +145,7 @@ export default function PublicPortal() {
   const [selectedTeamName, setSelectedTeamNameState] = useState(initialRoute.teamName || "");
   const [selectedHistoryMatch, setSelectedHistoryMatchState] = useState(null);
   const [selectedTournament, setSelectedTournamentState] = useState(null);
-  const [selectedSeries, setSelectedSeries] = useState(null);
+  const [selectedSeries, setSelectedSeriesState] = useState(null);
   const [playerProfileBackPage, setPlayerProfileBackPage] = useState("home");
   const [teamProfileBackPage, setTeamProfileBackPage] = useState("home");
   const [summaryBackPage, setSummaryBackPage] = useState("match-history");
@@ -174,12 +178,22 @@ export default function PublicPortal() {
     setSelectedHistoryMatchState(value || null);
   }
 
+  function setSelectedSeries(value) {
+    setSelectedSeriesState(value);
+    if (typeof value !== "function") refs.current.series = value;
+  }
+
   function setSelectedTournament(value) {
     refs.current.tournament = value || null;
     setSelectedTournamentState(value || null);
   }
 
+  // Match Center has no address, so its history entries remember which series was open.
+  const openedSeries = useRef(new Map());
+
   function applyRoute(route, nextData = data) {
+    const series = openedSeries.current.get(window.history.state?.series);
+    if (series) { setSelectedSeries(series); setPageState("series-details"); return; }
     if (route.page === "top-20") { refs.current.place = route.place; setPlaceState(route.place); }
     if (route.story) { refs.current.story = route.story; setStoryState(route.story); }
     if (route.playerName) setSelectedPlayerName(route.playerName);
@@ -200,9 +214,17 @@ export default function PublicPortal() {
   function setPage(nextPage, { replace = false } = {}) {
     setMobileNavOpen(false);
     setSiteSearch("");
+    if (nextPage === PREVIOUS) { window.history.back(); return; }
     setPageState(nextPage);
+    if (nextPage === "series-details") {
+      const series = `series-${openedSeries.current.size + 1}`;
+      openedSeries.current.set(series, refs.current.series);
+      window.history.pushState({ series }, "", window.location.pathname);
+      window.scrollTo(0, 0);
+      return;
+    }
     const path = routePath(nextPage, refs.current);
-    if (path && path !== window.location.pathname) {
+    if (path && (path !== window.location.pathname || window.history.state?.series)) {
       window.history[replace ? "replaceState" : "pushState"]({}, "", path);
       window.scrollTo(0, 0);
     }
@@ -310,7 +332,29 @@ export default function PublicPortal() {
     setPage("historical-tournament-stats");
   }
 
+  const directory = useMemo(() => buildSiteDirectory(data), [data]);
+  const siteLinks = {
+    pattern: directory.pattern,
+    resolve(type, value) {
+      const item = directory.find(type, value);
+      if (!item) return null;
+      if (type === "team") return { item, href: routePath("team-profile", { teamName: item }) };
+      if (type === "player") return { item, href: routePath("player-profile", { playerName: item }) };
+      if (type === "match") return { item, href: routePath("history-summary", { historyMatch: item }) };
+      const live = item.id === data.tournament?.id;
+      return { item, live, href: live ? "/tournament" : routePath("tournament-replay", { tournament: item }) };
+    },
+    open(type, { item, live }) {
+      if (type === "team") { setSelectedTeamName(item); setTeamProfileBackPage(PREVIOUS); setPage("team-profile"); }
+      else if (type === "player") { setSelectedPlayerName(item); setPlayerProfileBackPage(PREVIOUS); setPage("player-profile"); }
+      else if (type === "match") { setSelectedHistoryMatch(item); setSummaryBackPage(PREVIOUS); setPage("history-summary"); }
+      else if (live) setPage("tournament");
+      else { setSelectedTournament(structuredClone(item)); setTournamentReplayBackPage(PREVIOUS); setPage("tournament-replay"); }
+    },
+  };
+
   const commonShell = (content) => (
+    <SiteLinksContext.Provider value={siteLinks}>
     <main className="app public-portal-app">
       <nav className="public-portal-nav-v17">
         <button className="public-wordmark-v17" type="button" onClick={() => setPage("home")}>CS LEGACY</button>
@@ -349,6 +393,7 @@ export default function PublicPortal() {
         <a className="public-footer-admin-v26" href="/admin">Admin access</a>
       </footer>
     </main>
+    </SiteLinksContext.Provider>
   );
 
   function openTop20(next = null) {
@@ -400,9 +445,9 @@ export default function PublicPortal() {
         place={place}
         setPlace={openTop20}
         onHome={() => setPage("home")}
-        onOpenPlayer={(key) => window.location.assign(`/players/${encodeURIComponent(key)}`)}
-        onOpenTeam={(name) => window.location.assign(`/teams/${encodeURIComponent(name)}`)}
-        onOpenMatch={(id) => window.location.assign(`/matches/${encodeURIComponent(id)}`)}
+        onOpenPlayer={(key) => siteLinks.open("player", siteLinks.resolve("player", key))}
+        onOpenTeam={(name) => siteLinks.open("team", siteLinks.resolve("team", name))}
+        onOpenMatch={(id) => siteLinks.open("match", siteLinks.resolve("match", id))}
       />
     </Suspense>
   );
@@ -581,7 +626,7 @@ export default function PublicPortal() {
       seasonStore={seasonStore}
       tournamentHistory={tournamentHistory}
       setPage={setPage}
-      setSelectedHistoryMatch={setSelectedHistoryMatch}
+      setSelectedHistoryMatch={(_, saved) => setSelectedHistoryMatch(saved)}
       setSummaryBackPage={setSummaryBackPage}
       backPage={seriesDetailsBackPage}
     />

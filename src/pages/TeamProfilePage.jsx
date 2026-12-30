@@ -1,3 +1,4 @@
+import { EventLink, LinkedText, LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 import { rankingTimestamp } from "../utils/rankingTime.js";
 import { countTournamentTitles, formatEventTime } from "../utils/tournamentProgress.js";
 import { getTeamComparison } from "../utils/matchInsights";
@@ -825,7 +826,7 @@ return (
               {seasonHonors.map((honor, index) => (
                 <div className="season-profile-honor-card" key={`${honor.seasonId}-${honor.label}-${honor.player?.name}-${index}`}>
                   <span>{honor.label.includes("Team") ? "⭐" : "🏆"}</span>
-                  <div><strong>{honor.label}</strong><small>{getPlayerDisplayName(honor.player)} · {getPlayerVersionLabel(honor.player, honor.player?.teamName)} · {honor.seasonName}</small></div>
+                  <div><strong>{honor.label}</strong><small><PlayerLink name={honor.player?.name}>{getPlayerDisplayName(honor.player)}</PlayerLink> · {getPlayerVersionLabel(honor.player, honor.player?.teamName)} · {honor.seasonName}</small></div>
                 </div>
               ))}
             </div>
@@ -838,8 +839,8 @@ return (
             <div className="team-qualification-grid-v262">{upcomingQualifications.map((qualification) => (
               <article key={`${qualification.eventId}-${qualification.source || qualification.method}`}>
                 <span>{qualification.eventTier}-TIER · {qualification.eventType}</span>
-                <strong>{qualification.eventName}</strong>
-                <small>{qualification.source || qualification.method}{qualification.rankingPosition ? ` · #${qualification.rankingPosition}` : ""}</small>
+                <strong><EventLink name={qualification.eventName} id={qualification.eventId} /></strong>
+                <small><LinkedText>{qualification.source || qualification.method}</LinkedText>{qualification.rankingPosition ? ` · #${qualification.rankingPosition}` : ""}</small>
                 <em>{qualification.status}</em>
               </article>
             ))}</div>
@@ -875,7 +876,7 @@ return (
                 {recentRatingEvents.map((event, index) => (
                   <div className="team-rating-v20-event" key={`${event.date}-${event.opponent}-${index}`}>
                     <div>
-                      <strong>{event.opponent}</strong>
+                      <strong><TeamLink name={event.opponent} /></strong>
                       <span>
                         {event.stage}
                         {event.isChampionship ? " · Championship 1.50×" : ""}
@@ -1277,7 +1278,7 @@ return (
               {headToHeadStats.map((opponent) => (
                 <div className="team-head-to-head-card" key={opponent.name}>
                   <div>
-                    <strong>{opponent.name}</strong>
+                    <strong><TeamLink name={opponent.name} /></strong>
                     <span>{opponent.matches} {opponent.matches === 1 ? "meeting" : "meetings"}</span>
                   </div>
                   <div className="team-head-to-head-record">
@@ -1316,9 +1317,7 @@ return (
                   >
                     <div className="team-playoff-top">
                       <div>
-                        <strong>
-                          {tournament.name}
-                        </strong>
+                        <strong><EventLink name={tournament.name} id={tournament.id} /></strong>
 
                         {tournament.completedAt && (
                           <span>
@@ -1405,11 +1404,11 @@ return (
           <div className="team-profile-match-list">
             {teamMatches.map(
               (teamMatch, index) => (
-                <button
-                  type="button"
+                <LinkRow
+                  label={`Open the match against ${teamMatch.opponent}`}
                   className="team-profile-match-card"
                   key={`${teamMatch.opponent}-${index}`}
-                  onClick={() => {
+                  onOpen={() => {
                     setSelectedHistoryMatch(
                       teamMatch.savedMatch
                     );
@@ -1446,7 +1445,7 @@ return (
                   <div className="team-profile-match-info">
                     <strong>
                       vs.{" "}
-                      {teamMatch.opponent}
+                      <TeamLink name={teamMatch.opponent} />
                     </strong>
 
                     <span>
@@ -1469,7 +1468,7 @@ return (
 
                     <span>›</span>
                   </div>
-                </button>
+                </LinkRow>
               )
             )}
           </div>

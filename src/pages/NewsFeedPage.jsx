@@ -1,3 +1,4 @@
+import { LinkedText, LinkRow } from "../components/SiteLinks.jsx";
 import { formatEventTime, getSavedMatchMvpName } from "../utils/tournamentProgress.js";
 import { calculateTournamentSummary } from "../utils/seasonEngine.js";
 import {
@@ -868,10 +869,10 @@ return (
             <h2>Top Headlines</h2>
           </div>
 
-          <button
-            type="button"
+          <LinkRow
+            label={topHeadline.headline}
             className={`news-featured-card news-${topHeadline.type}`}
-            onClick={() => openNewsItem(topHeadline)}
+            onOpen={() => openNewsItem(topHeadline)}
           >
             <div className="news-featured-icon">
               {getNewsIcon(
@@ -887,17 +888,11 @@ return (
               </span>
 
               <h2>
-                {
-                  topHeadline
-                    .headline
-                }
+                <LinkedText player={topHeadline.playerName}>{topHeadline.headline}</LinkedText>
               </h2>
 
               <p>
-                {
-                  topHeadline
-                    .description
-                }
+                <LinkedText>{topHeadline.description}</LinkedText>
               </p>
 
               {topHeadline.date && (
@@ -913,7 +908,7 @@ return (
             <span className="news-featured-arrow">
               ›
             </span>
-          </button>
+          </LinkRow>
           <div className="news-headline-controls-v25" aria-label="Top headline controls">
             {topHeadlines.map((item, index) => (
               <button type="button" className={index === headlineIndex % topHeadlines.length ? "active" : ""} onClick={() => setHeadlineIndex(index)} key={item.id} aria-label={`Show headline ${index + 1}`} />
@@ -942,11 +937,11 @@ return (
                 .filter((news) => news.id !== topHeadline.id)
                 .slice(0, publicView && !showAllStories ? 12 : undefined)
                 .map((news) => (
-                  <button
-                    type="button"
+                  <LinkRow
+                    label={news.headline}
                     className={`news-card news-${news.type}`}
                     key={news.id}
-                    onClick={() =>
+                    onOpen={() =>
                       openNewsItem(
                         news
                       )
@@ -969,13 +964,11 @@ return (
                       </span>
 
                       <h2>
-                        {news.headline}
+                        <LinkedText player={news.playerName}>{news.headline}</LinkedText>
                       </h2>
 
                       <p>
-                        {
-                          news.description
-                        }
+                        <LinkedText>{news.description}</LinkedText>
                       </p>
 
                       {news.date && (
@@ -988,7 +981,7 @@ return (
                     <span className="news-card-arrow">
                       ›
                     </span>
-                  </button>
+                  </LinkRow>
                 ))}
             </div>
             {publicView && filteredNews.filter((news) => news.id !== topHeadline.id).length > 12 && (

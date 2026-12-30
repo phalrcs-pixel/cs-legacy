@@ -1,3 +1,4 @@
+import { EventLink, LinkedText, LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 import RatingScaleNote from "../components/RatingScaleNote.jsx";
 import { useState } from "react";
 import { buildPlayerStatsForSide } from "../utils/sideStats.js";
@@ -1420,7 +1421,7 @@ return (
             <div className="v2610-event-list">
               {tournamentEventStats.map((event) => (
                 <article className="v2610-event-card" key={event.tournamentId}>
-                  <div className="v2610-event-head"><div><strong>{event.name}</strong><span>{[event.tier, event.placement].filter(Boolean).join(" · ")}</span></div><b>{event.overall.rating.toFixed(2)}</b></div>
+                  <div className="v2610-event-head"><div><strong><EventLink name={event.name} id={event.id} /></strong><span>{[event.tier, event.placement].filter(Boolean).join(" · ")}</span></div><b>{event.overall.rating.toFixed(2)}</b></div>
                   <div className="v2610-event-main"><span>{event.overall.maps} maps</span><span>{event.overall.adr.toFixed(1)} ADR</span><span>{event.overall.kd.toFixed(2)} K/D</span><span>{event.overall.kast.toFixed(1)}% KAST</span></div>
                   <div className="v2610-event-splits">
                     <span>Groups <b>{event.groups.maps ? event.groups.rating.toFixed(2) : "—"}</b></span>
@@ -1585,7 +1586,7 @@ return (
                 <tbody>
                   {careerMatchups.map((matchup) => (
                     <tr key={matchup.key}>
-                      <td><strong>{getPlayerDisplayName(matchup)}</strong><small>{matchup.versionLabel ? `${matchup.versionLabel} · ` : ""}{matchup.matches} {matchup.matches === 1 ? "match" : "matches"}</small></td>
+                      <td><strong><PlayerLink name={matchup.name}>{getPlayerDisplayName(matchup)}</PlayerLink></strong><small>{matchup.versionLabel ? `${matchup.versionLabel} · ` : ""}{matchup.matches} {matchup.matches === 1 ? "match" : "matches"}</small></td>
                       <td>{matchup.duels}</td>
                       <td><strong>{matchup.kills}-{matchup.deaths}</strong></td>
                       <td>{matchup.winRate.toFixed(1)}%</td>
@@ -1717,10 +1718,10 @@ return (
           </div>
 
           <div className="player-career-high-grid">
-            <button
-              type="button"
+            <LinkRow
+              label={"Open this match"}
               className="player-career-high"
-              onClick={() =>
+              onOpen={() =>
                 openCareerHigh(
                   careerHighs.kills
                 )
@@ -1733,16 +1734,13 @@ return (
                   ?.stats.kills ?? 0}
               </strong>
 
-              <small>
-                {careerHighs.kills
-                  ?.matchName}
-              </small>
-            </button>
+              <small><LinkedText>{careerHighs.kills?.matchName}</LinkedText></small>
+            </LinkRow>
 
-            <button
-              type="button"
+            <LinkRow
+              label={"Open this match"}
               className="player-career-high"
-              onClick={() =>
+              onOpen={() =>
                 openCareerHigh(
                   careerHighs.assists
                 )
@@ -1755,16 +1753,13 @@ return (
                   ?.stats.assists ?? 0}
               </strong>
 
-              <small>
-                {careerHighs.assists
-                  ?.matchName}
-              </small>
-            </button>
+              <small><LinkedText>{careerHighs.assists?.matchName}</LinkedText></small>
+            </LinkRow>
 
-            <button
-              type="button"
+            <LinkRow
+              label={"Open this match"}
               className="player-career-high"
-              onClick={() =>
+              onOpen={() =>
                 openCareerHigh(
                   careerHighs.adr
                 )
@@ -1780,16 +1775,13 @@ return (
                   : "0.0"}
               </strong>
 
-              <small>
-                {careerHighs.adr
-                  ?.matchName}
-              </small>
-            </button>
+              <small><LinkedText>{careerHighs.adr?.matchName}</LinkedText></small>
+            </LinkRow>
 
-            <button
-              type="button"
+            <LinkRow
+              label={"Open this match"}
               className="player-career-high"
-              onClick={() =>
+              onOpen={() =>
                 openCareerHigh(
                   careerHighs.rating
                 )
@@ -1807,11 +1799,8 @@ return (
                   : "0.00"}
               </strong>
 
-              <small>
-                {careerHighs.rating
-                  ?.matchName}
-              </small>
-            </button>
+              <small><LinkedText>{careerHighs.rating?.matchName}</LinkedText></small>
+            </LinkRow>
           </div>
         </section>
 
@@ -1824,17 +1813,17 @@ return (
               <h2>Best Match</h2>
             </div>
 
-            <button
-              type="button"
+            <LinkRow
+              label={`Open ${bestMatch.matchName}`}
               className="player-best-match"
-              onClick={() =>
+              onOpen={() =>
                 openCareerHigh(bestMatch)
               }
             >
               <div className="player-best-match-top">
                 <div>
                   <strong>
-                    {bestMatch.matchName}
+                    <LinkedText>{bestMatch.matchName}</LinkedText>
                   </strong>
 
                   <span>
@@ -1893,7 +1882,7 @@ return (
                   <span>ADR</span>
                 </div>
               </div>
-            </button>
+            </LinkRow>
           </section>
         )}
 
@@ -1949,9 +1938,7 @@ return (
                         Tournament MVP
                       </strong>
 
-                      <span>
-                        {tournament.name}
-                      </span>
+                      <span><EventLink name={tournament.name} id={tournament.id} /></span>
                       <em className="player-tournament-meta">{tournament.resolvedTier} · {tournament.resolvedPlacement}</em>
 
                       {tournament.resolvedMvp && (
@@ -1973,7 +1960,7 @@ return (
                     <div className="player-achievement-icon">🌟</div>
                     <div className="player-achievement-info">
                       <strong>Tournament All-Star Team</strong>
-                      <span>{tournament.name}</span>
+                      <span><EventLink name={tournament.name} id={tournament.id} /></span>
                       <em className="player-tournament-meta">{tournament.resolvedTier} · {tournament.resolvedPlacement}</em>
                       {selection && <small>{Number(selection.rating || 0).toFixed(2)} Rating • {Number(selection.kills || 0).toLocaleString()} Kills</small>}
                     </div>
@@ -1990,7 +1977,7 @@ return (
                     <div className="player-achievement-icon">✨</div>
                     <div className="player-achievement-info">
                       <strong>Tournament EVP</strong>
-                      <span>{tournament.name}</span>
+                      <span><EventLink name={tournament.name} id={tournament.id} /></span>
                       <em className="player-tournament-meta">{tournament.resolvedTier} · {tournament.resolvedPlacement}</em>
                       {selection && <small>{Number(selection.rating || 0).toFixed(2)} Rating • {Number(selection.kills || 0).toLocaleString()} Kills</small>}
                     </div>
@@ -2013,17 +2000,10 @@ return (
                         Tournament Champion
                       </strong>
 
-                      <span>
-                        {tournament.name}
-                      </span>
+                      <span><EventLink name={tournament.name} id={tournament.id} /></span>
                       <em className="player-tournament-meta">{tournament.resolvedTier} · {tournament.resolvedPlacement}</em>
 
-                      <small>
-                        {
-                          tournament
-                            .champion?.name
-                        }
-                      </small>
+                      <small><TeamLink name={tournament.champion?.name} /></small>
                     </div>
                   </div>
                 )
@@ -2121,11 +2101,11 @@ return (
           <div className="player-match-list">
             {matchResults.map(
               (match) => (
-                <button
-                  type="button"
+                <LinkRow
+                  label={`Open ${match.matchName}`}
                   className="player-match-card"
                   key={match.id}
-                  onClick={() => {
+                  onOpen={() => {
                     setSelectedHistoryMatch(
                       match.fullMatch
                     );
@@ -2151,7 +2131,7 @@ return (
 
                   <div className="player-match-info">
                     <strong>
-                      {match.matchName}
+                      <LinkedText>{match.matchName}</LinkedText>
                     </strong>
 
                     <span>
@@ -2168,7 +2148,7 @@ return (
 
                     <span>›</span>
                   </div>
-                </button>
+                </LinkRow>
               )
             )}
           </div>

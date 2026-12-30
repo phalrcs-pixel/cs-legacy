@@ -14,6 +14,7 @@ import {
 import { averageMapRating, getSeriesMvp } from "../utils/seriesMvp.js";
 import { buildPlayerStatsForSide } from "../utils/sideStats.js";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
+import { LinkedText, LinkRow, MatchLink, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 import { getBotProfileCalibrationMatches } from "../utils/botProfileCenter.js";
 import { calculateMatchSwing, calculatePlayerRoundSwing, summarizePlayerRoundSwingBySide } from "../utils/matchSwing.js";
 import StatGlossary from "../components/StatGlossary.jsx";
@@ -305,7 +306,7 @@ function AlignedSeriesStatsTable({
 }) {
   return (
     <section className="series-team-section aligned-series-stats-v246">
-      <div className="series-section-heading"><span>PLAYER STATS</span><h2>{teamName}</h2></div>
+      <div className="series-section-heading"><span>PLAYER STATS</span><h2><TeamLink name={teamName} /></h2></div>
       <div className="table-container">
         <table className="summary-table series-summary-table-v246">
           <thead><tr><th>Player</th><th>K</th><th>A</th><th>D</th><th>ADR</th><th>KAST</th><th>Rating</th><th>Round Swing</th><th>Details</th></tr></thead>
@@ -318,7 +319,7 @@ function AlignedSeriesStatsTable({
               return (
                 <Fragment key={player.name}>
                   <tr>
-                    <td><strong>{getPlayerDisplayName(player)}</strong>{player.name === mvpPlayerName && <span className="mvp-badge">MVP</span>}</td>
+                    <td><strong><PlayerLink name={player.name}>{getPlayerDisplayName(player)}</PlayerLink></strong>{player.name === mvpPlayerName && <span className="mvp-badge">MVP</span>}</td>
                     <td>{totals.totalKills}</td><td>{totals.totalAssists}</td><td>{totals.totalDeaths}</td>
                     <td>{Number(totals.averageAdr || 0).toFixed(1)}</td>
                     <td>{totals.kasPercentage}%</td>
@@ -341,7 +342,7 @@ function AlignedSeriesStatsTable({
                           <span className="series-detail-label">MAP PERFORMANCE</span>
                           {maps.map((map) => (
                             <div className="series-player-map" key={map.matchId}>
-                              <div className="series-player-map-name"><strong>Map {map.gameNumber}</strong><span>{map.mapName}</span></div>
+                              <div className="series-player-map-name"><strong><MatchLink id={map.matchId}>Map {map.gameNumber}</MatchLink></strong><span>{map.mapName}</span></div>
                               <div><strong>{map.totalKills}</strong><span>K</span></div>
                               <div><strong>{map.adr}</strong><span>ADR</span></div>
                               <div><strong className={getRatingClass(map.playerRating)}>{map.playerRating}</strong><span>RTG</span></div>
@@ -608,7 +609,7 @@ function viewMapSummary(game) {
   setSelectedHistoryMatch({
     ...savedMatch.match,
     completedAt: savedMatch.completedAt,
-  });
+  }, savedMatch);
 
   setSummaryBackPage("series-details");
   setPage("history-summary");
@@ -1228,7 +1229,7 @@ return (
 
       <div className="match-center-odds-v21">
         <div>
-          <strong>{team1Name}</strong>
+          <strong><TeamLink name={team1Name} /></strong>
           <span>{(seriesPrediction.team1SeriesProbability * 100).toFixed(1)}%</span>
           <small>Team rating {seriesPrediction.team1Rating}</small>
         </div>
@@ -1238,7 +1239,7 @@ return (
           <small>Most likely score</small>
         </div>
         <div>
-          <strong>{team2Name}</strong>
+          <strong><TeamLink name={team2Name} /></strong>
           <span>{(seriesPrediction.team2SeriesProbability * 100).toFixed(1)}%</span>
           <small>Team rating {seriesPrediction.team2Rating}</small>
         </div>
@@ -1250,12 +1251,12 @@ return (
             <div className="match-center-map-prediction-v21" key={`${map.map}-${index}`}>
               <div><span>Map {index + 1}</span><strong>{map.map}</strong></div>
               <div>
-                <span>{team1Name}</span>
+                <span><TeamLink name={team1Name} /></span>
                 <strong>{(map.team1Probability * 100).toFixed(0)}%</strong>
                 <small>{map.team1MapRating} · {map.team1Grade}</small>
               </div>
               <div>
-                <span>{team2Name}</span>
+                <span><TeamLink name={team2Name} /></span>
                 <strong>{(map.team2Probability * 100).toFixed(0)}%</strong>
                 <small>{map.team2MapRating} · {map.team2Grade}</small>
               </div>
@@ -1267,7 +1268,7 @@ return (
       {seriesPrediction.lineupEdge && (
         <div className="match-center-lineup-edge-v24">
           <span>LINEUP EDGE</span>
-          <strong>{seriesPrediction.lineupEdge.edgeTeamName ? `${seriesPrediction.lineupEdge.edgeTeamName} +${seriesPrediction.lineupEdge.edgeAmount.toFixed(1)}` : "Even"}</strong>
+          <strong>{seriesPrediction.lineupEdge.edgeTeamName ? <><TeamLink name={seriesPrediction.lineupEdge.edgeTeamName} /> +{seriesPrediction.lineupEdge.edgeAmount.toFixed(1)}</> : "Even"}</strong>
           <small>{seriesPrediction.lineupEdge.weightPercent.toFixed(1)}% prediction influence · {seriesPrediction.lineupEdge.sampleMaps} current-lineup maps</small>
         </div>
       )}
@@ -1275,7 +1276,7 @@ return (
       <div className="match-center-explanation-v21">
         <strong>Why?</strong>
         {seriesPrediction.explanations.map((reason, index) => (
-          <p key={`${reason}-${index}`}>• {reason}</p>
+          <p key={`${reason}-${index}`}>• <LinkedText>{reason}</LinkedText></p>
         ))}
       </div>
     </section>
@@ -1289,7 +1290,7 @@ return (
 
         <div className="match-center-odds-v21">
           <div>
-            <strong>{team1Name}</strong>
+            <strong><TeamLink name={team1Name} /></strong>
             <span>{(liveSeriesPrediction.team1SeriesProbability * 100).toFixed(1)}%</span>
             <small>Live team rating {liveSeriesPrediction.team1Rating}</small>
           </div>
@@ -1299,7 +1300,7 @@ return (
             <small>Most likely final score</small>
           </div>
           <div>
-            <strong>{team2Name}</strong>
+            <strong><TeamLink name={team2Name} /></strong>
             <span>{(liveSeriesPrediction.team2SeriesProbability * 100).toFixed(1)}%</span>
             <small>Live team rating {liveSeriesPrediction.team2Rating}</small>
           </div>
@@ -1317,12 +1318,12 @@ return (
                   <strong>{map.map}</strong>
                 </div>
                 <div>
-                  <span>{team1Name}</span>
+                  <span><TeamLink name={team1Name} /></span>
                   <strong>{(map.team1Probability * 100).toFixed(0)}%</strong>
                   <small>{map.team1MapRating} · {map.team1Grade}</small>
                 </div>
                 <div>
-                  <span>{team2Name}</span>
+                  <span><TeamLink name={team2Name} /></span>
                   <strong>{(map.team2Probability * 100).toFixed(0)}%</strong>
                   <small>{map.team2MapRating} · {map.team2Grade}</small>
                 </div>
@@ -1335,7 +1336,7 @@ return (
           <strong>Live outlook</strong>
           <p>• Conditions on the current {currentTeam1Wins}-{currentTeam2Wins} series score and only the maps still left to play.</p>
           {liveSeriesPrediction.explanations.slice(0, 3).map((reason, index) => (
-            <p key={`live-${reason}-${index}`}>• {reason}</p>
+            <p key={`live-${reason}-${index}`}>• <LinkedText>{reason}</LinkedText></p>
           ))}
         </div>
       </section>
@@ -1349,7 +1350,7 @@ return (
           <small>{upsetAnalysis.label}</small>
         </div>
         <p>
-          {selectedSeries.winner?.name} entered with {upsetAnalysis.winnerChance < 0.5 ? "only " : ""}{(upsetAnalysis.winnerChance * 100).toFixed(1)}% projected series win probability.
+          <TeamLink name={selectedSeries.winner?.name} /> entered with {upsetAnalysis.winnerChance < 0.5 ? "only " : ""}{(upsetAnalysis.winnerChance * 100).toFixed(1)}% projected series win probability.
         </p>
       </section>
     )}
@@ -1366,7 +1367,7 @@ return (
             <div className={`match-center-veto-step-v21 ${step.type}`} key={`${step.type}-${step.map}-${index}`}>
               <span>{step.type === "ban" ? "BAN" : step.type === "pick" ? "PICK" : "DECIDER"}</span>
               <strong>{step.map}</strong>
-              <small>{step.teamName}</small>
+              <small><TeamLink name={step.teamName} /></small>
             </div>
           ))}
         </div>
@@ -1408,7 +1409,7 @@ return (
                   {entry.method === "opponent-choice" ? (
                     <>
                       <p>
-                        <strong>{entry.pickedByTeamName}</strong> picked the map, so <strong>{entry.chooserTeamName}</strong> chooses its starting side.
+                        <strong><TeamLink name={entry.pickedByTeamName} /></strong> picked the map, so <strong><TeamLink name={entry.chooserTeamName} /></strong> chooses its starting side.
                       </p>
                       <div className="match-center-side-history-v215">
                         <span>{useMapEvidence ? `${entry.map} history` : "Overall history"}</span>
@@ -1445,8 +1446,8 @@ return (
                       {entry.locked && entry.ctStartTeamName ? (
                         <div className="match-center-coin-result-v215">
                           <span>COIN FLIP RESULT</span>
-                          <strong>{entry.ctStartTeamName} starts CT</strong>
-                          <small>{entry.tStartTeamName} starts T · result is locked</small>
+                          <strong><TeamLink name={entry.ctStartTeamName} /> starts CT</strong>
+                          <small><TeamLink name={entry.tStartTeamName} /> starts T · result is locked</small>
                         </div>
                       ) : (
                         <button
@@ -1467,8 +1468,8 @@ return (
 
                   {entry.ctStartTeamName && entry.tStartTeamName && entry.method === "opponent-choice" && (
                     <div className="match-center-side-result-v215">
-                      <span>CT · <strong>{entry.ctStartTeamName}</strong></span>
-                      <span>T · <strong>{entry.tStartTeamName}</strong></span>
+                      <span>CT · <strong><TeamLink name={entry.ctStartTeamName} /></strong></span>
+                      <span>T · <strong><TeamLink name={entry.tStartTeamName} /></strong></span>
                     </div>
                   )}
                 </article>
@@ -1561,7 +1562,7 @@ return (
 
       <div className="series-scoreboard">
         <div className="series-score-team">
-          <strong>{team1Name}</strong>
+          <strong><TeamLink name={team1Name} /></strong>
 
           <span>
             {selectedSeries.team1SeriesWins ||
@@ -1579,7 +1580,7 @@ return (
               0}
           </span>
 
-          <strong>{team2Name}</strong>
+          <strong><TeamLink name={team2Name} /></strong>
         </div>
       </div>
 
@@ -1588,7 +1589,7 @@ return (
           <span>🏆</span>
 
           <strong>
-            {selectedSeries.winner.name}
+            <TeamLink name={selectedSeries.winner.name} />
           </strong>
 
           <span>wins the series</span>
@@ -1619,10 +1620,10 @@ return (
               className={`series-map-entry ${savedMatch ? "" : "missing-stats"}`}
               key={game.completedMatchId || index}
             >
-              <button
-                type="button"
+              <LinkRow
                 className="series-map-card"
-                onClick={() => viewMapSummary(game)}
+                label={`Open map ${game.gameNumber}, ${game.map || "Unknown Map"}`}
+                onOpen={() => viewMapSummary(game)}
               >
                 <div className="series-map-number">
                   {game.gameNumber}
@@ -1631,16 +1632,16 @@ return (
                 <div className="series-map-main">
                   <div className="series-map-heading">
                     <strong>
-                      {game.map || "Unknown Map"}
+                      <MatchLink id={savedMatch?.id}>{game.map || "Unknown Map"}</MatchLink>
                     </strong>
 
                     <span>
-                      {!savedMatch ? "Stats missing" : game.scoreUnavailable || Number(game.team1Score) === Number(game.team2Score) ? game.winner : Number(game.team1Score) > Number(game.team2Score) ? team1Name : team2Name}
+                      <TeamLink name={!savedMatch ? "Stats missing" : game.scoreUnavailable || Number(game.team1Score) === Number(game.team2Score) ? game.winner : Number(game.team1Score) > Number(game.team2Score) ? team1Name : team2Name} />
                     </span>
                   </div>
 
                   <div className="series-map-score">
-                    <span>{team1Name}</span>
+                    <span><TeamLink name={team1Name} /></span>
 
                     <strong>
                       {game.scoreUnavailable ? "—" : game.team1Score}
@@ -1648,14 +1649,14 @@ return (
                       {game.scoreUnavailable ? "—" : game.team2Score}
                     </strong>
 
-                    <span>{team2Name}</span>
+                    <span><TeamLink name={team2Name} /></span>
                   </div>
                 </div>
 
                 <span className="series-map-arrow">
                   {savedMatch ? "›" : "!"}
                 </span>
-              </button>
+              </LinkRow>
 
               {!isHistoricalSeries && !savedMatch && (
                 <MissingMapRecoveryButton
@@ -1693,7 +1694,7 @@ return (
 
           <div>
             <strong>
-              {getPlayerDisplayName({ name: mvpPlayerName })}
+              <PlayerLink name={mvpPlayerName}>{getPlayerDisplayName({ name: mvpPlayerName })}</PlayerLink>
             </strong>
 
             <span>

@@ -1,3 +1,4 @@
+import { LinkRow, TeamLink } from "../components/SiteLinks.jsx";
 import RatingScaleNote from "../components/RatingScaleNote.jsx";
 import { useState } from "react";
 import { buildPlayerCareerLeaderboard } from "../utils/playerCareerStats.js";
@@ -319,11 +320,11 @@ return (
           <div className="player-ranking-list">
             {displayedLeaderboard.map(
               (player, index) => (
-                <button
-                  type="button"
+                <LinkRow
+                  label={`Open ${getPlayerDisplayName(player)}`}
                   className="player-ranking-card"
                   key={player.name}
-                  onClick={() => {
+                  onOpen={() => {
                     setSelectedPlayerName(
                       player.name
                     );
@@ -347,7 +348,7 @@ return (
                     </strong>
 
                     <span>
-                      {getPlayerVersionLabel(player, player.teamName)}
+                      <TeamLink name={player.teamName}>{getPlayerVersionLabel(player, player.teamName)}</TeamLink>
                       {" • "}
                       {player.matches} matches
                       {" • "}
@@ -371,7 +372,7 @@ return (
                   <span className="player-ranking-arrow">
                     ›
                   </span>
-                </button>
+                </LinkRow>
               )
             )}
           </div>
@@ -443,8 +444,8 @@ return (
                           }}
                         >
                           <span>{getPlayerDisplayName(player)}</span>
-                          <small>{getPlayerVersionLabel(player, player.teamName)}</small>
                         </button>
+                        <small className="player-link-team"><TeamLink name={player.teamName}>{getPlayerVersionLabel(player, player.teamName)}</TeamLink></small>
                       </td>
 
                       <td>

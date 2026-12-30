@@ -2,6 +2,13 @@ import { tournamentFormatLabel } from "../utils/tournamentEngine.js";
 import { calculateTournamentSummary } from "../utils/seasonEngine.js";
 import { tournamentTierLabel } from "../utils/tournamentTier.js";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
+import { EventLink, MatchLink, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+
+// "2021 · NAVI" beside a player opens that player's team.
+function VersionTeam({ player }) {
+  const label = getPlayerVersionLabel(player, player.teamName);
+  return label ? <TeamLink name={player.teamName}>{label}</TeamLink> : null;
+}
 
 function tournamentExtras(tournament, matchHistory) {
   const matches = (matchHistory || []).filter((match) => match.tournamentId === tournament.id || (!match.tournamentId && match.tournamentName === tournament.name));
@@ -97,7 +104,10 @@ return (
             const allStarTeam = derived.allStarTeam;
             const evps = derived.evps;
             const recap = derived.recap;
-            const extras = tournamentExtras(savedTournament, matchHistory);
+            const extras = {
+              ...tournamentExtras(savedTournament, matchHistory),
+              impactPlayer: [...(derived.players || [])].sort((a, b) => Number(b.roundSwing || 0) - Number(a.roundSwing || 0))[0] || null,
+            };
             return (
             <article
               className="tournament-history-card"
@@ -110,7 +120,7 @@ return (
                   </span>
 
                   <h2>
-                    {savedTournament.name}
+                    <EventLink id={savedTournament.id} name={savedTournament.name} />
                   </h2>
                 </div>
 
@@ -125,8 +135,9 @@ return (
                 </span>
 
                 <strong>
-                  {savedTournament.champion?.name ||
-                    "Unknown"}
+                  {savedTournament.champion?.name
+                    ? <TeamLink name={savedTournament.champion.name} />
+                    : "Unknown"}
                 </strong>
               </div>
 
@@ -142,11 +153,11 @@ return (
                     </span>
 
                     <strong>
-                      {getPlayerDisplayName(mvp)}
+                      <PlayerLink name={mvp.name}>{getPlayerDisplayName(mvp)}</PlayerLink>
                     </strong>
 
                     <small>
-                      {getPlayerVersionLabel(mvp, mvp.teamName)}
+                      <VersionTeam player={mvp} />
                     </small>
                   </div>
 
@@ -181,11 +192,11 @@ return (
                           </span>
 
                           <strong>
-                            {getPlayerDisplayName(player)}
+                            <PlayerLink name={player.name}>{getPlayerDisplayName(player)}</PlayerLink>
                           </strong>
 
                           <small>
-                            {getPlayerVersionLabel(player, player.teamName)} · {Number(player.rating || 0).toFixed(2)}
+                            <VersionTeam player={player} /> · {Number(player.rating || 0).toFixed(2)}
                           </small>
                         </div>
                       )
@@ -199,7 +210,7 @@ return (
               {evps?.length > 0 && (
                 <div className="tournament-history-evps">
                   <span className="tournament-history-small-label">EVPs</span>
-                  <div>{evps.map((player) => <span key={player.id || player.name}><strong>{getPlayerDisplayName(player)}</strong> {getPlayerVersionLabel(player, player.teamName)} · {Number(player.rating || 0).toFixed(2)}</span>)}</div>
+                  <div>{evps.map((player) => <span key={player.id || player.name}><strong><PlayerLink name={player.name}>{getPlayerDisplayName(player)}</PlayerLink></strong> <VersionTeam player={player} /> · {Number(player.rating || 0).toFixed(2)}</span>)}</div>
                 </div>
               )}
 
@@ -208,20 +219,20 @@ return (
                   <span className="tournament-history-small-label">TOURNAMENT RECAP</span>
                   <div className="tournament-history-recap-grid">
                     <div><span>Maps</span><strong>{recap.mapsPlayed}</strong></div>
-                    <div><span>Highest Rating</span><strong>{recap.highestRated ? getPlayerDisplayName(recap.highestRated) : "—"} {recap.highestRated ? Number(recap.highestRated.rating).toFixed(2) : ""}</strong></div>
-                    <div><span>Kill Leader</span><strong>{getPlayerDisplayName(recap.killLeader) || "—"} {recap.killLeader?.kills || ""}</strong></div>
-                    <div><span>Clutch Leader</span><strong>{getPlayerDisplayName(recap.clutchLeader) || "—"} {recap.clutchLeader?.clutchesWon || 0}</strong></div>
-                    <div><span>Biggest Blowout</span><strong>{recap.biggestBlowout ? `${recap.biggestBlowout.team1Name || recap.biggestBlowout.match?.teams?.[0]?.name || ""} ${recap.biggestBlowout.team1Score}-${recap.biggestBlowout.team2Score} ${recap.biggestBlowout.team2Name || recap.biggestBlowout.match?.teams?.[1]?.name || ""}` : "—"}</strong></div>
-                    <div><span>Closest Map</span><strong>{recap.closestMatch ? `${recap.closestMatch.team1Score}-${recap.closestMatch.team2Score}` : "—"}</strong></div>
+                    <div><span>Highest Rating</span><strong>{recap.highestRated ? <PlayerLink name={recap.highestRated.name}>{getPlayerDisplayName(recap.highestRated)}</PlayerLink> : "—"} {recap.highestRated ? Number(recap.highestRated.rating).toFixed(2) : ""}</strong></div>
+                    <div><span>Kill Leader</span><strong>{recap.killLeader ? <PlayerLink name={recap.killLeader.name}>{getPlayerDisplayName(recap.killLeader)}</PlayerLink> : "—"} {recap.killLeader?.kills || ""}</strong></div>
+                    <div><span>Clutch Leader</span><strong>{recap.clutchLeader ? <PlayerLink name={recap.clutchLeader.name}>{getPlayerDisplayName(recap.clutchLeader)}</PlayerLink> : "—"} {recap.clutchLeader?.clutchesWon || 0}</strong></div>
+                    <div><span>Biggest Blowout</span><strong>{recap.biggestBlowout ? <><TeamLink name={recap.biggestBlowout.team1Name || recap.biggestBlowout.match?.teams?.[0]?.name || ""} /> <MatchLink id={recap.biggestBlowout.id}>{recap.biggestBlowout.team1Score}-{recap.biggestBlowout.team2Score}</MatchLink> <TeamLink name={recap.biggestBlowout.team2Name || recap.biggestBlowout.match?.teams?.[1]?.name || ""} /></> : "—"}</strong></div>
+                    <div><span>Closest Map</span><strong>{recap.closestMatch ? <MatchLink id={recap.closestMatch.id}>{recap.closestMatch.team1Score}-{recap.closestMatch.team2Score}</MatchLink> : "—"}</strong></div>
                   </div>
                 </div>
               )}
 
               <div className="tournament-history-extras-v25">
-                {extras.finalStandings.length > 0 && <section><span className="tournament-history-small-label">FINAL PLACINGS</span><ol>{extras.finalStandings.map((team, index) => <li key={team.id || team.name}><b>{index + 1}</b><strong>{team.name}</strong></li>)}</ol></section>}
-                {extras.biggestUpset && <section><span className="tournament-history-small-label">BIGGEST UPSET</span><strong>{extras.biggestUpset.winnerName}</strong><small>{extras.biggestUpset.team1Name} {extras.biggestUpset.team1Score}-{extras.biggestUpset.team2Score} {extras.biggestUpset.team2Name}</small></section>}
-                {extras.bestSeries && <section><span className="tournament-history-small-label">FEATURED SERIES</span><strong>{extras.bestSeries.team1?.name} vs {extras.bestSeries.team2?.name}</strong><small>{extras.bestSeries.roundName} · BO{extras.bestSeries.bestOf || 3}</small></section>}
-                {derived.players?.some((player) => Number.isFinite(Number(player.roundSwing))) && <section><span className="tournament-history-small-label">IMPACT PLAYER</span><strong>{getPlayerDisplayName([...derived.players].sort((a, b) => Number(b.roundSwing || 0) - Number(a.roundSwing || 0))[0])}</strong><small>{Number([...derived.players].sort((a, b) => Number(b.roundSwing || 0) - Number(a.roundSwing || 0))[0]?.roundSwing || 0).toFixed(1)}% Round Swing</small></section>}
+                {extras.finalStandings.length > 0 && <section><span className="tournament-history-small-label">FINAL PLACINGS</span><ol>{extras.finalStandings.map((team, index) => <li key={team.id || team.name}><b>{index + 1}</b><strong><TeamLink name={team.name} /></strong></li>)}</ol></section>}
+                {extras.biggestUpset && <section><span className="tournament-history-small-label">BIGGEST UPSET</span><strong><TeamLink name={extras.biggestUpset.winnerName} /></strong><small><TeamLink name={extras.biggestUpset.team1Name} /> <MatchLink id={extras.biggestUpset.id}>{extras.biggestUpset.team1Score}-{extras.biggestUpset.team2Score}</MatchLink> <TeamLink name={extras.biggestUpset.team2Name} /></small></section>}
+                {extras.bestSeries && <section><span className="tournament-history-small-label">FEATURED SERIES</span><strong><TeamLink name={extras.bestSeries.team1?.name} /> vs <TeamLink name={extras.bestSeries.team2?.name} /></strong><small><MatchLink id={extras.bestSeries.games?.at(-1)?.completedMatchId}>{extras.bestSeries.roundName} · BO{extras.bestSeries.bestOf || 3}</MatchLink></small></section>}
+                {derived.players?.some((player) => Number.isFinite(Number(player.roundSwing))) && <section><span className="tournament-history-small-label">IMPACT PLAYER</span><strong><PlayerLink name={extras.impactPlayer.name}>{getPlayerDisplayName(extras.impactPlayer)}</PlayerLink></strong><small>{Number(extras.impactPlayer.roundSwing || 0).toFixed(1)}% Round Swing</small></section>}
               </div>
 
               <div className="tournament-history-meta">

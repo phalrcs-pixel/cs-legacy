@@ -1,3 +1,4 @@
+import { LinkedText, MatchLink, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 import { useMemo, useState } from "react";
 import {
   aggregatePlayerCareer,
@@ -145,7 +146,7 @@ function ComparisonPage({
           />
           {p1 && p2 ? (
             <section className="comparison-card">
-              <div className="comparison-names"><strong>{comparisonPlayerLabel(p1.name, playerDatabase)}</strong><span>CAREER</span><strong>{comparisonPlayerLabel(p2.name, playerDatabase)}</strong></div>
+              <div className="comparison-names"><strong><PlayerLink name={p1.name}>{comparisonPlayerLabel(p1.name, playerDatabase)}</PlayerLink></strong><span>CAREER</span><strong><PlayerLink name={p2.name}>{comparisonPlayerLabel(p2.name, playerDatabase)}</PlayerLink></strong></div>
               <MetricRow label="Matches" left={p1.matches} right={p2.matches} />
               <MetricRow label="Rating" left={p1.rating} right={p2.rating} formatter={twoDecimal} />
               <MetricRow label="K/D" left={p1.kd} right={p2.kd} formatter={twoDecimal} />
@@ -183,7 +184,7 @@ function ComparisonPage({
           />
           {t1 && t2 ? (
             <section className="comparison-card">
-              <div className="comparison-names"><strong>{t1.name}</strong><span>CAREER</span><strong>{t2.name}</strong></div>
+              <div className="comparison-names"><strong><TeamLink name={t1.name} /></strong><span>CAREER</span><strong><TeamLink name={t2.name} /></strong></div>
               <MetricRow label="Matches" left={t1.matches} right={t2.matches} />
               <MetricRow label="Wins" left={t1.wins} right={t2.wins} />
               <MetricRow label="Win Rate" left={t1.winRate} right={t2.winRate} formatter={percent} />
@@ -218,9 +219,9 @@ function ComparisonPage({
           {m1 && m2 ? (
             <section className="comparison-card">
               <div className="comparison-names comparison-match-names">
-                <div><strong>{m1.name}</strong><small>{m1.teams} · {m1.score}</small></div>
+                <div><strong><MatchLink id={match1}>{m1.name}</MatchLink></strong><small><LinkedText>{m1.teams}</LinkedText> · {m1.score}</small></div>
                 <span>MATCH</span>
-                <div><strong>{m2.name}</strong><small>{m2.teams} · {m2.score}</small></div>
+                <div><strong><MatchLink id={match2}>{m2.name}</MatchLink></strong><small><LinkedText>{m2.teams}</LinkedText> · {m2.score}</small></div>
               </div>
               <MetricRow label="Rounds" left={m1.rounds} right={m2.rounds} />
               <MetricRow label="Combined Kills" left={m1.kills} right={m2.kills} />

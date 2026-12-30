@@ -3,6 +3,7 @@ import { tournamentTierLabel } from "../utils/tournamentTier.js";
 import { getGroupStandings, tournamentFormatLabel } from "../utils/tournamentEngine.js";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
 import { useState } from "react";
+import { LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 
 function TournamentReplayPage({
   tournament: storedTournament,
@@ -67,8 +68,7 @@ return (
       <span>🏆 CHAMPION</span>
 
       <strong>
-        {tournament.champion?.name ||
-          "Unknown"}
+        <TeamLink name={tournament.champion?.name || "Unknown"} />
       </strong>
 
       <small>
@@ -88,11 +88,11 @@ return (
           </span>
 
           <strong>
-            {getPlayerDisplayName(tournament.mvp)}
+            <PlayerLink name={tournament.mvp.name}>{getPlayerDisplayName(tournament.mvp)}</PlayerLink>
           </strong>
 
           <small>
-            {getPlayerVersionLabel(tournament.mvp, tournament.mvp.teamName)}
+            <TeamLink name={tournament.mvp.teamName}>{getPlayerVersionLabel(tournament.mvp, tournament.mvp.teamName)}</TeamLink>
           </small>
         </div>
 
@@ -132,7 +132,7 @@ return (
                 <div><strong>{group.name}</strong><span>{tournament.groupStage.format === "GSL" ? "GSL" : `BO${tournament.groupStage.bestOf || 1}`}</span></div>
                 {standings.map((row) => (
                   <p key={row.team.id} className={row.rank <= advance ? "qualified" : ""}>
-                    <span>{row.rank}. {row.team.name}</span>
+                    <span>{row.rank}. <TeamLink name={row.team.name} /></span>
                     <strong>{row.wins}-{row.losses}</strong>
                   </p>
                 ))}
@@ -165,23 +165,21 @@ return (
         };
         const compactCard = (match, round, matchIndex, connector = false) => (
           <div className="hltv-series-wrap-v267" key={match.id || `${round.id || round.name}-${matchIndex}`}>
-            <article
+            <LinkRow
               className="tournament-series-card compact-bracket-card-v29 compact-clickable-v266 historical-bracket-card-v271"
-              onClick={() => openSeries(match, round, matchIndex)}
-              onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSeries(match, round, matchIndex); } }}
-              role="button"
-              tabIndex={0}
+              label={`Open ${match.team1?.name || "TBD"} vs ${match.team2?.name || "TBD"}, ${round.name}`}
+              onOpen={() => openSeries(match, round, matchIndex)}
             >
               <div className={match.winner?.id === match.team1?.id ? "tournament-team-row winner" : "tournament-team-row"}>
-                <div><strong>{match.team1?.name || "TBD"}</strong></div>
+                <div><strong><TeamLink name={match.team1?.name || "TBD"} /></strong></div>
                 <strong className="tournament-series-score">{match.team1SeriesWins ?? 0}</strong>
               </div>
               <div className="tournament-series-divider"><span>FT{Math.floor((match.bestOf || 3) / 2) + 1}</span></div>
               <div className={match.winner?.id === match.team2?.id ? "tournament-team-row winner" : "tournament-team-row"}>
-                <div><strong>{match.team2?.name || "TBD"}</strong></div>
+                <div><strong><TeamLink name={match.team2?.name || "TBD"} /></strong></div>
                 <strong className="tournament-series-score">{match.team2SeriesWins ?? 0}</strong>
               </div>
-            </article>
+            </LinkRow>
             {connector && <span className="hltv-connector-v267" aria-hidden="true" />}
           </div>
         );

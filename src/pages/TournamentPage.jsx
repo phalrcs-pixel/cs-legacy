@@ -1,5 +1,6 @@
 import { TOURNAMENT_TIERS, tournamentTierLabel } from "../utils/tournamentTier.js";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
+import { LinkedText, LinkRow, MatchLink, TeamLink } from "../components/SiteLinks.jsx";
 import { calculateTeamElo } from "../utils/teamElo.js";
 import { defaultTournamentRewards, normalizeTournamentRewards, tournamentPlacementAwards } from "../utils/tournamentRewards.js";
 import { QUALIFICATION_SCOPES, qualificationHistory, reserveTournamentSourceSlots } from "../utils/qualificationEngine.js";
@@ -89,14 +90,15 @@ function SeriesCard({
   const requiredWins = winsNeeded(series.bestOf || 3);
   const gamesPlayed = (series.games || []).length;
   const maxGames = series.bestOf || 3;
+  const Card = compact ? LinkRow : "article";
+  const opens = compact
+    ? { label: `Open ${series.team1?.name || "TBD"} vs ${series.team2?.name || "TBD"}, ${label}`, onOpen: () => onDetails?.() }
+    : {};
 
   return (
-    <article
+    <Card
       className={`tournament-series-card ${compact ? "compact-bracket-card-v29 compact-clickable-v266" : ""} ${series.status === "In Progress" ? "current-series" : ""}`}
-      onClick={compact ? onDetails : undefined}
-      onKeyDown={compact ? (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onDetails?.(); } } : undefined}
-      role={compact ? "button" : undefined}
-      tabIndex={compact ? 0 : undefined}
+      {...opens}
     >
       <div className="tournament-series-top">
         <span>{label}</span>
@@ -117,7 +119,7 @@ function SeriesCard({
       <div className={series.winner?.id === series.team1?.id ? "tournament-team-row winner" : "tournament-team-row"}>
         <div>
           {series.team1?.seed && <span className="tournament-seed">#{series.team1.seed}</span>}
-          <strong>{series.team1?.name || (compact ? "TBD" : "To Be Determined")}</strong>
+          <strong><TeamLink name={series.team1?.name || (compact ? "TBD" : "To Be Determined")} /></strong>
         </div>
         <strong className="tournament-series-score">{series.team1SeriesWins || 0}</strong>
       </div>
@@ -129,7 +131,7 @@ function SeriesCard({
       <div className={series.winner?.id === series.team2?.id ? "tournament-team-row winner" : "tournament-team-row"}>
         <div>
           {series.team2?.seed && <span className="tournament-seed">#{series.team2.seed}</span>}
-          <strong>{series.team2?.name || (compact ? "TBD" : "To Be Determined")}</strong>
+          <strong><TeamLink name={series.team2?.name || (compact ? "TBD" : "To Be Determined")} /></strong>
         </div>
         <strong className="tournament-series-score">{series.team2SeriesWins || 0}</strong>
       </div>
@@ -139,12 +141,12 @@ function SeriesCard({
           {(series.games || []).map((game) => (
             <div className="tournament-map-result" key={game.completedMatchId || game.gameNumber}>
               <div>
-                <strong>Map {game.gameNumber}</strong>
+                <strong><MatchLink id={game.completedMatchId}>Map {game.gameNumber}</MatchLink></strong>
                 <span>{game.map || "Map"}</span>
               </div>
               <div>
                 <strong>{game.scoreUnavailable ? "Score unavailable" : `${game.team1Score}-${game.team2Score}`}</strong>
-                <span>{game.winner}</span>
+                <span><TeamLink name={game.winner} /></span>
               </div>
             </div>
           ))}
@@ -164,7 +166,7 @@ function SeriesCard({
         <div className="tournament-series-completed">
           <div className="tournament-series-final">
             <span>SERIES WINNER</span>
-            <strong>{series.winner?.name}</strong>
+            <strong><TeamLink name={series.winner?.name} /></strong>
           </div>
           <button type="button" className="view-series-button" onClick={onDetails}>Open Match Center</button>
         </div>
@@ -186,7 +188,7 @@ function SeriesCard({
           </button>
         </div>
       )}
-    </article>
+    </Card>
   );
 }
 
@@ -248,7 +250,7 @@ function GroupStage({
                 {standings.map((row) => (
                   <tr key={row.team.id} className={row.rank <= advanceCount ? "qualifying" : ""}>
                     <td>{row.rank}</td>
-                    <td><strong>{row.team.name}</strong></td>
+                    <td><strong><TeamLink name={row.team.name} /></strong></td>
                     <td>{row.wins}</td>
                     <td>{row.losses}</td>
                     <td>{row.mapDiff > 0 ? "+" : ""}{row.mapDiff}</td>
@@ -917,20 +919,23 @@ function TournamentPage({
       </header>
 
       {tournament.champion && (
-        <section className="tournament-champion-card"><span>🏆 CHAMPION</span><strong>{tournament.champion.name}</strong><small>{tournament.name}</small></section>
+        <section className="tournament-champion-card"><span>🏆 CHAMPION</span><strong><TeamLink name={tournament.champion.name} /></strong><small>{tournament.name}</small></section>
       )}
 
       {tournament.rewardDefinition && (() => {
         const rewards = normalizeTournamentRewards(tournament.rewardDefinition, tournament.tier);
         const awards = tournament.status === "Completed" ? tournamentPlacementAwards(tournament) : [];
-        const named = (key, fallback) => awards.filter((award) => award.key === key).map((award) => award.team.name).join(", ") || fallback;
+        const named = (key, fallback) => {
+          const winners = awards.filter((award) => award.key === key);
+          return winners.length ? winners.map((award, index) => <Fragment key={award.team.name}>{index > 0 && ", "}<TeamLink name={award.team.name} /></Fragment>) : fallback;
+        };
         return <section className="tournament-stakes-v26"><div><span>{tournament.status === "Completed" ? "REWARDS AWARDED" : "WHAT'S AT STAKE"}</span><h2>{tournament.status === "Completed" ? "Tournament awards" : "Tournament rewards"}</h2></div><div><b>{rewards.placementPoints.champion} PTS</b><small>{named("champion", "Champion")}</small></div><div><b>{rewards.placementPoints.runnerUp} PTS</b><small>{named("runnerUp", "Runner-up")}</small></div><div><b>{rewards.placementPoints.semifinal} PTS</b><small>{named("semifinal", "Top 4")}</small></div></section>;
       })()}
 
-      {(tournament.qualificationHistory || []).length > 0 && <details className="tournament-qualification-history-v261"><summary><span><b>Qualified Field</b><small>Why each team reached this tournament</small></span><strong>{tournament.qualificationHistory.length} teams</strong></summary><div>{tournament.qualificationHistory.map((slot) => <p key={slot.id}><b>#{slot.position} {slot.team?.name}</b><span>{slot.source || slot.method}{slot.rankingPosition && !String(slot.source || "").includes(`#${slot.rankingPosition}`) ? ` #${slot.rankingPosition}` : ""}</span></p>)}</div></details>}
+      {(tournament.qualificationHistory || []).length > 0 && <details className="tournament-qualification-history-v261"><summary><span><b>Qualified Field</b><small>Why each team reached this tournament</small></span><strong>{tournament.qualificationHistory.length} teams</strong></summary><div>{tournament.qualificationHistory.map((slot) => <p key={slot.id}><b>#{slot.position} <TeamLink name={slot.team?.name} /></b><span><LinkedText>{slot.source || slot.method}</LinkedText>{slot.rankingPosition && !String(slot.source || "").includes(`#${slot.rankingPosition}`) ? ` #${slot.rankingPosition}` : ""}</span></p>)}</div></details>}
 
       {tournament.qualificationReward?.targetTournamentId && <section className="tournament-qualifier-destination-v261"><span>QUALIFICATION EVENT</span><b>{tournament.qualificationReward.placement || "Champion"} earn{tournament.qualificationReward.slotsAwarded === 1 ? "s" : ""} {tournament.qualificationReward.slotsAwarded || 1} place{(tournament.qualificationReward.slotsAwarded || 1) === 1 ? "" : "s"} in {(seasonStore?.futureTournaments || []).find((event) => event.id === tournament.qualificationReward.targetTournamentId)?.name || tournament.qualificationReward.targetTournamentName || "the target tournament"}</b></section>}
-      {tournament.qualificationReward?.targetTournamentId && (() => { const targetEvent = (seasonStore?.futureTournaments || []).find((event) => event.id === tournament.qualificationReward.targetTournamentId); const awardedSlots = (targetEvent?.slots || []).filter((slot) => slot.sourceTournamentId === tournament.id && slot.team); return awardedSlots.length ? <section className="tournament-qualified-recipients-v262"><span>QUALIFIED FROM THIS EVENT</span><div>{awardedSlots.map((slot) => <p key={slot.id}><b>{slot.team.name}</b><small>{slot.sourcePlacement || slot.source || "Qualified"}</small></p>)}</div></section> : null; })()}
+      {tournament.qualificationReward?.targetTournamentId && (() => { const targetEvent = (seasonStore?.futureTournaments || []).find((event) => event.id === tournament.qualificationReward.targetTournamentId); const awardedSlots = (targetEvent?.slots || []).filter((slot) => slot.sourceTournamentId === tournament.id && slot.team); return awardedSlots.length ? <section className="tournament-qualified-recipients-v262"><span>QUALIFIED FROM THIS EVENT</span><div>{awardedSlots.map((slot) => <p key={slot.id}><b><TeamLink name={slot.team.name} /></b><small><LinkedText>{slot.sourcePlacement || slot.source || "Qualified"}</LinkedText></small></p>)}</div></section> : null; })()}
 
       {tournament.groupStage && readOnly && (
         <button type="button" className="tournament-public-section-toggle-v27" onClick={() => setShowGroups((value) => !value)}>

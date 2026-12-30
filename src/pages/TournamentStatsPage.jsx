@@ -12,6 +12,13 @@ import {
   getPlayerVersionLabel,
 } from "../utils/playerIdentity.js";
 import { matchMatchesStageScope } from "../utils/statScopes.js";
+import { EventLink, LinkRow, TeamLink } from "../components/SiteLinks.jsx";
+
+// "2021 · NAVI" beside a player opens that player's team.
+function VersionTeam({ player }) {
+  const label = getPlayerVersionLabel(player, player.teamName);
+  return label ? <TeamLink name={player.teamName}>{label}</TeamLink> : null;
+}
 
 function buildTournamentPlayers(matches = []) {
   const playerTotals = {};
@@ -181,7 +188,7 @@ return (
         TOURNAMENT STATISTICS
       </span>
 
-      <h1>{tournament.name}</h1>
+      <h1><EventLink id={tournament.id} name={tournament.name} /></h1>
 
       <p>
         Player performance, awards, and
@@ -249,7 +256,7 @@ return (
             </button>
 
             <span className="tournament-stats-mvp-team">
-              {getPlayerVersionLabel(tournamentMvp, tournamentMvp.teamName)}
+              <VersionTeam player={tournamentMvp} />
             </span>
 
             <div className="tournament-stats-mvp-rating">
@@ -302,15 +309,15 @@ return (
           <div className="tournament-all-star-list">
             {allStarTeam.map(
               (player, index) => (
-                <button
-                  type="button"
+                <LinkRow
+                  label={`Open ${getPlayerDisplayName(player)}'s profile`}
                   className={
                     index === 0
                       ? "tournament-all-star-card first"
                       : "tournament-all-star-card"
                   }
                   key={player.id}
-                  onClick={() =>
+                  onOpen={() =>
                     openPlayer(player)
                   }
                 >
@@ -324,7 +331,7 @@ return (
                     </strong>
 
                     <span>
-                      {getPlayerVersionLabel(player, player.teamName)}
+                      <VersionTeam player={player} />
                     </span>
                   </div>
 
@@ -339,7 +346,7 @@ return (
                   <span className="tournament-all-star-arrow">
                     ›
                   </span>
-                </button>
+                </LinkRow>
               )
             )}
           </div>
@@ -384,11 +391,11 @@ return (
               <div className="tournament-stats-empty v2610-inline-empty">No players meet the selected stage, map, and minimum-map filters.</div>
             ) : players.map(
               (player, index) => (
-                <button
-                  type="button"
+                <LinkRow
+                  label={`Open ${getPlayerDisplayName(player)}'s profile`}
                   className="tournament-player-ranking-card"
                   key={player.id}
-                  onClick={() =>
+                  onOpen={() =>
                     openPlayer(player)
                   }
                 >
@@ -402,7 +409,7 @@ return (
                     </strong>
 
                     <span>
-                      {getPlayerVersionLabel(player, player.teamName)}
+                      <VersionTeam player={player} />
                       {" • "}
                       {player.maps} maps
                     </span>
@@ -419,7 +426,7 @@ return (
                   <span className="tournament-player-arrow">
                     ›
                   </span>
-                </button>
+                </LinkRow>
               )
             )}
           </div>
@@ -476,7 +483,7 @@ return (
                       </td>
 
                       <td>
-                        {getPlayerVersionLabel(player, player.teamName)}
+                        <VersionTeam player={player} />
                       </td>
 
                       <td>

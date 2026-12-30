@@ -5,6 +5,7 @@ import {
   finalizePlayerStats,
 } from "../utils/playerStats";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
+import { LinkedText, LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 import {
   buildPlayerStatsForSide,
   getCorrectedWinnerSide,
@@ -65,8 +66,8 @@ function MatchSwingChart({ analysis, match, team1Name, team2Name }) {
       {view === "momentum" ? <MomentumChart match={match} activeRound={activePoint.round} onSelectRound={(round) => setActiveIndex(Math.max(0, analysis.points.findIndex((point) => Number(point.round) === Number(round))))} /> : (
         <>
           <div className="match-swing-summary-v245">
-            <span><strong>100% {team1Name}</strong><small>Line tracks {team1Name}</small></span>
-            {analysis.biggest && <b>Biggest swing: R{analysis.biggest.roundNumber} · {analysis.biggest.winnerTeamName} +{(analysis.biggest.winnerSwing * 100).toFixed(1)}%</b>}
+            <span><strong>100% <TeamLink name={team1Name} /></strong><small>Line tracks <TeamLink name={team1Name} /></small></span>
+            {analysis.biggest && <b>Biggest swing: R{analysis.biggest.roundNumber} · <TeamLink name={analysis.biggest.winnerTeamName} /> +{(analysis.biggest.winnerSwing * 100).toFixed(1)}%</b>}
             <small>{analysis.sideEvidenceRounds ? `${analysis.sideEvidenceRounds} rounds of ${match?.map || "map"} side evidence` : "Default map-side baseline"}</small>
           </div>
           <div className="match-swing-chart-v24 single-line">
@@ -80,12 +81,12 @@ function MatchSwingChart({ analysis, match, team1Name, team2Name }) {
           </div>
           <div className="match-swing-tooltip-v246">
             <strong>{activePoint.round ? `Round ${activePoint.round}` : "Pre-match"}</strong>
-            <span>{team1Name} {(activePoint.team1Probability * 100).toFixed(1)}%</span>
-            <span>{team2Name} {(activePoint.team2Probability * 100).toFixed(1)}%</span>
-            {activeSwing && <small>{activeSwing.winnerTeamName} won · {activeSwing.score1}-{activeSwing.score2} · +{(activeSwing.winnerSwing * 100).toFixed(1)}% swing</small>}
+            <span><TeamLink name={team1Name} /> {(activePoint.team1Probability * 100).toFixed(1)}%</span>
+            <span><TeamLink name={team2Name} /> {(activePoint.team2Probability * 100).toFixed(1)}%</span>
+            {activeSwing && <small><TeamLink name={activeSwing.winnerTeamName} /> won · {activeSwing.score1}-{activeSwing.score2} · +{(activeSwing.winnerSwing * 100).toFixed(1)}% swing</small>}
           </div>
           <input className="match-swing-scrubber-v246" type="range" min="0" max={analysis.points.length - 1} value={selectedIndex} onChange={(event) => setActiveIndex(Number(event.target.value))} aria-label="Explore win probability by round" />
-          <div className="match-swing-axis-v24"><span>Pre-match</span><strong>Above 50% favors {team1Name} · below favors {team2Name}</strong><span>Round {maxRound}</span></div>
+          <div className="match-swing-axis-v24"><span>Pre-match</span><strong>Above 50% favors <TeamLink name={team1Name} /> · below favors <TeamLink name={team2Name} /></strong><span>Round {maxRound}</span></div>
         </>
       )}
     </section>
@@ -333,9 +334,9 @@ function MomentumChart({ match, activeRound, onSelectRound }) {
   return (
     <div className="summary-momentum-wrap">
       <div className="summary-momentum-labels">
-        <strong>{match.teams[0].name}</strong>
+        <strong><TeamLink name={match.teams[0].name} /></strong>
         <span>Score differential</span>
-        <strong>{match.teams[1].name}</strong>
+        <strong><TeamLink name={match.teams[1].name} /></strong>
       </div>
       <svg
         className="summary-momentum-chart"
@@ -413,9 +414,9 @@ function TeamComparison({ match }) {
   return (
     <div className="summary-comparison-table">
       <div className="summary-comparison-row header">
-        <strong>{team1.name}</strong>
+        <strong><TeamLink name={team1.name} /></strong>
         <span>TEAM COMPARISON</span>
-        <strong>{team2.name}</strong>
+        <strong><TeamLink name={team2.name} /></strong>
       </div>
       {rows.map(([label, value1, value2]) => (
         <div className="summary-comparison-row" key={label}>
@@ -913,7 +914,7 @@ function SummaryPage({
               ? "MATCH RESULTS"
               : "MATCH COMPLETE"}
         </span>
-        <h1>{match.matchName || "Untitled Match"}</h1>
+        <h1><LinkedText>{match.matchName || "Untitled Match"}</LinkedText></h1>
         <p>{match.map || "Map not selected"}</p>
       </header>
 
@@ -950,7 +951,7 @@ function SummaryPage({
 
       <div className={winningTeamName === "Tie" ? "summary-winner-card tie" : "summary-winner-card"}>
         <span>{winningTeamName === "Tie" ? "FINAL RESULT" : "WINNER"}</span>
-        <strong>{winningTeamName === "Tie" ? "Match Tied" : winningTeamName}</strong>
+        <strong>{winningTeamName === "Tie" ? "Match Tied" : <TeamLink name={winningTeamName} />}</strong>
         <small>{match.rounds.length} rounds recorded</small>
       </div>
 
@@ -983,24 +984,35 @@ function SummaryPage({
           </div>
 
           <div className="summary-highlight-grid-v19">
-            {automaticHighlights.map((highlight) => (
-              <button
-                type="button"
-                key={highlight.id}
-                onClick={() => {
-                  if (highlight.round) {
+            {automaticHighlights.map((highlight) => {
+              const playerName = highlight.playerName ? getPlayerDisplayName({ name: highlight.playerName }) : "";
+              const content = (
+                <>
+                  <span>{highlight.badge}</span>
+                  <div>
+                    <strong>
+                      {playerName && highlight.title.startsWith(playerName)
+                        ? <><PlayerLink name={highlight.playerName}>{playerName}</PlayerLink>{highlight.title.slice(playerName.length)}</>
+                        : <LinkedText>{highlight.title}</LinkedText>}
+                    </strong>
+                    <small><LinkedText>{highlight.detail}</LinkedText></small>
+                  </div>
+                </>
+              );
+              return highlight.round ? (
+                <LinkRow
+                  key={highlight.id}
+                  className="summary-highlight-card-v19"
+                  label={`Show round ${highlight.round}`}
+                  onOpen={() => {
                     setSelectedRoundNumber(highlight.round);
                     setRoundHistoryOpen(true);
-                  }
-                }}
-              >
-                <span>{highlight.badge}</span>
-                <div>
-                  <strong>{highlight.title}</strong>
-                  <small>{highlight.detail}</small>
-                </div>
-              </button>
-            ))}
+                  }}
+                >
+                  {content}
+                </LinkRow>
+              ) : <div className="summary-highlight-card-v19" key={highlight.id}>{content}</div>;
+            })}
           </div>
         </section>
       )}
@@ -1076,7 +1088,7 @@ function SummaryPage({
                     <span>ROUND {selectedRound.number}</span>
                     <h3>
                       {selectedRound.winnerTeamId
-                        ? match.teams.find((team) => team.id === selectedRound.winnerTeamId)?.name
+                        ? <TeamLink name={match.teams.find((team) => team.id === selectedRound.winnerTeamId)?.name} />
                         : "No winner"}
                     </h3>
                   </div>
@@ -1093,31 +1105,31 @@ function SummaryPage({
                   <span>{getCorrectedWinnerSide(match, selectedRound) === "CT" ? "CT" : getCorrectedWinnerSide(match, selectedRound) === "TERRORIST" ? "T" : "Side ?"}</span>
                   <span>{getWinReasonLabel(selectedRound.winReason)}</span>
                   {selectedRound.bomb?.planted && (
-                    <span>Plant: {selectedRound.bomb.planterName || "Unknown"}</span>
+                    <span>Plant: <PlayerLink name={selectedRound.bomb.planterName || "Unknown"} /></span>
                   )}
                   {selectedRound.bomb?.defused && (
-                    <span>Defuse: {selectedRound.bomb.defuserName || "Unknown"}</span>
+                    <span>Defuse: <PlayerLink name={selectedRound.bomb.defuserName || "Unknown"} /></span>
                   )}
                   {selectedRound.clutch?.won && (
-                    <span>CLUTCH: {getPlayerDisplayName({ name: selectedRound.clutch.playerName })} 1v{selectedRound.clutch.opponents}</span>
+                    <span>CLUTCH: <PlayerLink name={selectedRound.clutch.playerName}>{getPlayerDisplayName({ name: selectedRound.clutch.playerName })}</PlayerLink> 1v{selectedRound.clutch.opponents}</span>
                   )}
                   {(selectedRound.multiKills || []).map((item) => (
                     <span key={`${item.playerId}-${item.kills}`}>
-                      {item.kills >= 5 ? "ACE" : `${item.kills}K`}: {getPlayerDisplayName({ name: item.playerName })}
+                      {item.kills >= 5 ? "ACE" : `${item.kills}K`}: <PlayerLink name={item.playerName}>{getPlayerDisplayName({ name: item.playerName })}</PlayerLink>
                     </span>
                   ))}
                   {(roundWpaByNumber.get(Number(selectedRound.number))?.contributions || []).slice(0, 3).map((entry) => (
                     <span className="round-player-wpa-v245" key={`wpa-${entry.playerId}`}>
-                      {getPlayerDisplayName({ name: entry.playerName })} {entry.wpa >= 0 ? "+" : ""}{(entry.wpa * 100).toFixed(1)}% Swing
+                      <PlayerLink name={entry.playerName}>{getPlayerDisplayName({ name: entry.playerName })}</PlayerLink> {entry.wpa >= 0 ? "+" : ""}{(entry.wpa * 100).toFixed(1)}% Swing
                     </span>
                   ))}
                 </div>
                 <div className="summary-round-inspector-feed">
                   {(selectedRound.killFeed || []).map((kill, killIndex) => (
                     <div key={`${selectedRound.number}-${killIndex}`}>
-                      <span>{kill.opening ? "OPEN · " : ""}{kill.trade ? "TRADE · " : ""}{kill.killerName}</span>
+                      <span>{kill.opening ? "OPEN · " : ""}{kill.trade ? "TRADE · " : ""}<PlayerLink name={kill.killerName} /></span>
                       <small>{kill.weapon}{kill.headshot ? " · HS" : ""}</small>
-                      <span>{kill.victimName}</span>
+                      <span><PlayerLink name={kill.victimName} /></span>
                     </div>
                   ))}
                 </div>
@@ -1164,10 +1176,10 @@ function SummaryPage({
                     {phase.marker && (
                       <div className="summary-phase-divider">{phase.marker}</div>
                     )}
-                    <button
-                      type="button"
+                    <LinkRow
                       className={`summary-round-card ${winnerClass} ${selectedRoundNumber === round.number ? "selected" : ""}`}
-                      onClick={() => setSelectedRoundNumber(round.number)}
+                      label={`Show round ${round.number}, ${winnerName}`}
+                      onOpen={() => setSelectedRoundNumber(round.number)}
                     >
                       <div className="summary-round-card-top">
                         <span>R{round.number}</span>
@@ -1186,7 +1198,7 @@ function SummaryPage({
                         </div>
                       </div>
 
-                      <strong>{winnerName}</strong>
+                      <strong><TeamLink name={winnerName} /></strong>
                       <small className="summary-round-reason">
                         {getWinReasonIcon(round.winReason)} · {getWinReasonLabel(round.winReason)}
                       </small>
@@ -1194,15 +1206,15 @@ function SummaryPage({
                       <div className="summary-round-feature-badges">
                         {roundWpa?.contributions?.[0] && (
                           <span className="round-player-wpa-v245">
-                            Swing {getPlayerDisplayName({ name: roundWpa.contributions[0].playerName })} {roundWpa.contributions[0].wpa >= 0 ? "+" : ""}{(roundWpa.contributions[0].wpa * 100).toFixed(1)}%
+                            Swing <PlayerLink name={roundWpa.contributions[0].playerName}>{getPlayerDisplayName({ name: roundWpa.contributions[0].playerName })}</PlayerLink> {roundWpa.contributions[0].wpa >= 0 ? "+" : ""}{(roundWpa.contributions[0].wpa * 100).toFixed(1)}%
                           </span>
                         )}
                         {round.clutch?.won && (
-                          <span>CLUTCH {getPlayerDisplayName({ name: round.clutch.playerName })} 1v{round.clutch.opponents}</span>
+                          <span>CLUTCH <PlayerLink name={round.clutch.playerName}>{getPlayerDisplayName({ name: round.clutch.playerName })}</PlayerLink> 1v{round.clutch.opponents}</span>
                         )}
                         {(round.multiKills || []).filter((item) => item.kills >= 3).map((item) => (
                           <span key={`${item.playerId}-${item.kills}`}>
-                            {item.kills >= 5 ? "ACE" : `${item.kills}K`} {item.playerName}
+                            {item.kills >= 5 ? "ACE" : `${item.kills}K`} <PlayerLink name={item.playerName} />
                           </span>
                         ))}
                         {round.bomb?.planted && <span>BOMB PLANTED</span>}
@@ -1215,14 +1227,14 @@ function SummaryPage({
                               className="summary-round-kill"
                               key={`${round.number}-${killIndex}-${kill.killerName}-${kill.victimName}`}
                             >
-                              <span>{kill.opening ? "OPEN · " : ""}{kill.trade ? "TRADE · " : ""}{kill.killerName}</span>
+                              <span>{kill.opening ? "OPEN · " : ""}{kill.trade ? "TRADE · " : ""}<PlayerLink name={kill.killerName} /></span>
                               <small>{kill.weapon}{kill.headshot ? " · HS" : ""}</small>
-                              <span>{kill.victimName}</span>
+                              <span><PlayerLink name={kill.victimName} /></span>
                             </div>
                           ))}
                         </div>
                       )}
-                    </button>
+                    </LinkRow>
                   </Fragment>
                 );
               })}
