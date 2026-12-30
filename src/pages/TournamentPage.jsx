@@ -4,8 +4,8 @@ import { Fragment, useContext, useState } from "react";
 import { EventLink, LinkedText, LinkRow, MatchLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
 import { normalizeTournamentRewards, tournamentPlacementAwards } from "../utils/tournamentRewards.js";
 import TournamentBuilder from "../components/TournamentBuilder.jsx";
-import { Bracket, eventFacts, EventHero, Groups } from "../site/eventParts.jsx";
-import { plainSource } from "../site/events.js";
+import { Bracket, eventFacts, EventHero, Groups, Seeds } from "../site/eventParts.jsx";
+import { plainSource, seedsOf } from "../site/events.js";
 import { MapPhoto, SectionHead, TeamTag } from "../site/parts.jsx";
 import "../site/tournaments.css";
 import {
@@ -233,6 +233,7 @@ function TournamentControls({ tournament, startTournamentMatch, resetTournament,
   const [showAll, setShowAll] = useState(false);
   // Asked on the page: some phone browsers block window.confirm, and the button then did nothing.
   const [asking, setAsking] = useState(false);
+  const seeds = seedsOf(tournament);
   const ready = [
     ...(tournament.groupStage?.groups || []).flatMap((group) => (group.matches || []).map((series) => ({ series, stage: group.name, ref: { stageType: "group", groupId: group.id, matchId: series.id } }))),
     ...(tournament.rounds || []).flatMap((round, roundIndex) => (round.matches || []).map((series, matchIndex) => ({ series, stage: round.name, ref: { stageType: "bracket", matchId: series.id, roundIndex, matchIndex } }))),
@@ -244,7 +245,7 @@ function TournamentControls({ tournament, startTournamentMatch, resetTournament,
         const played = (series.games || []).length;
         return <li key={`${stage}-${series.id}`}>
           <span className="ctl-pair"><TeamTag name={series.team1.name} /><TeamTag name={series.team2.name} /></span>
-          <span><strong><TeamLink name={series.team1.name} /> against <TeamLink name={series.team2.name} /></strong><small>{stage}, best of {series.bestOf || 3}{played > 0 && `, ${series.team1SeriesWins || 0}-${series.team2SeriesWins || 0}`}</small></span>
+          <span><strong><TeamLink name={series.team1.name} /> against <TeamLink name={series.team2.name} /></strong><small>{stage}, best of {series.bestOf || 3}{seeds.of(series.team1) && seeds.of(series.team2) && `, seed ${seeds.of(series.team1)} against seed ${seeds.of(series.team2)}`}{played > 0 && `, ${series.team1SeriesWins || 0}-${series.team2SeriesWins || 0}`}</small></span>
           <button type="button" className="ctl-button is-main" onClick={() => startTournamentMatch(ref)}>{played ? `Play map ${played + 1}` : `Start best of ${series.bestOf || 3}`}</button>
         </li>;
       })}</ol>}
@@ -293,6 +294,7 @@ function PublicTournament({ tournament, matchHistory, setPage, backPage, onOpenS
       {controls}
       <Bracket event={tournament} onOpen={openBracket} />
       <Groups event={tournament} onOpen={openGroup} />
+      <Seeds event={tournament} />
       {rewards && <section className="ev-section">
         <SectionHead title="Season points" />
         <ol className="ev-rows is-wide">{[["champion", "Champion"], ["runnerUp", "Runner-up"], ["semifinal", "Top 4"]].flatMap(([key, label]) => {

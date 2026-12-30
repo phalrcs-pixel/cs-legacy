@@ -4,7 +4,7 @@ import { getGroupStandings, tournamentFormatLabel } from "../utils/tournamentEng
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
 import { useContext, useState } from "react";
 import { LinkRow, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
-import { Bracket, EventHero, Groups } from "../site/eventParts.jsx";
+import { Bracket, EventHero, Groups, Seeds } from "../site/eventParts.jsx";
 import "../site/tournaments.css";
 
 function TournamentReplayPage({
@@ -56,6 +56,7 @@ function TournamentReplayPage({
       <EventHero event={tournament} mvp={tournament.mvp} matchHistory={matchHistory} onOpenFinal={openSeries} />
       <Bracket event={tournament} onOpen={openSeries} />
       <Groups event={tournament} onOpen={(series, group, index) => openSeries(series, group, index, { stageType: "group", groupId: group.id, matchId: series.id, tournamentId: tournament.id })} />
+      <Seeds event={tournament} />
     </div>
   );
 

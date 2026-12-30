@@ -3,7 +3,7 @@ import { EventLink, LinkedText, LinkRow, MatchLink, PlayerLink, TeamLink } from 
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
 import { getGroupStandings } from "../utils/tournamentEngine.js";
 import { tournamentTierLabel } from "../utils/tournamentTier.js";
-import { eventDay, finalOf, formatText, openPlaces, plainSource, takenSlots } from "./events.js";
+import { eventDay, finalOf, formatText, openPlaces, plainSource, seedsOf, takenSlots } from "./events.js";
 import { LeadChart, MapPhoto, PlayerFace, SectionHead, TeamTag } from "./parts.jsx";
 
 export function Versus({ final }) {
@@ -80,7 +80,7 @@ function feedsInPairs(round, next) {
 
 const bestOfText = (round) => [...new Set((round.matches || []).map((match) => match.bestOf || 3))].map((count) => `Best of ${count}`).join(", ");
 
-function BracketMatch({ match, round, onOpen }) {
+function BracketMatch({ match, round, seeds, onOpen }) {
   const started = match.status === "Completed" || match.status === "In Progress" || (match.games || []).length > 0;
   return (
     <LinkRow className="ev-match" label={`Open ${match.team1?.name || "to be decided"} against ${match.team2?.name || "to be decided"}, ${round.name}`} onOpen={onOpen}>
@@ -88,7 +88,7 @@ function BracketMatch({ match, round, onOpen }) {
         const team = match[side], won = match.winner && match.winner.id === team?.id;
         return <p key={side} className={won ? "is-winner" : match.winner ? "is-loser" : undefined}>
           {team ? <TeamTag name={team.name} size="is-small" /> : <i className="ev-seat" />}
-          <span>{team ? <TeamLink name={team.name} /> : "To be decided"}</span>{started && <b>{wins ?? 0}</b>}
+          <span>{seeds.of(team) && <em className="ev-seed" aria-label={`Seed ${seeds.of(team)}`}>{seeds.of(team)}</em>}{team ? <TeamLink name={team.name} /> : "To be decided"}</span>{started && <b>{wins ?? 0}</b>}
         </p>;
       })}
       {match.status === "In Progress" && <small>Being played</small>}
@@ -97,7 +97,7 @@ function BracketMatch({ match, round, onOpen }) {
 }
 
 export function Bracket({ event, onOpen }) {
-  const rounds = event.rounds || [];
+  const rounds = event.rounds || [], seeds = seedsOf(event);
   const double = event.format === "double-elimination" || event.settings?.playoffFormat === "double-elimination";
   const names = [...new Set(rounds.map((round) => round.bracket || "Playoffs"))];
   const sections = (double
@@ -113,7 +113,7 @@ export function Bracket({ event, onOpen }) {
         <div className="site-scroll ev-bracket" tabIndex={0} role="group" aria-label={section.label || "Playoff bracket"}>
           {section.rounds.map((round, index) => <div key={round.id || round.name} className={`ev-round ${feedsInPairs(round, section.rounds[index + 1]) ? "feeds" : ""} ${index && feedsInPairs(section.rounds[index - 1], round) ? "fed" : ""}`}>
             <h4>{round.name}<small>{bestOfText(round)}</small></h4>
-            <div>{(round.matches || []).map((match, matchIndex) => <div className="ev-slot" key={match.id || matchIndex}><BracketMatch match={match} round={round} onOpen={() => onOpen(match, round, matchIndex)} /></div>)}</div>
+            <div>{(round.matches || []).map((match, matchIndex) => <div className="ev-slot" key={match.id || matchIndex}><BracketMatch match={match} round={round} seeds={seeds} onOpen={() => onOpen(match, round, matchIndex)} /></div>)}</div>
           </div>)}
         </div>
       </div>)}
@@ -159,6 +159,18 @@ export function Groups({ event, onOpen }) {
         <p className="ev-note">Level teams are split by head-to-head, then maps, rounds and team rating.</p>
         <ol className="ev-results">{(group.matches || []).map((series, index) => <li key={series.id}><GroupResult series={series} onOpen={() => onOpen(series, group, index)} /></li>)}</ol>
       </div>}
+    </details>
+  );
+}
+
+// Every team in seed order.
+export function Seeds({ event }) {
+  const { by, teams } = seedsOf(event);
+  if (!teams.length) return null;
+  return (
+    <details className="ev-more">
+      <summary><span>Seeds</span><small>{by}</small></summary>
+      <ol className="ev-seeds">{teams.map((team) => <li key={team.id || team.name}><em>{team.seed}</em><TeamTag name={team.name} size="is-small" /><span><TeamLink name={team.name} /></span></li>)}</ol>
     </details>
   );
 }

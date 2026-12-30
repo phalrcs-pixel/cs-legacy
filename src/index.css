@@ -38,3 +38,7 @@ button {
 .season-award-breakdown > span { font-size:11px; line-height:1.45; color:#aebcd0; }
 .season-award-breakdown > span b { color:#f8fafc; font-weight:800; }
 .season-award-breakdown > small { color:#8294ad; line-height:1.4; }
+
+/* With caret browsing on (F7), browsers blink a typing line wherever you click. Only show it where you can type. */
+body { caret-color: transparent; }
+input, textarea, select, [contenteditable] { caret-color: auto; }

@@ -153,6 +153,10 @@ for (const folder of ["pages", "top20", "wrapped"]) for (const file of fs.readdi
     check("Tournaments", show(Events, { ...events, readOnly: true }), show(Events, events), "site-title", ["Delete all tournaments", ">Delete<"]);
     const Event = await load("TournamentPage"), event = { tournament, matchHistory: [], teamDatabase: teams, seasonStore: { seasons: [] }, setSeasonStore: none, tournamentHistory: [], backPage: "home" };
     check("Tournament", show(Event, { ...event, readOnly: true }), show(Event, event), "ev-hero", ["Start best of 3", "Create new tournament"]);
+    // Seeds show beside the names, except for a draw that had none.
+    const seeded = (mode) => { const [a, b] = teams.map((team, index) => ({ ...team, seed: index + 1 })); return show(Event, { ...event, readOnly: true, tournament: { ...tournament, seedingMode: mode, teams: [b, a] } }); };
+    for (const mode of ["elo", "manual"]) for (const text of ['aria-label="Seed 1"', 'aria-label="Seed 2"', "<span>Seeds</span>"]) assert.ok(seeded(mode).includes(text), `${mode}: ${text}`);
+    for (const mode of ["random", "manual-groups", undefined]) assert.ok(!seeded(mode).includes("ev-seed"), `${mode} has no seeds`);
     // Starting a new one asks on the page: a blocked browser pop-up made the button do nothing.
     const controls = fs.readFileSync(new URL("../src/pages/TournamentPage.jsx", import.meta.url), "utf8").split("function TournamentControls")[1].split("\nfunction ")[0];
     assert.ok(controls.includes("setAsking(true)") && !controls.includes("window.confirm("), "creating a tournament does not need a browser pop-up");

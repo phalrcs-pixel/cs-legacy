@@ -46,3 +46,13 @@ export function openPlaces(event) {
 }
 // "CS Legacy Masters · Top 4" reads as "CS Legacy Masters, Top 4".
 export const plainSource = (text) => String(text || "").replaceAll(" · ", ", ");
+
+const SEEDED_BY = { elo: "Seeded by team rating", "rating-pots": "Seeded by team rating", manual: "Seeded by hand" };
+
+// The seeds a tournament was drawn with. A random or hand-made draw has none, and old events did not record how they were drawn.
+export function seedsOf(event) {
+  const by = SEEDED_BY[event?.seedingMode];
+  const teams = by ? (event.teams || []).filter((team) => team?.seed > 0).sort((a, b) => a.seed - b.seed) : [];
+  const places = new Map(teams.map((team) => [team.id || team.name, team.seed]));
+  return { by, teams, of: (team) => (team && places.get(team.id || team.name)) || null };
+}
