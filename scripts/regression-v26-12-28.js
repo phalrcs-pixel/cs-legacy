@@ -131,9 +131,15 @@ for (const folder of ["pages", "top20", "wrapped"]) for (const file of fs.readdi
 
 // Every portrait file exists, belongs to one team and year only, and is credited unless it comes from the game.
 {
-  const { PORTRAITS } = await import("../src/site/portraits.js"), { PHOTO_CREDITS } = await import("../src/site/photoCredits.js");
-  const used = Object.values(PORTRAITS).flatMap((players) => Object.values(players));
+  const { OTHER_YEARS, PORTRAITS } = await import("../src/site/portraits.js"), { playerPicture } = await import("../src/site/art.js"), { PHOTO_CREDITS } = await import("../src/site/photoCredits.js");
+  const used = [...Object.values(PORTRAITS).flatMap((players) => Object.values(players)), ...Object.values(OTHER_YEARS).flat()];
   assert.equal(new Set(used).size, used.length, "no picture is shared between two line-ups");
+  // The exact line-up comes first, without a label. Otherwise the closest year, saying where it is from.
+  assert.equal(playerPicture("NiKo", "G2 2023").from, null);
+  assert.equal(playerPicture("NiKo", "Falcons 2026").from, "2022");
+  assert.equal(playerPicture("device", "Astralis 2018").file, "device");
+  assert.equal(playerPicture("device", "100 Thieves 2026").file, "device-2020");
+  assert.equal(playerPicture("Nobody", "G2 2023"), null);
   const files = fs.readdirSync(new URL("../public/art/players", import.meta.url)).map((file) => file.replace(".webp", "")).sort();
   assert.deepEqual([...used].sort(), files, "every picture is used and every entry has its picture");
   for (const file of Object.keys(PHOTO_CREDITS)) assert.ok(used.includes(file), `credit without a picture: ${file}`);

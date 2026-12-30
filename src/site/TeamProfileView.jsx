@@ -2,8 +2,8 @@ import { EventLink, LinkedText, PlayerLink, TeamLink } from "../components/SiteL
 import ProfileWrapped from "../wrapped/ProfileWrapped.jsx";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
 import { formatEventTime } from "../utils/tournamentProgress.js";
-import { playerPortrait } from "./art.js";
-import { MapPhoto, PlayerFace, SectionHead, TeamTag } from "./parts.jsx";
+import { playerPicture } from "./art.js";
+import { MapPhoto, PhotoFrom, PlayerFace, SectionHead, TeamTag } from "./parts.jsx";
 import { teamTone, usePageTone } from "./tones.js";
 import { Figures, MapTile, MatchItem, Sections, StatTable, teamOfVersion, TrophyCard, useSection } from "./profileParts.jsx";
 
@@ -55,9 +55,9 @@ export default function TeamProfileView(props) {
           <section>
             <SectionHead title="Roster" />
             {roster.length === 0 ? <p className="prof-empty">No players on record</p> : <ul className="prof-roster">{roster.map((player) => {
-              const face = playerPortrait(player, name), label = teamOfVersion(getPlayerVersionLabel(player, name));
+              const face = playerPicture(player, name), label = teamOfVersion(getPlayerVersionLabel(player, name));
               return <li key={player.name}><button type="button" className={face ? "has-face" : undefined} onClick={() => onOpenPlayer(player.name)}>
-                {face ? <PlayerFace player={player} team={name} /> : <TeamTag name={name} size="is-small" />}
+                {face ? <><PlayerFace player={player} team={name} /><PhotoFrom from={face.from} /></> : <TeamTag name={name} size="is-small" />}
                 <span><strong>{getPlayerDisplayName(player)}</strong><small>{label !== name && `${label}, `}{plural(player.matches, "match", "matches")}</small>{player.rosterStatus && <small title={`Roster status as of ${player.rosterStatusAsOf || "latest update"}`}>{player.rosterStatus}</small>}</span>
               </button></li>;
             })}</ul>}

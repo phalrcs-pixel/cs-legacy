@@ -1,7 +1,7 @@
 // The main colour of each picture, measured from the picture and made a little stronger for maps. Pages tint their background with it.
 // White, black and grey logos have no colour of their own, so they are left out and the page stays neutral.
 import { useLayoutEffect } from "react";
-import { playerPortrait } from "./art.js";
+import { playerPicture } from "./art.js";
 import { PHOTO_CREDITS } from "./photoCredits.js";
 import { teamTag } from "./teamTag.js";
 
@@ -19,7 +19,7 @@ export const mapTone = (map) => MAPS[String(map || "").toLowerCase().replace(/[^
 export const teamTone = (team) => TEAMS[teamTag(team)] || null;
 // A player's picture sets the colour; without one their team's logo does.
 export const playerTone = (player, team) => {
-  const file = playerPortrait(player, team)?.match(/([^/]+)\.webp$/)[1];
+  const file = playerPicture(player, team)?.file;
   return file ? PHOTO_CREDITS[file]?.tone || PORTRAIT : teamTone(team);
 };
 

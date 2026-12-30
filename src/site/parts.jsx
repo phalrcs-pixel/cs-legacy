@@ -1,4 +1,4 @@
-import { mapPhoto, playerPortrait, teamLogo } from "./art.js";
+import { mapPhoto, playerPicture, teamLogo } from "./art.js";
 import { teamTag } from "./teamTag.js";
 import { mapTone, teamTone, usePageTone } from "./tones.js";
 import "./site.css";
@@ -10,10 +10,13 @@ export function TeamTag({ name, size = "" }) {
   return <i style={tone ? { "--team": tone } : undefined} className={`team-tag ${size} ${logo ? "has-logo" : ""}`.trim()} aria-hidden="true">{logo ? <img src={logo} alt="" loading="lazy" /> : teamTag(name)}</i>;
 }
 
-// A player's portrait, or their team's logo when the game has no picture of them.
+// Says when a picture is from another year or team. Only the large pictures have room for it.
+export const PhotoFrom = ({ from }) => (from ? <small className="photo-from">{from} photo</small> : null);
+
+// A player's portrait, or their team's logo when there is no picture of them. One from another year sits closer on the face.
 export function PlayerFace({ player, team, size = "" }) {
-  const face = playerPortrait(player, team);
-  return face ? <i className={`player-face ${size}`.trim()} aria-hidden="true"><img src={face} alt="" loading="lazy" /></i> : <TeamTag name={team} size={size} />;
+  const face = playerPicture(player, team);
+  return face ? <i className={`player-face ${size} ${face.wide ? "is-other-year" : ""}`.trim()} aria-hidden="true"><img src={face.src} alt="" loading="lazy" /></i> : <TeamTag name={team} size={size} />;
 }
 
 // The large version leads its page, so it also sets the page colour.

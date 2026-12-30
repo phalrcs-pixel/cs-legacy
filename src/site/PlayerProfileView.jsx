@@ -2,8 +2,8 @@ import { EventLink, LinkRow, PlayerLink, TeamLink } from "../components/SiteLink
 import RatingScaleNote from "../components/RatingScaleNote.jsx";
 import ProfileWrapped from "../wrapped/ProfileWrapped.jsx";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
-import { playerPortrait } from "./art.js";
-import { MapPhoto, PlayerFace, SectionHead, TeamTag } from "./parts.jsx";
+import { playerPicture } from "./art.js";
+import { MapPhoto, PhotoFrom, PlayerFace, SectionHead, TeamTag } from "./parts.jsx";
 import { playerTone, usePageTone } from "./tones.js";
 import { Figures, Fold, MapTile, MatchItem, Meter, Sections, StatTable, teamOfVersion, TrophyCard, useSection } from "./profileParts.jsx";
 
@@ -54,7 +54,7 @@ export default function PlayerProfileView(props) {
   usePageTone(playerTone({ name: playerName, displayName }, team));
   const others = versions.filter((version) => version.name !== playerName);
   const bestMap = maps[0];
-  const portrait = playerPortrait({ name: playerName, displayName }, team);
+  const portrait = playerPicture({ name: playerName, displayName }, team);
   const won = awardsByEvent(awards, normalizedName);
   const awardText = ({ event, labels, stats }) => [
     ...labels, ...(labels.includes("Champion") ? [] : [event.resolvedPlacement]), event.resolvedTier,
@@ -78,7 +78,7 @@ export default function PlayerProfileView(props) {
           <h1>{displayName}</h1>
           {team && <p><TeamLink name={team} />{teamName && versionLabel && versionLabel !== teamName && <span>{versionLabel}</span>}</p>}
         </div>
-        <div className="prof-art">{portrait ? <PlayerFace player={{ name: playerName, displayName }} team={team} /> : team ? <TeamTag name={team} size="is-bare" /> : null}</div>
+        <div className="prof-art">{portrait ? <><PlayerFace player={{ name: playerName, displayName }} team={team} /><PhotoFrom from={portrait.from} /></> : team ? <TeamTag name={team} size="is-bare" /> : null}</div>
         {matches.length > 0 && <>
           <p className="prof-rating"><strong>{figures.rating.toFixed(2)}</strong><span>Rating</span></p>
           <Figures items={[["ADR", figures.adr.toFixed(1)], ["K/D", figures.kd.toFixed(2)], ["Win rate", `${record.winRate.toFixed(1)}%`], ["Best map", bestMap.name]]} />

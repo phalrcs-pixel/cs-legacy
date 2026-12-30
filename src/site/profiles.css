@@ -9,7 +9,7 @@
 .prof-hero::before { background: linear-gradient(90deg, rgb(12 13 16 / .84), rgb(12 13 16 / .5)); }
 .prof-who { grid-area: who; } .public-portal-app .prof .prof-who h1 { margin: 0; color: #fff; font: 750 clamp(42px, 6.4vw, 84px)/1 var(--display); letter-spacing: -.035em; overflow-wrap: anywhere; text-wrap: balance; }
 .prof .prof-who p { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; font-size: 20px; line-height: 1.3; } .prof-who p span { color: var(--soft); }
-.prof-art { grid-area: art; align-self: center; width: 300px; height: 300px; } .prof-art .player-face { display: block; width: 100%; height: 100%; border-radius: 24px; }
+.prof-art { position: relative; grid-area: art; align-self: center; width: 300px; height: 300px; } .prof-art .player-face { display: block; width: 100%; height: 100%; border-radius: 24px; }
 .prof .prof-rating { grid-area: rating; align-self: end; display: flex; align-items: baseline; gap: 14px; margin-top: 24px; } .prof-rating strong { color: var(--accent); font: 750 104px/.9 var(--display); letter-spacing: -.04em; font-variant-numeric: tabular-nums; } .prof-rating span { font-size: 18px; }
 .prof-hero .prof-figures { grid-area: figures; margin-top: 26px; }
 .prof-figures { display: flex; flex-wrap: wrap; gap: 18px 40px; } .prof-figures > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; min-width: 0; } .prof-figures dt { margin-top: 4px; color: var(--soft); font-size: 14px; line-height: 1.3; } .prof-figures dd { font: 750 26px/1.05 var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
@@ -80,3 +80,5 @@
 .prof-hero:not(:has(> .map-photo))::before { content: none; }
 /* The header photo leans towards the team's colour, like the page around it. */
 .prof .prof-hero::before { background: color-mix(in oklab, rgb(12 13 16 / .62), var(--tone, #0c0d10) 22%); }
+.prof-roster button > .photo-from { position: absolute; margin: 0; color: #f4f2ed; font: 600 12px/1.4 var(--body); }
+@media (max-width: 760px) { .prof-art .photo-from { top: 6px; right: 6px; padding: 1px 7px; font-size: 11px; } .prof-roster button > .photo-from { top: 6px; right: 6px; padding: 1px 7px; font-size: 11px; } }

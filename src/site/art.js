@@ -1,5 +1,6 @@
 // Pictures in public/art: team logos, player portraits and map photos from the game's own files.
-import { PORTRAITS } from "./portraits.js";
+import { PHOTO_CREDITS } from "./photoCredits.js";
+import { OTHER_YEARS, PORTRAITS } from "./portraits.js";
 import { teamTag } from "./teamTag.js";
 
 const LOGOS = {
@@ -17,13 +18,28 @@ export function teamLogo(name) {
   return file ? `/art/logos/${file}.svg` : null;
 }
 
-// A portrait only when there is one of this player with this exact team and year.
-export function playerPortrait(player, team) {
-  const names = typeof player === "string" ? [player] : [player?.displayName, player?.name];
-  const pictures = PORTRAITS[String(team || "").trim()];
-  const file = pictures && names.map((name) => pictures[plain(String(name || "").replace(/[_ ]20\d\d$/, ""))]).find(Boolean);
-  return file ? `/art/players/${file}.webp` : null;
+// Every picture there is of a player, whichever team or year it is from. A wide one shows the shirt, so it is shown closer up.
+const PICTURES = new Map();
+const addPicture = (key, file, year, from, wide = false) => { if (!PICTURES.has(key)) PICTURES.set(key, []); PICTURES.get(key).push({ file, year, from, wide }); };
+for (const [team, players] of Object.entries(PORTRAITS)) for (const [key, file] of Object.entries(players)) {
+  const taken = PHOTO_CREDITS[file]?.year;
+  // The game's studio portraits carry no date, so those are described by the team instead.
+  addPicture(key, file, taken || Number(team.slice(-4)), taken ? String(taken) : team.replace(/ 20\d\d$/, ""), true);
 }
+for (const [key, files] of Object.entries(OTHER_YEARS)) for (const file of files) addPicture(key, file, PHOTO_CREDITS[file].year, String(PHOTO_CREDITS[file].year));
+
+// The picture of this player with this team and year. Without one, the closest in time, and `from` says where it is from.
+export function playerPicture(player, team) {
+  const names = (typeof player === "string" ? [player] : [player?.displayName, player?.name]).map((name) => plain(String(name || "").replace(/[_ ]20\d\d$/, "")));
+  const exact = names.map((name) => PORTRAITS[String(team || "").trim()]?.[name]).find(Boolean);
+  if (exact) return { file: exact, src: `/art/players/${exact}.webp`, from: null };
+  const others = names.map((name) => PICTURES.get(name)).find(Boolean);
+  if (!others) return null;
+  const year = Number(String(team || "").match(/20\d\d$/)?.[0]) || 2026;
+  const { file, from, wide } = [...others].sort((a, b) => Math.abs(a.year - year) - Math.abs(b.year - year))[0];
+  return { file, src: `/art/players/${file}.webp`, from, wide };
+}
+export const playerPortrait = (player, team) => playerPicture(player, team)?.src || null;
 
 export function mapPhoto(name, small = false) {
   const file = MAPS[plain(name).replace(/^de/, "")];

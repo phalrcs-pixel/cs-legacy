@@ -65,3 +65,6 @@
 .site-links .site-theme { margin-left: auto; }
 .public-portal-app .public-portal-content-v17 :is(.site-button, .site-back, .site-tabs button) { min-height: 44px; }
 .site-credits { flex: 1 0 100%; } .site-credits summary { display: inline-block; min-height: 32px; cursor: pointer; } .site-credits p { max-width: 70ch; line-height: 1.5; } .site-credits ul { columns: 260px; margin: 0; padding: 0; list-style: none; line-height: 1.9; }
+/* A picture from another year or team: closer on the face, and labelled where it is shown large. */
+.player-face.is-other-year img, .t20-photo.is-other-year > img { transform: scale(1.18); transform-origin: 50% 22%; }
+.photo-from { position: absolute; z-index: 1; top: 10px; right: 10px; padding: 3px 9px; border-radius: 12px; background: rgb(12 13 16 / .72); color: #f4f2ed; font: 600 13px/1.4 var(--body); }
