@@ -17,10 +17,9 @@ export default function Top20Page({ place, setPlace, onHome, onOpenPlayer, onOpe
 
   return (
     <main className="app public-page-v17 t20p">
-      <button type="button" className="secondary-button t20p-home" onClick={onHome}>← Home</button>
+      <button type="button" className="site-back" onClick={onHome}>Home</button>
       <header className="t20p-head">
         <h1>Top 20 players of 2026</h1>
-        <p>Pick a player to see their year.</p>
         <button type="button" className="t20p-play" onClick={() => setPlace(null)}>Play the countdown</button>
       </header>
 
@@ -28,8 +27,8 @@ export default function Top20Page({ place, setPlace, onHome, onOpenPlayer, onOpe
       {player && <div ref={cardRef} className="t20p-card">
         <Top20Card key={player.place} player={player} year={data.year} onOpenPlayer={onOpenPlayer} onOpenTeam={onOpenTeam} onOpenMatch={onOpenMatch} />
         <nav className="t20p-step" aria-label="Next and previous player">
-          <button type="button" className="secondary-button" disabled={player.place === 20} onClick={() => show(player.place + 1)}>{player.place === 20 ? "Start of the list" : `← #${player.place + 1} ${data.players[player.place].name}`}</button>
-          <button type="button" className="secondary-button" disabled={player.place === 1} onClick={() => show(player.place - 1)}>{player.place === 1 ? "That is number one" : `#${player.place - 1} ${data.players[player.place - 2].name} →`}</button>
+          <button type="button" disabled={player.place === 20} onClick={() => show(player.place + 1)}>{player.place === 20 ? "Start of the list" : `#${player.place + 1} ${data.players[player.place].name}`}</button>
+          <button type="button" disabled={player.place === 1} onClick={() => show(player.place - 1)}>{player.place === 1 ? "That is number one" : `#${player.place - 1} ${data.players[player.place - 2].name}`}</button>
         </nav>
       </div>}
 

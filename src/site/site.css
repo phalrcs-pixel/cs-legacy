@@ -30,8 +30,13 @@
 .public-portal-app :is(a, button, summary, input, select):focus-visible { outline: 3px solid var(--sand); outline-offset: 2px; }
 .site-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 72px; padding: 28px max(20px, calc((100% - 1240px) / 2)) 40px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; } .site-foot strong { color: var(--paper); font: 750 17px/1 var(--display); letter-spacing: -.03em; } .site-foot a { color: inherit; }
 
-.team-tag { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--hover); color: var(--paper); font: 700 11px/1 var(--body); font-style: normal; letter-spacing: -.02em; }
-.team-tag.is-small { width: 30px; height: 30px; font-size: 9.5px; } .team-tag.is-big { width: 72px; height: 72px; font-size: 21px; }
+.team-tag, .player-face { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 44px; height: 44px; overflow: hidden; border-radius: 50%; background: #24262b; color: #f4f2ed; font: 700 12px/1 var(--body); font-style: normal; letter-spacing: -.02em; }
+.team-tag img { display: block; width: 68%; height: 68%; object-fit: contain; } .player-face img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:is(.team-tag, .player-face).is-small { width: 32px; height: 32px; font-size: 10px; } :is(.team-tag, .player-face).is-big { width: 84px; height: 84px; font-size: 21px; } .team-tag.is-bare { width: 100%; height: 100%; border-radius: 0; background: none; } .team-tag.is-bare { position: relative; } .team-tag.is-bare img { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Anything drawn on a photo keeps the dark colours in both modes. */
+.on-photo { --paper: #fff; --soft: #d3d1cb; --lose: #b9b7b1; --win: #fff; --accent: #f2b632; --line: rgb(255 255 255 / .25); --underline: rgb(255 255 255 / .5); position: relative; isolation: isolate; overflow: hidden; background: #17181b; color: #fff; }
+.on-photo > .map-photo { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.on-photo::before { content: ""; position: absolute; z-index: -1; inset: 0; background: rgb(12 13 16 / .56); }
 .site-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 14px; } .public-portal-app .site-head h2 { margin: 0; color: var(--paper); font: 750 28px/1.05 var(--display); letter-spacing: -.03em; text-align: left; }
 .site-more { flex: none; width: auto !important; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font: 700 15px/1 var(--body); cursor: pointer; } .site-more:hover { text-decoration: underline; text-underline-offset: 4px; }
 .lead-chart { display: block; width: 100%; height: 64px; overflow: visible; } .lead-chart path { vector-effect: non-scaling-stroke; } .lead-chart .line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; } .lead-chart .area { fill: var(--accent); opacity: .13; } .lead-chart .even { stroke: var(--line); stroke-width: 1.5; }

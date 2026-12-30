@@ -1,17 +1,18 @@
 .app.t20p { width: min(100%, 1180px); max-width: 1180px; }
 .t20p-home { width: auto; }
 .t20p-head { margin: 22px 0 20px; }
-.t20p-head h1 { margin: 0; font-family: "Arial Black", Impact, system-ui, sans-serif; font-size: clamp(32px, 7vw, 56px); line-height: 1; letter-spacing: -.04em; text-align: left; text-wrap: balance; }
-.t20p-head p { margin: 12px 0 0; color: var(--text-secondary); font-size: 16px; line-height: 1.5; text-align: left; }
-.t20p-failed { margin: 0 0 18px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 16px; text-align: left; }
+.t20p-head h1 { margin: 0; font-family: var(--display); font-weight: 750; font-size: clamp(32px, 7vw, 56px); line-height: 1; letter-spacing: -.03em; text-align: left; text-wrap: balance; }
+.t20p-head p { margin: 12px 0 0; color: var(--soft); font-size: 16px; line-height: 1.5; text-align: left; }
+.t20p-failed { margin: 0 0 18px; padding: 14px 16px; border-radius: 18px; background: var(--raised); font-size: 16px; text-align: left; }
 .t20p-list, .t20p-rules { margin-top: 32px; text-align: left; } .t20p-list h2, .t20p-rules h2 { margin: 0 0 12px; font-size: 22px; }
 .t20p-list ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-.t20p-list li > * { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; height: 100%; min-height: 62px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: transparent; color: var(--text); text-align: left; }
-.t20p-list li > button { background: var(--surface); } .t20p-list li > button:hover { background: var(--surface-hover); } .t20p-list li > .is-open { border-color: var(--gold); }
-.t20p-list b { flex: none; width: 36px; font-size: 18px; font-variant-numeric: tabular-nums; } .t20p-list li > button b { color: var(--gold); }
-.t20p-list span { min-width: 0; } .t20p-list strong { display: block; overflow-wrap: anywhere; font-size: 15px; } .t20p-list small { display: block; color: var(--text-secondary); font-size: 13px; }
-.t20p-rules p { max-width: 70ch; margin: 0 0 10px; color: var(--text-secondary); font-size: 15px; line-height: 1.55; }
-.t20p button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.t20p-list li > * { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; height: 100%; min-height: 64px; padding: 8px 16px; border: 2px solid transparent; border-radius: 18px; background: transparent; color: var(--paper); text-align: left; }
+.t20p-list li > button { background: var(--raised); } .t20p-list li > button:hover { background: var(--hover); } .t20p-list li > .is-open { border-color: var(--accent); }
+.t20p-list b { flex: none; width: 36px; font-size: 18px; font-variant-numeric: tabular-nums; } .t20p-list b { color: var(--soft); } .t20p-list .is-open b { color: var(--accent); }
+.t20p-list span { min-width: 0; } .t20p-list strong { display: block; overflow-wrap: anywhere; font-size: 15px; } .t20p-list small { display: block; color: var(--soft); font-size: 13px; }
+.t20p-rules p { max-width: 70ch; margin: 0 0 10px; color: var(--soft); font-size: 15px; line-height: 1.55; }
+.t20p button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .t20p-card { scroll-margin-top: 118px; }
 .t20p-step { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; } .t20p-step button { flex: 0 1 auto; min-width: 0; font-size: 15px; } .t20p-step button:disabled { opacity: .5; cursor: default; }
-.t20p-play { width: auto; min-height: 48px; margin: 18px 0 0; padding: 0 22px; border: 0; border-radius: 10px; background: #f2b632; color: #17120a; font-size: 16px; font-weight: 800; cursor: pointer; }
+.t20p-play { width: auto; min-height: 48px; margin: 18px 0 0; padding: 0 22px; border: 0; border-radius: 24px; background: var(--sand); color: var(--on-sand); font-size: 16px; font-weight: 800; cursor: pointer; }
+.app.t20p .t20p-step button { min-height: 48px; padding: 0 20px; border: 0; border-radius: 24px; background: var(--raised); color: var(--paper); font-weight: 650; } .app.t20p .t20p-step button:hover { background: var(--hover); }

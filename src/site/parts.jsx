@@ -1,9 +1,22 @@
+import { mapPhoto, playerPortrait, teamLogo } from "./art.js";
 import { teamTag } from "./teamTag.js";
 import "./site.css";
 
-// The team's initials. They only repeat the name beside them, so screen readers skip them.
+// The team's logo, or its initials when there is none. It only repeats the name beside it, so screen readers skip it.
 export function TeamTag({ name, size = "" }) {
-  return <i className={`team-tag ${size}`.trim()} aria-hidden="true">{teamTag(name)}</i>;
+  const logo = teamLogo(name);
+  return <i className={`team-tag ${size} ${logo ? "has-logo" : ""}`.trim()} aria-hidden="true">{logo ? <img src={logo} alt="" loading="lazy" /> : teamTag(name)}</i>;
+}
+
+// A player's portrait, or their team's logo when the game has no picture of them.
+export function PlayerFace({ player, team, size = "" }) {
+  const face = playerPortrait(player, team);
+  return face ? <i className={`player-face ${size}`.trim()} aria-hidden="true"><img src={face} alt="" loading="lazy" /></i> : <TeamTag name={team} size={size} />;
+}
+
+export function MapPhoto({ map, small = true }) {
+  const photo = mapPhoto(map, small);
+  return photo ? <img className="map-photo" src={photo} alt="" loading={small ? "lazy" : "eager"} /> : null;
 }
 
 // How one map went: the line climbs when `team` wins a round and falls when they lose one.
