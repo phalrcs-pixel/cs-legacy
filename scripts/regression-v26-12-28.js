@@ -112,6 +112,13 @@ for (const folder of ["pages", "top20", "wrapped"]) for (const file of fs.readdi
     check("Tournaments", show(Events, { ...events, readOnly: true }), show(Events, events), "site-title", ["Delete all tournaments", ">Delete<"]);
     const Event = await load("TournamentPage"), event = { tournament, matchHistory: [], teamDatabase: teams, seasonStore: { seasons: [] }, setSeasonStore: none, tournamentHistory: [], backPage: "home" };
     check("Tournament", show(Event, { ...event, readOnly: true }), show(Event, event), "ev-hero", ["Start best of 3", "Create new tournament"]);
+    // Starting a new one asks on the page: a blocked browser pop-up made the button do nothing.
+    const controls = fs.readFileSync(new URL("../src/pages/TournamentPage.jsx", import.meta.url), "utf8").split("function TournamentControls")[1].split("\nfunction ")[0];
+    assert.ok(controls.includes("setAsking(true)") && !controls.includes("window.confirm("), "creating a tournament does not need a browser pop-up");
+    const button = (props) => show(Event, { ...event, ...props }).match(/<button[^>]*>Create new tournament/)[0];
+    const done = { ...tournament, status: "Completed" };
+    assert.ok(button({ tournament: done, tournamentHistory: [done] }).includes("is-main"), "a finished, saved event is safe to replace");
+    for (const props of [{}, { tournament: done, tournamentHistory: [] }]) assert.ok(button(props).includes("is-danger"), "an unfinished or unsaved event warns first");
     const Series = await load("SeriesDetailsPage"), one = { selectedSeries: { ...series, tournamentId: "t1", tournamentName: "Cup" }, matchHistory: [], teamDatabase: teams, playerDatabase: players };
     check("Series", show(Series, one), show(Series, { ...one, onUpdateVeto: none, onStartSeries: none }), "mx-hero", ["Series controls", "Generate Automatic Veto", "Save Manual Veto"]);
     const Seasons = await load("SeasonsPage"), seasons = { seasonStore: { activeSeasonId: "s", seasons: [{ id: "s", name: "Season 1", status: "Active", tournamentIds: [] }] }, setSeasonStore: none, tournamentHistory: [], matchHistory: [], teamDatabase: teams, playerDatabase: players };

@@ -299,8 +299,10 @@ function GroupStage({
 }
 
 // What only the admin can do with the current event: start the next maps, or begin a new one.
-function TournamentControls({ tournament, startTournamentMatch, resetTournament }) {
+function TournamentControls({ tournament, startTournamentMatch, resetTournament, saved = false }) {
   const [showAll, setShowAll] = useState(false);
+  // Asked on the page: some phone browsers block window.confirm, and the button then did nothing.
+  const [asking, setAsking] = useState(false);
   const ready = [
     ...(tournament.groupStage?.groups || []).flatMap((group) => (group.matches || []).map((series) => ({ series, stage: group.name, ref: { stageType: "group", groupId: group.id, matchId: series.id } }))),
     ...(tournament.rounds || []).flatMap((round, roundIndex) => (round.matches || []).map((series, matchIndex) => ({ series, stage: round.name, ref: { stageType: "bracket", matchId: series.id, roundIndex, matchIndex } }))),
@@ -318,8 +320,15 @@ function TournamentControls({ tournament, startTournamentMatch, resetTournament 
       })}</ol>}
       <div className="ad-row" style={{ marginTop: ready.length ? 14 : 0 }}>
         {ready.length > 4 && <button type="button" className="ad-button" onClick={() => setShowAll((shown) => !shown)}>{showAll ? "Show fewer" : `Show all ${ready.length}`}</button>}
-        <button type="button" className="ad-button is-danger" onClick={() => { if (window.confirm("Create a new tournament? The current tournament will be deleted.")) resetTournament(); }}>Create new tournament</button>
+        {!asking && <button type="button" className={`ad-button ${saved ? "is-main" : "is-danger"}`} onClick={() => setAsking(true)}>Create new tournament</button>}
       </div>
+      {asking && <div role="group" aria-label="Create a new tournament">
+        <p style={{ margin: "14px 0" }}>{saved ? `${tournament.name} is finished and stays in Tournaments. Start a new one?` : `${tournament.name} is not finished. Its bracket will be deleted.`}</p>
+        <div className="ad-row">
+          <button type="button" className={`ad-button ${saved ? "is-main" : "is-danger"}`} onClick={() => { resetTournament(); window.scrollTo(0, 0); }}>{saved ? "Start new tournament" : "Delete it and start new"}</button>
+          <button type="button" className="ad-button" onClick={() => setAsking(false)}>Cancel</button>
+        </div>
+      </div>}
     </AdminTools>
   );
 }
@@ -656,7 +665,7 @@ function TournamentPage({
       <button type="button" className="site-button" onClick={() => setPage("tournament-history")}>See past tournaments</button>
     </div>
   );
-  if (publicSite && tournament) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} controls={readOnly ? null : <TournamentControls tournament={tournament} startTournamentMatch={startTournamentMatch} resetTournament={resetTournament} />} openSeries={(series, roundName, matchIndex, sourceRef) => {
+  if (publicSite && tournament) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} controls={readOnly ? null : <TournamentControls saved={tournament.status === "Completed" && tournamentHistory.some((event) => event.id === tournament.id)} tournament={tournament} startTournamentMatch={startTournamentMatch} resetTournament={resetTournament} />} openSeries={(series, roundName, matchIndex, sourceRef) => {
     setSelectedSeries({ ...series, tournamentId: tournament.id, tournamentName: tournament.name, roundName, matchNumber: matchIndex + 1, sourceRef });
     setSeriesDetailsBackPage("tournament");
     setPage("series-details");
