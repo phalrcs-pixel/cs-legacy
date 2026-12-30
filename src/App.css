@@ -16090,3 +16090,8 @@ tbody tr:hover {
 }
 
 .rating-scale-note { margin: 8px 0 0; font-size: 13px; opacity: 0.72; }
+
+.wrapped-home-card { display: flex; align-items: center; justify-content: space-between; gap: 18px; width: 100%; margin: 0 0 18px; padding: 20px 22px; border: 0; border-radius: 12px; background: #f2b632; color: #17120a; font: inherit; text-align: left; cursor: pointer; }
+.wrapped-home-card strong { display: block; font-family: "Arial Black", Impact, system-ui, sans-serif; font-size: clamp(24px, 6vw, 36px); line-height: 1; letter-spacing: -.03em; }
+.wrapped-home-card span span { display: block; margin-top: 8px; font-size: 15px; } .wrapped-home-card b { flex: none; padding: 12px 18px; border-radius: 9px; background: #17120a; color: #f2b632; }
+.wrapped-home-card:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }

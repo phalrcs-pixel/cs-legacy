@@ -1,0 +1,143 @@
+/* League story. One wrapper per slide so spacing comes from gap, not margins. */
+.wl { --wl-t: #f2b632; --wl-ct: #1f4fd1; --wl-dark: #17120a; --wl-light: #f6f4ec; display: flex; flex-direction: column; gap: 16px; width: 100%; min-width: 0; }
+.wl :is(h2, p, ol, ul, dl) { margin: 0; }
+.wl :is(ol, ul) { padding: 0; list-style: none; }
+.wl small { font-size: 13px; line-height: 1.25; }
+.wl .wl-b { display: inline; min-height: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.wl .wl-b:hover { transform: none; }
+.wl-center { align-items: center; text-align: center; }
+.wl :is(.wl-year, .wl-giant, .wl-scale strong, .wl-sides strong, .wl-versus strong, .wl-topgame strong, .wl-topgame em, .wl-from, .wl-to, .wl-scope strong, .wl-door b, .wl-rise b, .wl-reveal h2, .wl-countdown i) { font-family: "Arial Black", "Archivo Black", Impact, sans-serif; font-weight: 900; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+
+/* 1 opening */
+.wl-year { display: grid; line-height: .78; font-size: 168px; }
+.wl-year span { display: block; padding: 18px 0 20px; }
+.wl-year-ct { margin: 0 -24px; padding-left: 24px !important; background: var(--wl-ct); color: var(--wl-light); }
+
+/* 2 numbers */
+.wl-scale { display: grid; gap: 16px; }
+.wl-scale p { display: grid; font-size: 18px; font-weight: 700; }
+.wl-scale strong { line-height: 1; } .wl-n1 { font-size: 40px; } .wl-n2 { font-size: 58px; } .wl-n3 { font-size: 72px; color: var(--w-accent); }
+
+/* 3 sides */
+.wl-sides { display: flex; flex-direction: column; height: 310px; margin: 0 -24px; }
+.wl-sides > div { display: flex; flex-direction: column; justify-content: center; flex-basis: 0; padding: 0 24px; font-weight: 700; font-size: 16px; }
+.wl-sides strong { line-height: 1; } .wl-side-t strong { font-size: 72px; } .wl-side-ct strong { font-size: 44px; }
+.wl-side-t { background: var(--wl-t); color: var(--wl-dark); } .wl-side-ct { background: var(--wl-ct); color: var(--wl-light); }
+
+/* 4 weapons */
+.wl-waffle { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; width: 228px; }
+.wl-waffle i { aspect-ratio: 1; }
+.wl-w0 { background: #b3261a; } .wl-w1 { background: #1f4fd1; } .wl-w2 { background: #15171c; } .wl-w3 { background: #0f5a43; } .wl-w4 { background: #d08a00; } .wl-w5 { background: #8a5fb5; } .wl-w6 { background: #9b9586; }
+.wl-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; font-size: 14px; }
+.wl-legend li { display: flex; align-items: center; gap: 7px; } .wl-legend i { flex: none; width: 12px; height: 12px; } .wl-legend span { flex: 1; } .wl-legend b { font-variant-numeric: tabular-nums; }
+
+/* 5 busiest */
+.wl-tally { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 18px; } .wl-tally span { display: grid; grid-template-columns: repeat(5, 6px); justify-content: space-between; }
+.wl-tally i { height: 38px; background: currentColor; }
+
+/* 6 trophies */
+.wl-timeline { display: grid; }
+.wl-timeline li { position: relative; display: grid; grid-template-columns: 52px 1fr; gap: 20px; padding-bottom: 12px; }
+.wl-timeline li::before { content: ""; position: absolute; left: 60px; top: 5px; bottom: -5px; width: 3px; background: var(--w-line); }
+.wl-timeline li::after { content: ""; position: absolute; left: 56px; top: 3px; width: 11px; height: 11px; background: var(--w-accent); transform: rotate(45deg); }
+.wl-timeline li:last-child::before { display: none; }
+.wl-timeline time { font-size: 14px; font-weight: 700; } .wl-timeline small { display: block; }
+.wl .wl-champ { display: block; padding: 2px 0; font-size: 20px; font-weight: 800; line-height: 1.15; }
+.wl-timeline p { font-size: 14px; } .wl .wl-mvp { padding: 4px 6px 4px 2px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+/* 7 best team */
+.wl-giant { font-size: 64px; line-height: .92; }
+.wl-trophy, .wl-crown { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; line-height: 1.2; } .wl-trophy { color: var(--w-accent); }
+.wl-cup { flex: none; width: 30px; height: 30px; }
+
+/* 8 rivalry */
+.wl-versus { display: grid; grid-template-columns: 1fr 1fr; margin: 0 -24px; }
+.wl-versus > div { display: grid; gap: 6px; padding: 16px 12px 18px 24px; font-size: 18px; font-weight: 800; } .wl-versus strong { font-size: 92px; line-height: .9; }
+.wl-t { background: var(--wl-t); color: var(--wl-dark); } .wl-ct { background: var(--wl-ct); color: var(--wl-light); }
+.wl-meetings li, .wl-upsets li { display: flex; align-items: center; gap: 14px; padding: 8px 0; border-top: 1px solid var(--w-line); }
+.wl-meetings b { flex: none; width: 40px; font-size: 21px; } .wl-meetings strong, .wl-upsets strong { display: block; font-size: 16px; }
+
+/* 9 streak */
+.wl-streak { display: flex; align-items: flex-end; gap: 4px; height: 190px; }
+.wl-streak i { flex: 1; display: grid; align-items: end; justify-items: center; min-width: 0; padding-bottom: 2px; box-sizing: border-box; background: var(--w-accent); color: var(--wl-dark); font-style: normal; font-weight: 800; font-size: 13px; line-height: 1.1; }
+
+/* 10 map kings */
+.wl-kings { display: grid; gap: 4px; }
+.wl-kings .wl-b { display: grid; grid-template-columns: 92px 1fr auto; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 46px; padding: 4px 12px; background: #1c2431; font-size: 15px; }
+.wl-kings strong { font-size: 18px; color: var(--w-accent); } .wl-kings b { font-size: 18px; font-variant-numeric: tabular-nums; }
+
+/* 11 performances, 16 clutches */
+.wl .wl-topgame { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 8px 12px; margin: 0 -24px; padding: 16px 24px; border-radius: 0; background: var(--wl-dark); color: var(--w-bg); }
+.wl-topgame strong, .wl-topgame em { font-size: 54px; line-height: .95; font-style: normal; } .wl-topgame em { color: var(--wl-light); } .wl-topgame span { grid-column: 1 / -1; font-size: 15px; line-height: 1.35; font-weight: 600; color: var(--wl-light); }
+.wl-board li { border-top: 1px solid var(--w-line); }
+.wl-board .wl-b { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 3px 0; }
+.wl-board i { width: 16px; font-style: normal; font-weight: 800; } .wl-board span { flex: 1; min-width: 0; } .wl-board strong { display: block; font-size: 16px; line-height: 1.15; } .wl-board small { display: block; } .wl-board b { font-size: 17px; font-variant-numeric: tabular-nums; }
+
+/* 12 upsets */
+.wl-shock { font-size: 24px; font-weight: 800; line-height: 1.2; } .wl-shock .wl-b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.wl-upsets b { width: 44px; font-size: 24px; color: var(--w-accent); }
+
+/* 13 closest */
+.wl-score { padding: 12px 14px; background: var(--w-fg); color: var(--w-bg); } .wl-score-ct { background: var(--wl-ct); color: var(--wl-light); }
+.wl-score p { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: 17px; font-weight: 700; } .wl-score p > :first-child { flex: 1; min-width: 0; }
+.wl-score b { font-size: 34px; line-height: 1; font-variant-numeric: tabular-nums; } .wl-score .wl-small { width: 28px; font-size: 20px; text-align: right; } .wl-score small { display: block; padding-top: 6px; }
+
+/* 14 comeback */
+.wl-from { font-size: 104px; line-height: .85; } .wl-to { font-size: 72px; line-height: .9; color: var(--w-accent); }
+.wl-climb { display: flex; gap: 4px; } .wl-climb i { flex: 1; height: 26px; background: var(--w-accent); }
+.wl .wl-pill { align-self: start; padding: 12px 16px; border: 2px solid currentColor; border-radius: 10px; font-weight: 700; }
+
+/* 15 aces */
+.wl-aces { display: grid; gap: 8px; }
+.wl-aces .wl-b { display: grid; grid-template-columns: 82px 1fr auto; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 6px 12px; background: var(--w-fg); color: #15171c; }
+.wl-aces strong { font-size: 18px; } .wl-aces b { font-size: 24px; } .wl-spades { display: flex; gap: 3px; } .wl-spades svg { width: 23px; height: 23px; }
+
+/* 16 clutches */
+.wl-odds { display: flex; align-items: flex-end; gap: 7px; height: 78px; } .wl-odds span { width: 34px; } .wl-odds span:first-child { width: 48px; margin-right: 26px; color: var(--w-accent); } .wl-odds svg { display: block; width: 100%; }
+.wl-foe { color: #0b1f5c; }
+
+/* 17 specialists */
+.wl-scope { position: relative; display: grid; align-content: center; justify-items: center; box-sizing: border-box; width: 250px; height: 250px; border: 10px solid #0a1512; border-radius: 50%; background: var(--w-fg); color: #0a1512; font-weight: 700; }
+.wl-scope::before, .wl-scope::after { content: ""; position: absolute; background: #0a1512; } .wl-scope::before { left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; } .wl-scope::after { top: 50%; left: 0; right: 0; height: 2px; margin-top: -1px; }
+.wl-scope strong, .wl-scope span { position: relative; z-index: 1; padding: 0 8px; background: var(--w-fg); } .wl-scope strong { font-size: 68px; line-height: 1; } .wl-scope > span { padding-bottom: 4px; }
+.wl-spray { position: relative; height: 230px; background: #15171c; } .wl-spray i { position: absolute; width: 11px; height: 11px; margin-left: -5px; border-radius: 50%; background: var(--wl-t); }
+.wl-door { position: relative; height: 180px; margin: 0 -24px; background: var(--wl-dark); overflow: hidden; } .wl-door i { position: absolute; left: 50%; top: 24px; bottom: 0; width: 130px; margin-left: -65px; background: var(--w-bg); } .wl-door b { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; font-size: 52px; line-height: 1; color: var(--w-accent); }
+.wl-grid { display: grid; grid-template-columns: repeat(14, 1fr); gap: 5px; } .wl-grid i { aspect-ratio: 1 / 2; background: var(--w-accent); }
+
+/* 18 MVPs and improved */
+.wl-podium { display: grid; gap: 6px; } .wl-podium .wl-b { display: flex; align-items: center; justify-content: space-between; gap: 8px; box-sizing: border-box; width: 100%; min-height: 50px; padding: 0 12px; background: var(--w-accent); color: var(--wl-dark); font-size: 18px; font-weight: 800; } .wl-podium b { font-size: 24px; }
+.wl-rise { position: relative; } .wl-rise svg { display: block; width: 100%; } .wl-dot { fill: var(--w-accent); }
+.wl-rise p { position: absolute; font-size: 14px; font-weight: 700; } .wl-rise b { display: block; font-size: 40px; line-height: 1; } .wl-rise-from { left: 0; top: 30%; } .wl-rise-to { right: 0; bottom: 8%; text-align: right; color: var(--w-accent); }
+
+/* 19 lineup */
+.wl-lineup { display: grid; gap: 6px; } .wl-lineup .wl-b { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 58px; padding: 6px 14px; background: var(--wl-light); color: #15171c; }
+.wl-lineup span { flex: 1; min-width: 0; } .wl-lineup strong { display: block; font-size: 20px; line-height: 1.15; } .wl-lineup small { display: block; } .wl-lineup b { font-size: 22px; color: var(--wl-ct); font-variant-numeric: tabular-nums; }
+
+/* 20 countdown */
+.wl-countdown { display: grid; gap: 22px; } .wl-countdown .wl-b { display: flex; align-items: center; gap: 14px; width: 100%; } .wl-countdown span { min-width: 0; } .wl-countdown strong { display: block; line-height: 1.05; } .wl-countdown i { flex: none; width: 56px; font-style: normal; line-height: .85; color: var(--w-accent); }
+.wl-place5 i { font-size: 40px; } .wl-place4 i { font-size: 52px; } .wl-place3 i { font-size: 66px; } .wl-place2 i { font-size: 92px; }
+.wl-place5 strong { font-size: 21px; } .wl-place4 strong { font-size: 25px; } .wl-place3 strong { font-size: 31px; } .wl-place2 strong { font-size: 42px; }
+
+/* 21 reveal: line, two panels sweep across, name lands, then the proof */
+.wl-build { font-size: 21px; font-weight: 700; line-height: 1.25; animation: wl-fade .6s .2s backwards; }
+.wl-reveal { position: relative; display: grid; align-content: center; gap: 10px; min-height: 180px; margin: 0 -24px; padding: 0 24px; overflow: hidden; background: var(--wl-dark); color: var(--wl-t); animation: wl-wipe .5s 1.300s cubic-bezier(.7, 0, .2, 1) backwards; }
+.wl-reveal i { position: absolute; inset: 0; background: var(--wl-ct); transform: translateX(101%); animation: wl-sweep 1.100s 1.700s cubic-bezier(.7, 0, .2, 1) backwards; } .wl-reveal i + i { background: #b3261a; animation-delay: 1.950s; }
+.wl-reveal h2 { line-height: 1; white-space: nowrap; animation: wl-land .55s 2.600s cubic-bezier(.2, 1.300, .4, 1) backwards; } .wl-reveal p { font-size: 18px; font-weight: 700; color: var(--wl-light); animation: wl-fade .5s 3.100s backwards; }
+.wl-proof { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; } .wl-proof div { padding-top: 6px; border-top: 3px solid currentColor; animation: wl-fade .5s 3.500s backwards; } .wl-proof div:nth-child(2) { animation-delay: 3.700s; } .wl-proof div:nth-child(3) { animation-delay: 3.900s; } .wl-proof div:nth-child(4) { animation-delay: 4.100s; }
+.wl-proof dt { font-size: 14px; font-weight: 600; } .wl-proof dd { margin: 0; font-size: 32px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; } .wl-crown { animation: wl-fade .5s 4.500s backwards; }
+@keyframes wl-fade { from { opacity: 0; transform: translateY(14px); } }
+@keyframes wl-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes wl-sweep { from { transform: translateX(-101%); } to { transform: translateX(101%); } }
+@keyframes wl-land { from { opacity: 0; transform: scale(1.600); } }
+
+@media (max-height: 660px) {
+  .wl { gap: 12px; }
+  .wl-sides { height: 280px; } .wl-timeline li { padding-bottom: 8px; } .wl-versus strong { font-size: 72px; } .wl-meetings li, .wl-upsets li { padding: 6px 0; }
+  .wl-kings .wl-b { min-height: 44px; } .wl-scope { width: 220px; height: 220px; } .wl-spray { height: 200px; } .wl-door { height: 150px; } .wl-from { font-size: 92px; }
+}
+@media (prefers-reduced-motion: reduce) { .wl-build, .wl-reveal, .wl-reveal i, .wl-reveal h2, .wl-reveal p, .wl-proof div, .wl-crown { animation: none; } }
+
+.wl-played li .wl-bar { display: flex; align-items: center; justify-content: space-between; min-height: 36px; padding: 0 12px; border-radius: 4px; background: #ffd257; color: #17120a; font-weight: 800; }
+.wl-aces:has(li:nth-child(5)) { gap: 6px; } .wl-aces:has(li:nth-child(5)) .wl-b { min-height: 44px; padding-block: 2px; }
+.wl-topgame strong { white-space: nowrap; }
+.wl-aces .wl-b { grid-template-columns: 100px 1fr auto; } .wl-aces .wl-spades svg { width: 20px; height: 20px; }

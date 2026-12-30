@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import PlayerLeaderboardPage from "./PlayerLeaderboardPage.jsx";
 import PlayerProfilePage from "./PlayerProfilePage.jsx";
 import TeamLeaderboardPage from "./TeamLeaderboardPage.jsx";
@@ -18,6 +18,9 @@ import SeasonsPage from "./SeasonsPage.jsx";
 import PowerRankingsPage from "./PowerRankingsPage.jsx";
 import { getBackendLiveMatch, getPublicData } from "../services/backendClient.js";
 import { normalizePublicTrackerData } from "../utils/publicData.js";
+
+const WrappedPage = lazy(() => import("./WrappedPage.jsx"));
+const WRAPPED_TYPES = ["player", "team", "find"];
 
 function safeDecode(value) {
   try {
@@ -46,6 +49,10 @@ function routeFromLocation() {
   if (segments[0] === "power-rankings") return { page: "power-rankings" };
   if (segments[0] === "compare") return { page: "compare" };
   if (segments[0] === "news") return { page: "news-feed" };
+  if (segments[0] === "wrapped") {
+    const type = WRAPPED_TYPES.includes(segments[1]) ? segments[1] : "league";
+    return { page: "wrapped", story: { type, key: segments[2] || "" } };
+  }
   return { page: "home" };
 }
 
@@ -74,6 +81,10 @@ function routePath(page, refs) {
   if (page === "power-rankings") return "/power-rankings";
   if (page === "compare") return "/compare";
   if (page === "news-feed") return "/news";
+  if (page === "wrapped") {
+    const { type = "league", key } = refs.story || {};
+    return type === "league" ? "/wrapped" : `/wrapped/${type}${key ? `/${encodeURIComponent(key)}` : ""}`;
+  }
   return null;
 }
 
@@ -109,6 +120,7 @@ export default function PublicPortal() {
   const initialRoute = routeFromLocation();
   const [page, setPageState] = useState(initialRoute.page);
   const [state, setState] = useState("loading");
+  const [story, setStoryState] = useState(initialRoute.story || { type: "league" });
   const [data, setData] = useState({
     matchHistory: [],
     teamDatabase: [],
@@ -138,6 +150,7 @@ export default function PublicPortal() {
     teamName: initialRoute.teamName || "",
     historyMatch: null,
     tournament: null,
+    story: initialRoute.story || { type: "league" },
   });
 
   function setSelectedPlayerName(value) {
@@ -161,6 +174,7 @@ export default function PublicPortal() {
   }
 
   function applyRoute(route, nextData = data) {
+    if (route.story) { refs.current.story = route.story; setStoryState(route.story); }
     if (route.playerName) setSelectedPlayerName(route.playerName);
     if (route.teamName) setSelectedTeamName(route.teamName);
     if (route.matchId) {
@@ -186,6 +200,15 @@ export default function PublicPortal() {
       window.scrollTo(0, 0);
     }
   }
+
+  const openStory = useCallback((next) => {
+    refs.current.story = next;
+    setStoryState(next);
+    setMobileNavOpen(false);
+    setPageState("wrapped");
+    const path = routePath("wrapped", refs.current);
+    if (path !== window.location.pathname) window.history.pushState({}, "", path);
+  }, []);
 
   useEffect(() => {
     const onPopState = () => applyRoute(routeFromLocation(), data);
@@ -321,6 +344,20 @@ export default function PublicPortal() {
     </main>
   );
 
+  if (page === "wrapped") return (
+    <Suspense fallback={null}>
+      <WrappedPage
+        story={story}
+        setStory={openStory}
+        onExit={() => setPage("home")}
+        onOpenMatch={(id) => {
+          const saved = data.matchHistory.find((item) => matchId(item) === id);
+          if (saved) viewHistoryStats(saved);
+          else window.location.assign(`/matches/${encodeURIComponent(id)}`);
+        }}
+      />
+    </Suspense>
+  );
   if (state === "loading") return commonShell(<div className="public-portal-state">Loading CS Legacy statistics…</div>);
   if (state === "offline") return commonShell(<div className="public-portal-state warning">Public statistics are temporarily unavailable.</div>);
 
@@ -339,6 +376,7 @@ export default function PublicPortal() {
       setSelectedPlayerName={setSelectedPlayerName}
       setSelectedTeamName={setSelectedTeamName}
       setSelectedHistoryMatch={setSelectedHistoryMatch}
+      openWrapped={() => openStory({ type: "league" })}
     />
   );
 
