@@ -283,6 +283,15 @@ export function calculatePowerRankings(matchHistory = [], teamDatabase = [], pre
     });
 }
 
+// An event's end is saved to the second, but its maps to the millisecond, so the
+// deciding map can look later than the event it decided.
+export function tournamentMatchesAfterEnd(tournament, matchHistory = []) {
+  const cutoff = rankingTimestamp(tournament?.completedAt || "");
+  if (!tournament?.id || !Number.isFinite(cutoff)) return [];
+  return (matchHistory || []).filter((savedMatch) =>
+    savedMatch?.tournamentId === tournament.id && matchTimestamp(savedMatch) > cutoff);
+}
+
 export function createPowerRankingSnapshot({
   tournament,
   matchHistory = [],
@@ -290,11 +299,11 @@ export function createPowerRankingSnapshot({
   previousSnapshot = null,
 }) {
   const cutoff = rankingTimestamp(tournament?.completedAt || "");
-  const tournamentIdsThroughSnapshot = new Set([tournament?.id].filter(Boolean));
   const eligibleMatches = (matchHistory || []).filter((savedMatch) => {
+    // The event's own maps always count, whatever their timestamps say.
+    if (tournament?.id && savedMatch?.tournamentId === tournament.id) return true;
     const timestamp = matchTimestamp(savedMatch);
-    if (Number.isFinite(cutoff) && timestamp !== null) return timestamp <= cutoff;
-    return tournamentIdsThroughSnapshot.has(savedMatch?.tournamentId);
+    return Number.isFinite(cutoff) && timestamp !== null && timestamp <= cutoff;
   });
 
   return {

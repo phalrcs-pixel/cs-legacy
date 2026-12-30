@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { rankingTimestamp } from "../src/utils/rankingTime.js";
 import { prepareRankingPolicy, RANKING_POLICY_VERSION } from "../src/utils/rankingPolicy.js";
 import { auditSavedMatch, reusedCompletedLog, isQuarantinedMatch, mappedRoundScore, verifiedRecoveryCandidate } from "../src/utils/matchDataQuality.js";
-import { createPowerRankingSnapshot } from "../src/utils/competitiveBalance.js";
+import { createPowerRankingSnapshot, tournamentMatchesAfterEnd } from "../src/utils/competitiveBalance.js";
 import { findOriginalSeasonOne, ORIGINAL_SEASON_ONE_ID } from "./migrations/originalSeasonOne.js";
 import { SEASON_TWO_ID, SEASON_TWO_STATS_MARKER, recalculateSavedMatch } from "./migrations/seasonTwoStats.js";
 import { SEASON_TWO_RATING_MARKER, applySavedRatings } from "./migrations/seasonTwoRating.js";
@@ -1364,6 +1364,43 @@ export class TrackerDatabase {
       this.db.exec('COMMIT');
     } catch (error) { this.db.exec('ROLLBACK'); throw error; }
     return { applied: true, ...report };
+  }
+
+  // One time: rebuild saved rankings that left out their event's last map, and the
+  // later ones whose rank movement is measured from them. Locked seasons stay as saved.
+  repairPowerSnapshotsOnce() {
+    const marker = 'powerSnapshotLastMap261225';
+    if (this.getMeta(marker, null)) return { applied: false, reason: 'already-applied' };
+    const extras = this.getMeta('extraBackupData', {}) || {};
+    const locked = lockedSeasonTournaments(extras.seasonStore);
+    const history = this.getCollection('matches');
+    const snapshots = [...(extras.powerRankingSnapshots || [])];
+    const completed = this.getTournaments().filter(t => t.status === 'Completed')
+      .sort((a, b) => rankingTimestamp(a.completedAt || '') - rankingTimestamp(b.completedAt || ''));
+    const rebuilt = [];
+    let previousSnapshot = null;
+    for (const tournament of completed) {
+      const index = snapshots.findIndex(s => s.tournamentId === tournament.id);
+      if (index < 0) continue;
+      const missed = tournamentMatchesAfterEnd(tournament, history).length;
+      if (!locked.has(tournament.id) && !tournament.awardsLocked && (missed || rebuilt.length)) {
+        snapshots[index] = createPowerRankingSnapshot({ tournament, matchHistory: history, teamDatabase: this.getCollection('teams'), previousSnapshot });
+        rebuilt.push({ tournament: tournament.name, missedMaps: missed });
+      }
+      previousSnapshot = snapshots[index];
+    }
+    const now = new Date().toISOString();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (rebuilt.length) {
+        this.setMeta('extraBackupData', { ...extras, powerRankingSnapshots: snapshots }, now);
+        this.setMeta('lastSyncedAt', now, now);
+        this.bumpStateRevision(now);
+      }
+      this.setMeta(marker, { at: now, rebuilt }, now);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+    return { applied: true, rebuilt };
   }
 
   repairRankingPolicy({ bump = true } = {}) {

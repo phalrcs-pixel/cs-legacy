@@ -88,6 +88,12 @@ if (!database.getMeta('seasonTwoRating261223', null) && database.getCollection('
 }
 const rankingRepair=database.repairRankingPolicy();
 console.log("Ranking policy migration:", rankingRepair);
+if (!database.getMeta('powerSnapshotLastMap261225', null) && database.getCollection('teams').length) {
+  const snapshot = backupManager.createBackup('before-power-rankings-v26.12.25');
+  if (!snapshot.ok) throw new Error('Cannot back up before the Power Rankings repair.');
+  try { console.log('Power Rankings repair:', JSON.stringify(database.repairPowerSnapshotsOnce())); }
+  catch (error) { console.error('Power Rankings repair was left unapplied:', error.message); }
+}
 if(!database.getMeta('seasonTwoWorlds261211',null) && database.getMeta('extraBackupData',{})?.seasonStore?.futureTournaments?.some(e=>e.id==='ff191f12-0a93-4392-b2f9-f0f4c8dbdd2e')){
   const snapshot=backupManager.createBackup('before-season-two-worlds');
   if(!snapshot.ok)throw new Error('Cannot create a safety backup before Worlds setup.');
