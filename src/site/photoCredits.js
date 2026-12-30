@@ -21,5 +21,5 @@ export const PHOTO_CREDITS = {
   "tabsen-2022": { player: "tabseN", year: 2022, by: "BIG CLAN", license: "CC BY 3.0", licenseUrl: "https://creativecommons.org/licenses/by/3.0", source: "https://commons.wikimedia.org/wiki/File:Tabsen.png", tone: "#a85a57" },
   "twistzz-sydney": { player: "Twistzz", year: 2019, by: "Esports Kingdom", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0", source: "https://commons.wikimedia.org/wiki/File:Twistzz_IMG_1465_(47926460051)_(cropped).jpg", tone: "#a87357" },
   "xantares": { player: "XANTARES", year: 2020, by: "BIG CLAN", license: "CC BY 3.0", licenseUrl: "https://creativecommons.org/licenses/by/3.0", source: "https://commons.wikimedia.org/wiki/File:Xantares_in_2020.jpg", tone: "#a86957" },
-  "zywoo-2022": { player: "ZywOo", year: 2022, by: "VaKarM.net", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0", source: "https://commons.wikimedia.org/wiki/File:Zywoo_2022_(cropped).jpg", tone: "#6a629d" },
+  "zywoo-2022": { player: "ZywOo", year: 2022, by: "VaKarM.net", license: "CC BY 2.0", licenseUrl: "https://creativecommons.org/licenses/by/2.0", source: "https://commons.wikimedia.org/wiki/File:Zywoo_in_2022_(cropped).jpg", tone: "#6a629d" },
 };
