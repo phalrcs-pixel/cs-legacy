@@ -22,6 +22,7 @@ import { normalizePublicTrackerData } from "../utils/publicData.js";
 import { SiteLinksContext } from "../components/SiteLinks.jsx";
 import { buildSiteDirectory } from "../utils/siteLinks.js";
 import { TeamTag } from "../site/parts.jsx";
+import { useTheme } from "../site/theme.js";
 import "../site/site.css";
 
 const WrappedPage = lazy(() => import("./WrappedPage.jsx"));
@@ -131,6 +132,7 @@ const MORE_ITEMS = [
 ];
 
 export default function PublicPortal() {
+  const { next: nextTheme, switchTheme } = useTheme();
   const initialRoute = routeFromLocation();
   const [page, setPageState] = useState(initialRoute.page);
   const [state, setState] = useState("loading");
@@ -402,6 +404,7 @@ export default function PublicPortal() {
             <summary>More</summary>
             <div>{MORE_ITEMS.map(navButton)}</div>
           </details>
+          <button className="site-theme" type="button" onClick={switchTheme}>{nextTheme === "light" ? "Light mode" : "Dark mode"}</button>
         </div>
       </nav>
       <div className={wide ? "site-wide" : "public-portal-content-v17"}>

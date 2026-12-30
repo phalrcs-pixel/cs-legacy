@@ -6,12 +6,12 @@
 .home-lead-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 40px; }
 .home .home-lead h1 { font: 750 clamp(42px, 6.4vw, 84px)/1 var(--display); letter-spacing: -.035em; overflow-wrap: anywhere; } .home-lead h1 .site-link { text-decoration: none; }
 .home-lead-event { margin-top: 10px !important; color: var(--soft); font-size: 19px; line-height: 1.35; } .home-lead-event .site-link { color: var(--paper); }
-.home-lead-score { color: var(--sand); font: 750 clamp(56px, 8vw, 104px)/.95 var(--display); letter-spacing: -.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.home-lead-score { color: var(--accent); font: 750 clamp(56px, 8vw, 104px)/.95 var(--display); letter-spacing: -.03em; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .home-maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 26px 40px; margin-top: 40px !important; }
 .home-maps p { display: flex; justify-content: space-between; margin-bottom: 14px; color: var(--soft); } .home-maps b { color: var(--paper); font-weight: 650; font-variant-numeric: tabular-nums; }
 .home-lead-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 34px; } .home-lead-foot p { color: var(--soft); font-size: 15px; }
-.home .home-button { display: inline-flex; align-items: center; width: auto; min-height: 48px; padding: 0 24px; border: 0; border-radius: 24px; background: var(--sand); color: #17130a; font: 700 16px/1 var(--body); text-decoration: none; cursor: pointer; } .home .home-button:hover { background: #ffc94d; }
-.home-live-score { display: grid; gap: 8px; } .home-live-score p { display: flex; justify-content: space-between; gap: 20px; } .home-live-score p span { color: var(--sand); }
+.home .home-button { display: inline-flex; align-items: center; width: auto; min-height: 48px; padding: 0 24px; border: 0; border-radius: 24px; background: var(--sand); color: var(--on-sand); font: 700 16px/1 var(--body); text-decoration: none; cursor: pointer; } .home .home-button:hover { background: #ffc94d; }
+.home-live-score { display: grid; gap: 8px; } .home-live-score p { display: flex; justify-content: space-between; gap: 20px; } .home-live-score p span { color: var(--accent); }
 
 .home-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; }
 .home-results > li { border-top: 1px solid var(--line); } .home-result { padding: 14px 0; } .home-result:hover { background: var(--raised); box-shadow: 0 0 0 12px var(--raised); border-radius: 4px; }
@@ -32,7 +32,7 @@
 
 .home-tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; } .home-tables li { border-top: 1px solid var(--line); }
 .home-rank { display: grid; grid-template-columns: 30px auto minmax(0, 1fr) auto; align-items: center; gap: 14px; min-height: 62px; } .home-rank:hover { background: var(--raised); } .home-rank em { font: 750 20px/1 var(--display); font-style: normal; color: var(--soft); } .home-rank strong { display: block; font-size: 18px; line-height: 1.2; } .home-rank small { color: var(--soft); font-size: 14px; } .home-rank > b { font: 750 24px/1 var(--display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.home-tables li:first-child .home-rank { min-height: 96px; } .home-tables li:first-child :is(em, strong) { font: 750 30px/1 var(--display); letter-spacing: -.03em; color: var(--paper); } .home-tables li:first-child .home-rank > b { font-size: 42px; color: var(--sand); }
+.home-tables li:first-child .home-rank { min-height: 96px; } .home-tables li:first-child :is(em, strong) { font: 750 30px/1 var(--display); letter-spacing: -.03em; color: var(--paper); } .home-tables li:first-child .home-rank > b { font-size: 42px; color: var(--accent); }
 
 .home-split { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 48px; } .home-news li { border-top: 1px solid var(--line); } .home-story { display: flex; align-items: baseline; gap: 20px; padding: 15px 0; } .home-story time { flex: 0 0 54px; color: var(--soft); font-size: 14px; } .home-story strong { font-size: 18px; line-height: 1.3; } .home-story:hover { background: var(--raised); }
 .home-next li { padding: 18px 0; border-top: 1px solid var(--line); } .home-next strong { font-size: 20px; line-height: 1.2; } .home-next p { margin-top: 4px !important; color: var(--soft); font-size: 15px; } .home-seats { display: flex; gap: 3px; margin-top: 12px; } .home-seats i { flex: 1; height: 6px; border-radius: 3px; background: var(--line); } .home-seats .is-taken { background: var(--sand); }

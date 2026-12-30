@@ -1,18 +1,16 @@
 /* Wrapped banner at the top of a public profile. The empty block holds its place while the data loads. */
-.pw { --pw-bg: #f2b632; --pw-shade: #e5a51c; --pw-fg: #17120a; --pw-accent: #8f1f12; container-type: inline-size; position: relative; display: block; box-sizing: border-box; width: 100%; height: 262px; min-height: 0; margin: 14px 0 20px; padding: 0; overflow: hidden; border: 0; border-radius: 10px; background: var(--pw-bg); color: var(--pw-fg); font: 16px/1.3 Arial, sans-serif; letter-spacing: normal; text-align: left; text-transform: none; }
-.pw-blue { --pw-bg: #1f4fd1; --pw-shade: #1a43b4; --pw-fg: #f6f4ec; --pw-accent: #ffd257; }
-.pw-red { --pw-bg: #b3261a; --pw-shade: #9a1e13; --pw-fg: #fff3e6; --pw-accent: #ffd257; }
+.pw { --pw-bg: var(--raised); --pw-shade: var(--hover); --pw-fg: var(--paper); --pw-accent: var(--accent); container-type: inline-size; position: relative; display: block; box-sizing: border-box; width: 100%; height: 262px; min-height: 0; margin: 14px 0 20px; padding: 0; overflow: hidden; border: 0; border-radius: 24px; background: var(--pw-bg); color: var(--pw-fg); font: 16px/1.3 var(--body); letter-spacing: normal; text-align: left; text-transform: none; }
 /* Profile pages reorder their sections on phones; the banner stays right under Back. */
 .public-portal-content-v17 :is(.player-profile-page, .team-profile-page) > .pw { order: 0; flex: none; }
-button.pw { cursor: pointer; } button.pw:hover { background: var(--pw-bg); transform: none; } button.pw:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-.pw-year { position: absolute; right: -14px; bottom: -34px; color: var(--pw-shade); font: 900 250px/.8 "Arial Black", "Archivo Black", Impact, system-ui, sans-serif; letter-spacing: -.09em; }
+button.pw { cursor: pointer; } button.pw:hover { background: var(--pw-bg); transform: none; } button.pw:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.pw-year { position: absolute; right: -14px; bottom: -34px; color: var(--pw-shade); font: 750 250px/.8 var(--display); letter-spacing: -.09em; }
 .pw-body { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 18px 18px 16px; }
 .pw-who { font-weight: 700; }
-.pw-title { display: block; margin-top: 8px; color: var(--pw-accent); font: 900 min(54px, calc((100cqw - 36px) / var(--pw-word) * .96))/.98 "Arial Black", "Archivo Black", Impact, system-ui, sans-serif; letter-spacing: -.035em; text-wrap: balance; }
+.pw-title { display: block; margin-top: 8px; color: var(--pw-accent); font: 750 min(54px, calc((100cqw - 36px) / var(--pw-word) * .96))/.98 var(--display); letter-spacing: -.035em; text-wrap: balance; }
 .pw-tagline { margin-top: 12px; font-size: 17px; font-weight: 700; }
 .pw-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: auto; }
 .pw-figures { display: grid; gap: 2px; font-size: 15px; } .pw-figures b { font-size: 20px; font-variant-numeric: tabular-nums; }
-.pw-play { flex: none; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 16px; border-radius: 8px; background: var(--pw-fg); color: var(--pw-bg); font-weight: 800; } .pw-play svg { width: 14px; height: 14px; fill: currentColor; }
+.pw-play { flex: none; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--sand); color: var(--on-sand); font-weight: 800; } .pw-play svg { width: 14px; height: 14px; fill: currentColor; }
 @media (max-width: 480px) { .pw-play-more { display: none; } }
 button.pw:hover .pw-play { text-decoration: underline; text-underline-offset: 3px; }
 @media (min-width: 760px) {

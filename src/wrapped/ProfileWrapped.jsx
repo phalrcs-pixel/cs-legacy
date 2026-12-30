@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { widest } from "./parts.jsx";
 import "./profileWrapped.css";
 
-const THEMES = ["sand", "blue", "red"];
 let loaded = null; // Kept for the visit, so the next profile shows its banner at once.
 
 const plural = (value, one, many = `${one}s`) => [value.toLocaleString("en-US"), value === 1 ? one : many];
@@ -31,11 +30,10 @@ export default function ProfileWrapped({ type, name, onOpen }) {
   const item = group && (Object.hasOwn(group, key) ? group[key] : null);
   if (failed || item === null) return null;
 
-  const theme = THEMES[[...key].reduce((sum, letter) => sum + letter.codePointAt(0), 0) % THEMES.length];
-  if (!item) return <div className={`pw pw-${theme}`} aria-hidden="true" />;
+  if (!item) return <div className="pw" aria-hidden="true" />;
   const figures = (type === "team" ? teamFigures : playerFigures)(item).filter(([value]) => value !== "0" && !String(value).startsWith("0 of")).slice(0, 2);
   return (
-    <button type="button" className={`pw pw-${theme}`} onClick={() => onOpen({ type, key })} aria-label={`Play the 2026 Wrapped of ${item.name}: ${item.title}`}>
+    <button type="button" className="pw" onClick={() => onOpen({ type, key })} aria-label={`Play the 2026 Wrapped of ${item.name}: ${item.title}`}>
       <span className="pw-year" aria-hidden="true">26</span>
       <span className="pw-body">
         <span className="pw-who">{item.name} in 2026</span>
