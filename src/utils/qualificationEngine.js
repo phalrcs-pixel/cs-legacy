@@ -331,6 +331,38 @@ export const AUTOMATIC_INVITE_METHODS = Object.freeze([
   "Team Rating invite", "Power Ranking invite", "Season Standings invite", "Wildcard",
 ]);
 
+// The spots that are still free to be filled from a ranking or a draw. Places earned in a tournament are never among them.
+const isInviteSlot = (slot) => !slot.team && !slot.frozen && !slot.sourceTournamentId && !slot.sourceFutureEventId && AUTOMATIC_INVITE_METHODS.includes(slot.method);
+
+export function inviteMix(event) {
+  const normalized = normalizeFutureTournament(event);
+  const counts = Object.fromEntries(AUTOMATIC_INVITE_METHODS.map((method) => [method, 0]));
+  if (normalized.fieldMode === "predetermined" || !["Announced", "Qualification Open"].includes(normalized.status)) return { counts, total: 0 };
+  const slots = normalized.slots.filter(isInviteSlot);
+  for (const slot of slots) if (!isUnreservedQualificationSlot(slot)) counts[slot.method] += 1;
+  return { counts, total: slots.length };
+}
+
+export function setInviteMix(event, counts) {
+  const { total } = inviteMix(event);
+  const methods = ["Season Standings invite", "Power Ranking invite", "Team Rating invite", "Wildcard"].flatMap((method) => {
+    const count = Number(counts?.[method]) || 0;
+    if (!Number.isInteger(count) || count < 0) throw new Error("Spots must be whole numbers.");
+    return Array(count).fill(method);
+  });
+  if (methods.length !== total) throw new Error(`Give out all ${total} spots. ${methods.length} are given out now.`);
+  if (methods.filter((method) => method === "Wildcard").length > 8) throw new Error("A tournament can have at most 8 wild cards.");
+  const normalized = normalizeFutureTournament(event);
+  const before = inviteMix(event).counts;
+  let next = 0;
+  const slots = normalized.slots.map((slot) => {
+    if (!isInviteSlot(slot)) return slot;
+    const method = methods[next++];
+    return method === slot.method && !isUnreservedQualificationSlot(slot) ? slot : { ...slot, method, source: method === "Wildcard" ? "Automatic bottom-8 least-maps draw" : "", rankingPosition: null, note: "" };
+  });
+  return { ...normalized, slots, audit: [...normalized.audit, { id: uid("audit"), at: new Date().toISOString(), action: "Invite spots changed", before, after: { ...before, ...Object.fromEntries(AUTOMATIC_INVITE_METHODS.map((method) => [method, methods.filter((item) => item === method).length])) } }] };
+}
+
 export function qualificationFieldProgress(event) {
   const normalized = normalizeFutureTournament(event);
   const tournamentResultSlots = normalized.slots.filter((slot) => slot.method === "Tournament result");

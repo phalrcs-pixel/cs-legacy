@@ -4,6 +4,7 @@ import { Fragment, useContext, useState } from "react";
 import { EventLink, LinkedText, LinkRow, MatchLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
 import { normalizeTournamentRewards, tournamentPlacementAwards } from "../utils/tournamentRewards.js";
 import TournamentBuilder from "../components/TournamentBuilder.jsx";
+import InviteMixes from "../components/InviteMix.jsx";
 import { Bracket, eventFacts, EventHero, Groups, Seeds } from "../site/eventParts.jsx";
 import { plainSource, seedsOf } from "../site/events.js";
 import { MapPhoto, SectionHead, TeamTag } from "../site/parts.jsx";
@@ -342,7 +343,7 @@ function TournamentPage({
       <button type="button" className="site-button" onClick={() => setPage("tournament-history")}>See past tournaments</button>
     </div>
   );
-  if (publicSite && tournament) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} controls={readOnly ? null : <TournamentControls saved={tournament.status === "Completed" && tournamentHistory.some((event) => event.id === tournament.id)} tournament={tournament} startTournamentMatch={startTournamentMatch} resetTournament={resetTournament} />} openSeries={(series, roundName, matchIndex, sourceRef) => {
+  if (publicSite && tournament) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} controls={readOnly ? null : <><TournamentControls saved={tournament.status === "Completed" && tournamentHistory.some((event) => event.id === tournament.id)} tournament={tournament} startTournamentMatch={startTournamentMatch} resetTournament={resetTournament} /><InviteMixes seasonStore={seasonStore} setSeasonStore={setSeasonStore} tournamentHistory={tournamentHistory} /></>} openSeries={(series, roundName, matchIndex, sourceRef) => {
     setSelectedSeries({ ...series, tournamentId: tournament.id, tournamentName: tournament.name, roundName, matchNumber: matchIndex + 1, sourceRef });
     setSeriesDetailsBackPage("tournament");
     setPage("series-details");

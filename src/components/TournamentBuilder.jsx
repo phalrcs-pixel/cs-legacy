@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import FutureTournamentManager from "./FutureTournamentManager.jsx";
+import InviteMixes from "./InviteMix.jsx";
 import { useFieldInvites } from "../hooks/useFieldInvites.js";
 import { MapPhoto, TeamTag } from "../site/parts.jsx";
 import { QUALIFICATION_SCOPES, canFinalizeAutomaticInvites, canLockTournamentField, normalizeFutureTournament, qualificationFieldProgress } from "../utils/qualificationEngine.js";
@@ -96,6 +97,7 @@ export default function TournamentBuilder({ seasonStore, setSeasonStore, setTour
           <MapPhoto map={preset.map} /><b>{preset.teams}<small> teams</small></b><strong>{preset.label}</strong><span>{preset.about}</span>
         </button>)}</div>
       </section>
+      <InviteMixes seasonStore={seasonStore} setSeasonStore={setSeasonStore} tournamentHistory={tournamentHistory} />
       {setSeasonStore && <details className="tb-more"><summary>Plan a tournament for later</summary>
         <FutureTournamentManager seasonStore={seasonStore} setSeasonStore={setSeasonStore} teamDatabase={teamDatabase} matchHistory={matchHistory} tournamentHistory={tournamentHistory} powerRankingSnapshots={powerRankingSnapshots} onConfigure={startPlanned} />
       </details>}

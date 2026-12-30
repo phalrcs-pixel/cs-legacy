@@ -45,7 +45,7 @@ export function openPlaces(event) {
   return [...open];
 }
 // "CS Legacy Masters · Top 4" reads as "CS Legacy Masters, Top 4".
-export const plainSource = (text) => String(text || "").replaceAll(" · ", ", ");
+export const plainSource = (text) => /^Automatic (bottom-8|wildcard)/.test(text || "") ? "Wild card" : String(text || "").replaceAll(" · ", ", ").replace(/^(Season Standings|Power Ranking|Team Rating) invite$/, (way) => ({ S: "Season standings", P: "Power Rankings", T: "Team rating" })[way[0]]);
 
 const SEEDED_BY = { elo: "Seeded by team rating", "rating-pots": "Seeded by team rating", manual: "Seeded by hand" };
 

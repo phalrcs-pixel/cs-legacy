@@ -197,4 +197,33 @@ for (const folder of ["pages", "top20", "wrapped"]) for (const file of fs.readdi
   for (const file of Object.keys(PHOTO_CREDITS)) assert.ok(used.includes(file), `credit without a picture: ${file}`);
   for (const credit of Object.values(PHOTO_CREDITS)) for (const field of ["player", "year", "by", "license", "licenseUrl", "source", "tone"]) assert.ok(credit[field], `${credit.player} ${field}`);
 }
+// How open spots are filled can change at any time; earned and promised places never move.
+{
+  const { finalizeAutomaticInvites, inviteMix, reserveQualificationSlots, setInviteMix, updateQualificationSlot } = await import("../src/utils/qualificationEngine.js");
+  const field = Array.from({ length: 40 }, (_, index) => ({ id: `q${index}`, name: `Q${index}` }));
+  let plan = createFutureTournament({ name: "Finals", tier: "S", fieldSize: 16, status: "Qualification Open" });
+  const feeder = createFutureTournament({ name: "Feeder", tier: "B", fieldSize: 8 });
+  plan = reserveFutureTournamentQualification(plan, feeder, "top4");
+  for (const [method, count] of [["Season Standings invite", 10], ["Power Ranking invite", 1], ["Team Rating invite", 1]]) plan = reserveQualificationSlots(plan, method, count);
+  plan = updateQualificationSlot(plan, plan.slots.find((slot) => slot.method === "Season Standings invite").id, { team: field[39], frozen: true });
+  assert.equal(inviteMix(plan).total, 11);
+  const wanted = { "Season Standings invite": 4, "Power Ranking invite": 3, "Team Rating invite": 3, Wildcard: 1 };
+  const mixed = setInviteMix(plan, wanted);
+  assert.deepEqual(inviteMix(mixed), { counts: { ...inviteMix(mixed).counts, ...wanted }, total: 11 });
+  const kept = (event) => event.slots.filter((slot) => slot.team || slot.sourceFutureEventId);
+  assert.equal(kept(plan).length, 5);
+  assert.deepEqual(kept(mixed), kept(plan), "earned and promised places stay exactly as they were");
+  const { openPlaces, plainSource } = await import("../src/site/events.js");
+  assert.deepEqual(openPlaces(mixed).map(([source]) => plainSource(source)).slice(1), ["Season standings", "Power Rankings", "Team rating", "Wild card"]);
+  assert.throws(() => setInviteMix(plan, { ...wanted, Wildcard: 0 }), /all 11 spots/);
+  assert.throws(() => setInviteMix(plan, { "Season Standings invite": 2, Wildcard: 9 }), /at most 8/);
+  assert.equal(inviteMix({ ...plan, status: "Field Locked" }).total, 0);
+  // Once the feeder is done, the new mix fills the whole field with different teams.
+  let ready = mixed;
+  mixed.slots.filter((slot) => slot.sourceFutureEventId).forEach((slot, index) => { ready = updateQualificationSlot(ready, slot.id, { team: field[index] }); });
+  const rows = field.map((team, index) => ({ team, rank: index + 1 }));
+  const full = finalizeAutomaticInvites(ready, { seasonRows: rows, powerRows: rows, ratingRows: rows, teamDatabase: field, mapCounts: {} });
+  assert.equal(new Set(full.slots.map((slot) => slot.team.id)).size, 16);
+  assert.equal(full.slots.filter((slot) => slot.method === "Wildcard").length, 1);
+}
 console.log("v26.12.28 shared admin pages, name links, exact packed data, starting sides and Round Swing regression passed");
