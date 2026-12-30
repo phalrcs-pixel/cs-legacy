@@ -27,7 +27,7 @@
 .t20-shape text { fill: var(--paper); font: 14px var(--body); } .t20-shape tspan { fill: var(--paper); font-weight: 700; } .t20-shape .is-rating, .t20-shape .is-rating tspan { fill: var(--t20-gold); font-weight: 700; }
 .t20-shape-dot { fill: var(--paper); } .t20-shape-dot.is-rating { fill: var(--t20-gold); }
 
-.t20-card .t20-head { padding-top: 16px; }
+.t20-card .t20-head { padding-top: 20px; } .t20-head > :is(.player-face, .team-tag) { width: 104px; height: 104px; margin-bottom: 10px; }
 .t20-card .t20-head .t20-name { color: var(--t20-gold); font-family: var(--t20-display); font-size: clamp(34px, calc((100cqi - 36px) / (var(--t20-letters) * .62)), 76px); font-weight: 750; letter-spacing: -.03em !important; font-synthesis: none; line-height: 1.12; overflow-wrap: anywhere; }
 .t20-details { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--t20-soft); font-size: 16px; } .t20-card .t20-details { margin-top: 6px; }
 .t20-details strong { color: var(--paper); }

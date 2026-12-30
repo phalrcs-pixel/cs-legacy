@@ -1,4 +1,5 @@
 import { EventLink, LinkedText, TeamLink } from "../components/SiteLinks.jsx";
+import { PlayerFace } from "../site/parts.jsx";
 import "./card.css";
 
 const show = (item) => `${item.value.toFixed(item.digits)}${item.unit}`;
@@ -48,6 +49,7 @@ export default function Top20Card({ player, year, onOpenPlayer, onOpenTeam, onOp
         </div>
 
         <header className="t20-head">
+          <PlayerFace player={name} team={team} size="is-big" />
           <h2 id={`t20-name-${place}`} className="t20-name" style={{ "--t20-letters": Math.max(5, name.length) }}>
             <span className="t20-sr">Number {place} of {year}: </span>{name}
           </h2>

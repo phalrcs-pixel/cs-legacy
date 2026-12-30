@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PlayerFace } from "../site/parts.jsx";
 import { widest } from "./parts.jsx";
 import "./profileWrapped.css";
 
@@ -34,7 +35,7 @@ export default function ProfileWrapped({ type, name, onOpen }) {
   const figures = (type === "team" ? teamFigures : playerFigures)(item).filter(([value]) => value !== "0" && !String(value).startsWith("0 of")).slice(0, 2);
   return (
     <button type="button" className="pw" onClick={() => onOpen({ type, key })} aria-label={`Play the 2026 Wrapped of ${item.name}: ${item.title}`}>
-      <span className="pw-year" aria-hidden="true">26</span>
+      <span className="pw-art">{type === "team" ? <PlayerFace player="" team={item.name} size="is-bare" /> : <PlayerFace player={item.name} team={item.team} size="is-bare" />}</span>
       <span className="pw-body">
         <span className="pw-who">{item.name} in 2026</span>
         <strong className="pw-title" style={{ "--pw-word": widest(item.title).toFixed(2), "--pw-line": widest(item.title.replaceAll(" ", "-")).toFixed(2) }}>{item.title}</strong>
