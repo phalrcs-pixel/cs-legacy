@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { formatEventTime, getSavedMatchMvpName } from "../utils/tournamentProgress.js";
 import { rankingTimestamp } from "../utils/rankingTime.js";
 import { buildMatchHistoryEntries } from "../utils/seriesHistory.js";
-import { EventLink, LinkedText, MatchLink, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { EventLink, LinkedText, LinkRow, MatchLink, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import { MapPhoto, TeamTag } from "../site/parts.jsx";
+import "../site/matches.css";
 
 function normalize(value) {
   return String(value || "").trim().toLowerCase();
@@ -30,6 +32,50 @@ function entryMargin(entry) {
 }
 
 const HISTORY_PAGE_SIZE = 25;
+const PHOTO_RESULTS = 3;
+
+// "9/22/2026, 7:02:58 PM" is stored as local time, so the day is read from the same text.
+function splitTime(value) {
+  const [day = "", clock = ""] = formatEventTime(value).split(", ");
+  const [month, date, year] = day.split("/").map(Number);
+  if (!year || !clock) return { day, clock };
+  return { day: new Date(year, month - 1, date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }), clock: clock.replace(/:\d\d(?= )/, "") };
+}
+
+// A series and a single map in one shape for the public results feed.
+function toResult(entry) {
+  if (entry.kind === "series") return {
+    key: entry.key, series: entry.series, winner: entry.winnerName, teams: [entry.team1Name, entry.team2Name], scores: [entry.team1Score, entry.team2Score],
+    event: entry.tournamentName, stage: entry.tournamentRound, bestOf: entry.bestOf, maps: entry.series.games, completedAt: entry.completedAt,
+  };
+  const saved = entry.savedMatch;
+  return {
+    key: entry.key, saved, winner: saved.winnerName, teams: [saved.team1Name, saved.team2Name], scores: [saved.team1Score, saved.team2Score],
+    event: saved.tournamentName, stage: saved.tournamentRound, maps: [{ map: saved.map || "Unknown map" }], completedAt: saved.completedAt,
+  };
+}
+
+// The last map of each result, unless a tile beside it already shows that map.
+function photosFor(results) {
+  const used = [];
+  results.forEach(({ maps }) => used.push((maps.findLast((game) => !used.includes(game.map)) || maps.at(-1))?.map));
+  return used;
+}
+
+function ResultFacts({ result, showDay }) {
+  const { saved, event, stage, bestOf, maps, winner } = result, mvp = saved && getSavedMatchMvpName(saved), { day, clock } = splitTime(result.completedAt);
+  return <div>
+    <span className="mx-where">{event ? <EventLink name={event} /> : saved ? <LinkedText>{saved.matchName || "Untitled match"}</LinkedText> : null}{stage && `, ${stage}`}</span>
+    <span className="mx-maps">
+      {bestOf && <span>Best of {bestOf}</span>}
+      {maps.map((game, index) => <span key={game.completedMatchId || index}>{saved ? game.map : <MatchLink id={game.completedMatchId}>{game.map} {game.team1Score}-{game.team2Score}</MatchLink>}</span>)}
+      {mvp && <span>MVP <PlayerLink name={mvp} /></span>}
+      {(!winner || winner === "Tie") && <span>{saved ? "Tie" : "Not finished"}</span>}
+      {saved?.isUpset && <span>{saved.upsetLevel || "Upset"}, {saved.eloDifference} rating difference</span>}
+      {clock && <span>{showDay ? `${day}, ${clock}` : clock}</span>}
+    </span>
+  </div>;
+}
 
 function MatchHistoryPage({
   matchHistory,
@@ -42,6 +88,7 @@ function MatchHistoryPage({
   updateMatchNotes,
   readOnly = false,
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const [searchText, setSearchText] = useState("");
   const [mapFilter, setMapFilter] = useState("all");
   const [teamFilter, setTeamFilter] = useState("all");
@@ -249,6 +296,73 @@ function MatchHistoryPage({
     setFromDate("");
     setToDate("");
     setSortOrder("newest");
+  }
+
+  if (publicSite) {
+    const results = pagedEntries.map(toResult), tiles = results.slice(0, PHOTO_RESULTS), photos = photosFor(tiles);
+    const byDay = sortOrder === "newest" || sortOrder === "oldest";
+    const days = [];
+    results.slice(PHOTO_RESULTS).forEach((result) => {
+      const day = byDay ? splitTime(result.completedAt).day : "";
+      if (days.at(-1)?.day !== day) days.push({ day, results: [] });
+      days.at(-1).results.push(result);
+    });
+    const open = (result) => (result.saved ? viewHistoryStats(result.saved) : viewHistorySeries(result.series));
+    const label = (result) => `Open ${result.teams.join(" against ")}`;
+    const tone = (result, name) => (name === result.winner ? "is-winner" : "");
+    const all = (list) => list.map((value) => [value, value]);
+    const filters = [
+      ["Map", mapFilter, setMapFilter, [["all", "All maps"], ...all(maps)]],
+      ["Team", teamFilter, setTeamFilter, [["all", "All teams"], ...all(teams)]],
+      ["Player", playerFilter, setPlayerFilter, [["all", "All players"], ...all(players)]],
+      ["Tournament", tournamentFilter, setTournamentFilter, [["all", "All matches"], ["standalone", "No tournament"], ...all(tournaments)]],
+      ["Winner", winnerFilter, setWinnerFilter, [["all", "Any winner"], ...all([...teams, "Tie"])]],
+      ["Format", formatFilter, setFormatFilter, [["all", "All formats"], ["bo1", "Best of 1"], ["bo3", "Best of 3"], ["bo5", "Best of 5"]]],
+      ["Stats from", sourceFilter, setSourceFilter, [["all", "Anywhere"], ["tracked", "CS:GO game log"], ["manual", "Entered by hand"]]],
+    ];
+    return (
+      <div className="site-page mx">
+        <button type="button" className="site-back" onClick={() => setPage("home")}>Home</button>
+        <h1 className="site-title">Matches</h1>
+        <div className="mx-tools">
+          <label className="site-field">Search<input type="search" placeholder="Match, team, player or tournament" value={searchText} onChange={(event) => setSearchText(event.target.value)} /></label>
+          <label className="site-field">Order<select value={sortOrder} onChange={(event) => setSortOrder(event.target.value)}>
+            <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="closest">Closest score</option><option value="largest-margin">Largest margin</option>
+          </select></label>
+          <button type="button" className="site-button is-quiet" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((isOpen) => !isOpen)}>Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}</button>
+          {activeFilterCount > 0 && <button type="button" className="site-button is-quiet" onClick={resetFilters}>Reset</button>}
+        </div>
+        {filtersOpen && <div className="mx-filters">
+          {filters.map(([name, value, change, options]) => <label className="site-field" key={name}>{name}<select value={value} onChange={(event) => change(event.target.value)}>{options.map(([id, text]) => <option value={id} key={id}>{text}</option>)}</select></label>)}
+          <label className="site-field">From<input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} /></label>
+          <label className="site-field">To<input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} /></label>
+        </div>}
+
+        {!results.length ? <p role="status">{matchHistory.length ? "No matches fit this search." : "No matches yet."}</p> : <>
+          <ol className="mx-tiles">{tiles.map((result, index) => <li key={result.key}>
+            <LinkRow className="mx-tile on-photo" label={label(result)} onOpen={() => open(result)}>
+              <MapPhoto map={photos[index]} />
+              {result.teams.map((name, side) => <p key={side} className={tone(result, name)}><TeamTag name={name} /><TeamLink name={name} /><b>{result.scores[side]}</b></p>)}
+              <ResultFacts result={result} showDay />
+            </LinkRow>
+          </li>)}</ol>
+          {days.map(({ day, results: list }, index) => <div key={`${day}-${index}`}>
+            {day ? <h2 className="mx-day">{day}</h2> : <div className="mx-day" />}
+            <ol>{list.map((result) => <li key={result.key}><LinkRow className="mx-row" label={label(result)} onOpen={() => open(result)}>
+              <span className={`mx-team ${tone(result, result.teams[0])}`}><TeamTag name={result.teams[0]} /><TeamLink name={result.teams[0]} /></span>
+              <span className="mx-result">{result.scores.map((score, side) => <b key={side} className={tone(result, result.teams[side])}>{score}</b>)}</span>
+              <span className={`mx-team ${tone(result, result.teams[1])}`}><TeamTag name={result.teams[1]} /><TeamLink name={result.teams[1]} /></span>
+              <ResultFacts result={result} showDay={!byDay} />
+            </LinkRow></li>)}</ol>
+          </div>)}
+          {totalPages > 1 && <nav className="mx-pages" aria-label="Match pages">
+            <button type="button" className="site-button is-quiet" disabled={safePage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}>Previous</button>
+            <span>{pageStart + 1}-{Math.min(pageStart + HISTORY_PAGE_SIZE, visibleEntries.length)} of {visibleEntries.length}</span>
+            <button type="button" className="site-button is-quiet" disabled={safePage >= totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}>Next</button>
+          </nav>}
+        </>}
+      </div>
+    );
   }
 
   return (

@@ -1,11 +1,13 @@
 import {formatRoundSwing} from '../utils/matchSwing.js';
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useContext, useMemo, useRef, useState } from "react";
 
 import {
   finalizePlayerStats,
 } from "../utils/playerStats";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
-import { LinkedText, LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { EventLink, LinkedText, LinkRow, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import { Facts, FlowPlot, KillList, RoundStrip, Scoreboard, ScoreHero, sideName, SideTabs } from "../site/matchParts.jsx";
+import { PlayerFace, SectionHead, TeamTag } from "../site/parts.jsx";
 import {
   buildPlayerStatsForSide,
   getCorrectedWinnerSide,
@@ -30,6 +32,7 @@ import { getBotProfileCalibrationMatches } from "../utils/botProfileCenter.js";
 import { calculateMatchSwing, calculatePlayerRoundSwing, summarizePlayerRoundSwingBySide } from "../utils/matchSwing.js";
 
 function MatchSwingChart({ analysis, match, team1Name, team2Name }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const [view, setView] = useState("probability");
   const biggestIndex = Math.max(0, analysis?.points?.findIndex((point) => Number(point.round) === Number(analysis?.biggest?.roundNumber)) ?? 0);
   const [activeIndex, setActiveIndex] = useState(biggestIndex);
@@ -53,6 +56,31 @@ function MatchSwingChart({ analysis, match, team1Name, team2Name }) {
     const ratio = Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width));
     setActiveIndex(Math.round(ratio * (analysis.points.length - 1)));
   };
+
+  if (publicSite) {
+    const leads = getMomentumPoints(match), most = Math.max(1, ...leads.map((point) => Math.abs(point.differential)));
+    const momentum = view === "momentum" && leads.length > 0, spot = Math.max(0, leads.findIndex((point) => Number(point.round) === Number(activePoint.round)));
+    const pick = (index) => setActiveIndex(momentum ? Math.max(0, analysis.points.findIndex((point) => Number(point.round) === Number(leads[index].round))) : index);
+    const size = momentum ? leads.length : analysis.points.length, picked = momentum ? spot : selectedIndex;
+    const lead = leads[spot];
+    return (
+      <section>
+        <SectionHead title="How the map went" />
+        <div className="site-tabs" role="group" aria-label="Chart">
+          <button type="button" aria-pressed={!momentum} onClick={() => setView("probability")}>Win probability</button>
+          <button type="button" aria-pressed={momentum} onClick={() => setView("momentum")}>Momentum</button>
+        </div>
+        <p className="mx-end"><TeamTag name={team1Name} size="is-small" /><TeamLink name={team1Name} /></p>
+        <FlowPlot values={momentum ? leads.map((point) => .5 + point.differential / most / 2) : analysis.points.map((point) => point.team1Probability)} picked={picked} onPick={pick}
+          label={momentum ? `Score difference by round. Higher is better for ${team1Name}.` : `Win probability by round. Higher is better for ${team1Name}.`} />
+        <p className="mx-end"><TeamTag name={team2Name} size="is-small" /><TeamLink name={team2Name} /></p>
+        <input className="mx-scrub" type="range" min="0" max={size - 1} value={picked} onChange={(event) => pick(Number(event.target.value))} aria-label="Round shown" aria-valuetext={activePoint.round ? `Round ${activePoint.round}` : "Before the match"} />
+        <p className="mx-read"><strong>{momentum ? `Round ${lead.round}` : activePoint.round ? `Round ${activePoint.round}` : "Before the match"}</strong>{momentum ? `, ${lead.team1Score}-${lead.team2Score}` : <>, <TeamLink name={team1Name} /> {(activePoint.team1Probability * 100).toFixed(1)}%, <TeamLink name={team2Name} /> {(activePoint.team2Probability * 100).toFixed(1)}%</>}
+          {!momentum && activeSwing && <small><TeamLink name={activeSwing.winnerTeamName} /> won it for {activeSwing.score1}-{activeSwing.score2}, up {(activeSwing.winnerSwing * 100).toFixed(1)}%</small>}</p>
+        {analysis.biggest && <p className="mx-note">Biggest swing: round {analysis.biggest.roundNumber}, <TeamLink name={analysis.biggest.winnerTeamName} /> +{(analysis.biggest.winnerSwing * 100).toFixed(1)}%. {analysis.sideEvidenceRounds ? `Based on ${analysis.sideEvidenceRounds} earlier rounds on ${match?.map || "this map"}.` : "Based on default side odds."}</p>}
+      </section>
+    );
+  }
 
   return (
     <section className="match-swing-v24">
@@ -383,6 +411,7 @@ function MomentumChart({ match, activeRound, onSelectRound }) {
 }
 
 function TeamComparison({ match }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const teams = getTeamComparison(match);
   const [team1, team2] = teams;
 
@@ -410,6 +439,14 @@ function TeamComparison({ match }) {
     ["CT K-D / ADR", `${team1.ctSplit.kills}-${team1.ctSplit.deaths} / ${team1.ctSplit.adr.toFixed(1)}`, `${team2.ctSplit.kills}-${team2.ctSplit.deaths} / ${team2.ctSplit.adr.toFixed(1)}`],
     ["T K-D / ADR", `${team1.tSplit.kills}-${team1.tSplit.deaths} / ${team1.tSplit.adr.toFixed(1)}`, `${team2.tSplit.kills}-${team2.tSplit.deaths} / ${team2.tSplit.adr.toFixed(1)}`],
   ];
+
+  if (publicSite) {
+    const list = (part) => part.map(([label, value1, value2]) => <li key={label}><b>{value1}</b><span>{label.charAt(0) + label.slice(1).replace(/ [A-Z](?=[a-z])/g, (text) => text.toLowerCase())}</span><b>{value2}</b></li>);
+    return <>
+      <ul className="mx-compare"><li className="mx-heads"><TeamTag name={team1.name} /><span /><span><TeamTag name={team2.name} /></span></li>{list(rows.slice(0, 8))}</ul>
+      <details><summary>All team stats</summary><ul className="mx-compare">{list(rows.slice(8))}</ul></details>
+    </>;
+  }
 
   return (
     <div className="summary-comparison-table">
@@ -690,6 +727,8 @@ function SummaryPage({
   seasonStore = null,
   tournamentHistory = [],
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
+  const roundRef = useRef(null);
   const [openPlayerId, setOpenPlayerId] = useState(null);
   const [roundHistoryOpen, setRoundHistoryOpen] = useState(false);
   const [roundFilter, setRoundFilter] = useState("all");
@@ -878,6 +917,91 @@ function SummaryPage({
       `${safeFileName(match.matchName)}-players.csv`,
       createPlayerStatsCsv(match, getPlayerTotals),
       "text/csv;charset=utf-8"
+    );
+  }
+
+  if (publicSite) {
+    const teams = match.teams.map((team) => team.name), winner = winningTeamName === "Tie" ? "" : winningTeamName;
+    // The page gets a copy of the match, but its rounds are still the saved ones.
+    const saved = matchHistory.find((item) => item.match?.rounds === match.rounds);
+    const game = saved?.tournamentMatch?.gameNumber;
+    const round = selectedRound, roundWinner = round && match.teams.find((team) => team.id === round.winnerTeamId)?.name;
+    const swing = round && swingByRound.get(Number(round.number)), side = round && sideName(getCorrectedWinnerSide(match, round));
+    const boards = [[match.teams[0], sortedTeam1Players], [match.teams[1], sortedTeam2Players]];
+    const teamOf = (name) => match.teams.find((team) => team.id === match.players.find((player) => player.name === name)?.teamId)?.name;
+    const details = ({ totals }) => {
+      const duels = totals.openingKills + totals.openingDeaths, clutches = getClutchBreakdown({ advancedStats: { clutchDetails: totals.clutchDetails } });
+      const split = (part) => `${part.kills || 0}/${part.assists || 0}/${part.deaths || 0}, ${Number(part.adr || 0).toFixed(1)} ADR`;
+      const share = (part, whole) => `${(whole ? (part / whole) * 100 : 0).toFixed(1)}%`;
+      const weapons = Object.entries(totals.weaponKills || {}).sort(([, a], [, b]) => b - a).slice(0, 8);
+      return <>
+        <Facts items={[
+          ["K/D", totals.kdRatio], ["KAST rounds", `${totals.kasRounds}/${totals.roundsPlayed}`], ["2K rounds", totals.twoKillRounds], ["3K rounds", totals.threeKillRounds], ["4K rounds", totals.fourKillRounds], ["Aces", totals.fiveKillRounds],
+          ...(totals.isLogTracked ? [
+            ["Opening duels", `${totals.openingKills}-${totals.openingDeaths}`], ["Opening duels won", share(totals.openingKills, duels)], ["Rounds won after opening", `${Number(totals.openingRoundWinPercentage || 0).toFixed(1)}%`],
+            ["Trade kills", totals.tradeKills], ["Trade kills a round", (totals.roundsPlayed ? totals.tradeKills / totals.roundsPlayed : 0).toFixed(2)], ["Deaths traded", `${totals.tradedDeaths} (${share(totals.tradedDeaths, totals.totalDeaths)})`],
+            ["Clutches", `${totals.clutchesWon}/${totals.clutchAttempts}`], ...[1, 2, 3, 4, 5].map((count) => [`1v${count}`, `${clutches[count].wins}/${clutches[count].attempts}`]),
+            totals.ctSplit && ["CT", split(totals.ctSplit)], totals.tSplit && ["T", split(totals.tSplit)], ["Plants / defuses", `${totals.bombPlants || 0}/${totals.bombDefuses || 0}`],
+          ] : []),
+        ]} />
+        {totals.isLogTracked && <p className="mx-note">{weapons.length ? `Kills by weapon: ${weapons.map(([weapon, kills]) => `${weapon} ${kills}`).join(", ")}` : "No weapon kills"}</p>}
+      </>;
+    };
+    return (
+      <div className="site-page mx">
+        <button type="button" className="site-back" onClick={() => (backPage === "tournament" ? returnToTournament() : setPage(backPage))}>{backPage === "tournament" ? "Tournament" : "Back"}</button>
+        <ScoreHero map={match.map} teams={teams} scores={[team1Score, team2Score]} winner={winner}>
+          <span>{match.map || "Map not selected"}{!winner && ", tied"}</span>
+          {saved?.tournamentName ? <><span><EventLink name={saved.tournamentName} id={saved.tournamentId} /></span><span>{[saved.tournamentRound, game && `map ${game}`].filter(Boolean).join(", ")}</span></> : <span><LinkedText>{match.matchName || "Untitled match"}</LinkedText></span>}
+          {match.testMode && <span>Test match, not counted in any stats</span>}
+          {mvpPlayer && mvpTotals && <span className="mx-mvp"><PlayerFace player={mvpPlayer} team={teamOf(mvpPlayer.name)} /><span>MVP <PlayerLink name={mvpPlayer.name}>{getPlayerDisplayName(mvpPlayer)}</PlayerLink>, {mvpTotals.totalKills} kills, {mvpPlayer.adr || 0} ADR</span><b>{mvpTotals.playerRating}</b></span>}
+        </ScoreHero>
+
+        <section>
+          <SectionHead title="Players" />
+          <SideTabs value={playerSideFilter} onChange={setPlayerSideFilter} label="Side" />
+          {boards.map(([team, players]) => <Scoreboard key={team.id} team={team.name} won={team.name === winner} openId={openPlayerId} onToggle={togglePlayerDetails} details={details}
+            rows={players.map((player) => { const wpa = playerWpaById.get(String(player.id))?.wpa ?? null; return { id: player.id, player, totals: getPlayerTotals(player.id, player.adr), swing: wpa == null ? null : wpa * 100, mvp: player.id === mvpPlayerId }; })} />)}
+          <p className="mx-note">Round Swing is how much a player changed their team’s chance of winning a round, on average.</p>
+        </section>
+
+        <MatchSwingChart analysis={swingAnalysis} match={match} team1Name={teams[0]} team2Name={teams[1]} />
+
+        {automaticHighlights.length > 0 && <section>
+          <SectionHead title="Highlights" />
+          <ul className="mx-high">{automaticHighlights.map((highlight) => {
+            const shown = highlight.playerName ? getPlayerDisplayName({ name: highlight.playerName }) : "", team = highlight.playerName ? teamOf(highlight.playerName) : winner;
+            const content = <>{highlight.playerName ? <PlayerFace player={highlight.playerName} team={team} /> : <TeamTag name={team} />}<strong>{shown && highlight.title.startsWith(shown) ? <><PlayerLink name={highlight.playerName}>{shown}</PlayerLink>{highlight.title.slice(shown.length)}</> : <LinkedText>{highlight.title}</LinkedText>}</strong><small><LinkedText>{highlight.detail}</LinkedText></small></>;
+            return <li key={highlight.id}>{highlight.round ? <LinkRow label={`Show round ${highlight.round}`} onOpen={() => { setRoundFilter("all"); setSelectedRoundNumber(highlight.round); roundRef.current?.scrollIntoView({ block: "center" }); }}>{content}</LinkRow> : <div>{content}</div>}</li>;
+          })}</ul>
+        </section>}
+
+        <section>
+          <SectionHead title="Rounds" />
+          <div className="site-tabs" role="group" aria-label="Rounds shown">{[["all", "All"], ["ct", "CT wins"], ["t", "T wins"], ["pistol", "Pistols"], ["clutch", "Clutches"], ["multi", "3K or more"]].map(([value, label]) => <button type="button" key={value} aria-pressed={roundFilter === value} onClick={() => setRoundFilter(value)}>{label}</button>)}</div>
+          {filteredRounds.length ? <RoundStrip match={match} rounds={filteredRounds} selected={selectedRoundNumber} onPick={(number) => setSelectedRoundNumber(number === selectedRoundNumber ? null : number)} /> : <p className="mx-note">No rounds like that on this map.</p>}
+          <div className="mx-round" ref={roundRef} aria-live="polite">{round ? <>
+            <h3>Round {round.number}, {roundWinner ? <TeamLink name={roundWinner} /> : "no winner"}</h3>
+            <p>{[side && `Won as ${side}`, side ? getWinReasonLabel(round.winReason).toLowerCase() : getWinReasonLabel(round.winReason), phaseMetadata[match.rounds.indexOf(round)]?.isPistol && "pistol round", swing && `+${(swing.winnerSwing * 100).toFixed(1)}% win probability`].filter(Boolean).join(", ")}</p>
+            <ul>
+              {round.bomb?.planted && <li>Planted by <PlayerLink name={round.bomb.planterName || "Unknown"} /></li>}
+              {round.bomb?.defused && <li>Defused by <PlayerLink name={round.bomb.defuserName || "Unknown"} /></li>}
+              {round.clutch?.won && <li><PlayerLink name={round.clutch.playerName}>{getPlayerDisplayName({ name: round.clutch.playerName })}</PlayerLink> won a 1v{round.clutch.opponents}</li>}
+              {(round.multiKills || []).map((item) => <li key={`${item.playerId}-${item.kills}`}><PlayerLink name={item.playerName}>{getPlayerDisplayName({ name: item.playerName })}</PlayerLink> {item.kills >= 5 ? "ace" : `${item.kills}K`}</li>)}
+              {(roundWpaByNumber.get(Number(round.number))?.contributions || []).slice(0, 3).map((entry) => <li key={`wpa-${entry.playerId}`}><PlayerLink name={entry.playerName}>{getPlayerDisplayName({ name: entry.playerName })}</PlayerLink> {entry.wpa >= 0 ? "+" : ""}{(entry.wpa * 100).toFixed(1)}% swing</li>)}
+            </ul>
+            <KillList kills={round.killFeed || []} />
+          </> : <p>Pick a round to see its kills.</p>}</div>
+        </section>
+
+        <section>
+          <SectionHead title="Teams" />
+          <TeamComparison match={match} />
+          <p className="mx-note">Bomb: {bombOverview.plants} plants, {bombOverview.defuses} defuses, {bombOverview.explosions} explosions, {bombOverview.postPlantRounds} rounds after a plant.</p>
+        </section>
+
+        <div className="mx-actions"><button type="button" className="site-button is-quiet" onClick={exportCsv}>Export CSV</button><button type="button" className="site-button is-quiet" onClick={exportJson}>Export JSON</button></div>
+      </div>
     );
   }
 

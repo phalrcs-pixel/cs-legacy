@@ -2,6 +2,7 @@ import {formatRoundSwing} from '../utils/matchSwing.js';
 import {compactSeriesMatches,loadSeriesDetails} from '../utils/seriesMatchDetails.js';
 import {
   Fragment,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -11,10 +12,13 @@ import {
 import {
   finalizePlayerStats,
 } from "../utils/playerStats";
+import { formatEventTime } from "../utils/tournamentProgress.js";
 import { averageMapRating, getSeriesMvp } from "../utils/seriesMvp.js";
 import { buildPlayerStatsForSide } from "../utils/sideStats.js";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
-import { LinkedText, LinkRow, MatchLink, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { EventLink, LinkedText, LinkRow, MatchLink, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import { Facts, MapLines, Scoreboard, ScoreHero, SideTabs } from "../site/matchParts.jsx";
+import { LeadChart, MapPhoto, PlayerFace, SectionHead } from "../site/parts.jsx";
 import { getBotProfileCalibrationMatches } from "../utils/botProfileCenter.js";
 import { calculateMatchSwing, calculatePlayerRoundSwing, summarizePlayerRoundSwingBySide } from "../utils/matchSwing.js";
 import StatGlossary from "../components/StatGlossary.jsx";
@@ -507,6 +511,28 @@ function CompletedMapRepairControls({
   );
 }
 
+const percent = (value) => `${(value * 100).toFixed(1)}%`;
+
+// A forecast for the series: the odds, each map, and why.
+function PublicForecast({ title, forecast, teams, bestOf, from = 0, open }) {
+  const side = (map, team) => <span><b>{(map[`${team}Probability`] * 100).toFixed(0)}%</b> <small>{map[`${team}MapRating`]}, {map[`${team}Grade`]}</small></span>;
+  return (
+    <details open={open || undefined}>
+      <summary>{title}</summary>
+      <ul className="mx-compare">
+        <li className="mx-heads"><span><TeamLink name={teams[0]} /></span><span>Best of {bestOf}</span><span><TeamLink name={teams[1]} /></span></li>
+        <li><b>{percent(forecast.team1SeriesProbability)}</b><span>Chance to win</span><b>{percent(forecast.team2SeriesProbability)}</b></li>
+        <li><b>{forecast.team1Rating}</b><span>Team rating</span><b>{forecast.team2Rating}</b></li>
+        {forecast.mapPredictions.slice(from).map((map, index) => <li key={`${map.map}-${index}`}>
+          {side(map, "team1")}<span>{map.map}</span>{side(map, "team2")}
+        </li>)}
+      </ul>
+      <p>Most likely score {forecast.mostLikelyScore}.</p>
+      {forecast.explanations.map((reason) => <p key={reason}><LinkedText>{reason}</LinkedText></p>)}
+    </details>
+  );
+}
+
 function SeriesDetailsPage({
   selectedSeries,
   matchHistory: summaryHistory = [],
@@ -527,6 +553,7 @@ function SeriesDetailsPage({
   seasonStore = null,
   tournamentHistory = [],
 }) {
+  const publicSite = Boolean(useContext(SiteLinksContext));
   const [detailEntries,setDetailEntries]=useState({});
   const [detailError,setDetailError]=useState('');
   const [detailRetry,setDetailRetry]=useState(0);
@@ -615,6 +642,12 @@ function viewMapSummary(game) {
   setPage("history-summary");
 }
 
+  if (!selectedSeries && publicSite) return (
+    <div className="site-page mx">
+      <button type="button" className="site-back" onClick={() => setPage(backPage || "tournament")}>Back</button>
+      <h1 className="site-title">No series is open</h1>
+    </div>
+  );
   if (!selectedSeries) {
     return (
       <section>
@@ -1175,6 +1208,75 @@ function getPlayerMapStats(playerName, sideFilter = seriesSideFilter) {
   const mvpPlayerName = seriesMvp?.player.name || null;
   const highestRating = seriesMvp?.rating ?? 0;
   const isHistoricalSeries = ["match-history", "news-feed"].includes(backPage) && Boolean(selectedSeries.winner);
+
+if (publicSite) {
+  const teams = [team1Name, team2Name], bestOf = selectedSeries.bestOf || 3;
+  const winner = selectedSeries.winner?.name || "", leadTeam = winner || team1Name;
+  const flip = leadTeam === team2Name;
+  const saved = seriesMatches.at(-1);
+  const event = selectedSeries.tournamentName || saved?.tournamentName;
+  const lastMap = seriesGames.at(-1)?.map || effectiveVeto?.selectedMaps?.[0];
+  const mvpTeam = teams.find((name, side) => [team1Players, team2Players][side].some((player) => player.name === mvpPlayerName));
+  const played = saved?.completedAt ? formatEventTime(saved.completedAt).split(",")[0] : "";
+  const boards = [[team1Name, sortedTeam1Players], [team2Name, sortedTeam2Players]].filter(([, players]) => players.length);
+  const upcoming = !seriesGames.length;
+  return (
+    <div className="site-page mx">
+      <button type="button" className="site-back" onClick={() => setPage(backPage || "tournament")}>Back</button>
+      <ScoreHero map={lastMap} teams={teams} scores={[currentTeam1Wins, currentTeam2Wins]} winner={winner}>
+        {event && <span><EventLink name={event} id={selectedSeries.tournamentId} /></span>}
+        <span>{selectedSeries.roundName || "Tournament series"}{selectedSeries.matchNumber ? `, match ${selectedSeries.matchNumber}` : ""}</span>
+        <span>Best of {bestOf}{!winner && (upcoming ? ", not played yet" : ", in progress")}</span>
+        {played && <span>{played}</span>}
+        {mvpPlayerName && <span className="mx-mvp"><PlayerFace player={mvpPlayerName} team={mvpTeam} /><span>MVP <PlayerLink name={mvpPlayerName}>{getPlayerDisplayName({ name: mvpPlayerName })}</PlayerLink></span><b>{highestRating.toFixed(2)}</b></span>}
+      </ScoreHero>
+
+      {!upcoming && <ol className="mx-series">{seriesGames.map((game, index) => {
+        const savedMap = resolveSeriesGameMatch(matchHistory, selectedSeries, game);
+        const score = game.scoreUnavailable ? ["–", "–"] : [game.team1Score, game.team2Score];
+        const tied = game.scoreUnavailable || Number(game.team1Score) === Number(game.team2Score);
+        const mapWinner = tied ? game.winner : Number(game.team1Score) > Number(game.team2Score) ? team1Name : team2Name;
+        return <li key={game.completedMatchId || index}><LinkRow className="mx-map on-photo" label={`Open map ${game.gameNumber}, ${game.map || "unknown map"}`} onOpen={() => viewMapSummary(game)}>
+          <MapPhoto map={game.map} />
+          <p><MatchLink id={savedMap?.id}>{game.map || "Unknown map"}</MatchLink><span>{(flip ? [...score].reverse() : score).join("-")}</span></p>
+          <small>{savedMap ? <TeamLink name={mapWinner} /> : "Stats missing"}</small>
+          <LeadChart match={savedMap?.match} team={leadTeam} />
+        </LinkRow></li>;
+      })}</ol>}
+      {!upcoming && <p className="mx-note">Scores and lines are from {leadTeam}’s side. A line climbs with every round they won.</p>}
+
+      {missingDetails && <p role="status" className="mx-note">{detailError || (loadMatchDetails ? "Loading detailed match stats…" : "Round Swing requires detailed match stats.")} {detailError && <button type="button" className="site-button is-quiet" onClick={() => setDetailRetry((n) => n + 1)}>Retry</button>}</p>}
+      {boards.length > 0 && <section>
+        <SectionHead title="Players" />
+        <SideTabs value={seriesSideFilter} onChange={setSeriesSideFilter} label="Side" />
+        {boards.map(([name, players]) => <Scoreboard key={name} team={name} won={name === winner} openId={openPlayerName} onToggle={togglePlayerDetails}
+          rows={players.map((player) => { const totals = getPlayerTotals(player.name); return { id: player.name, player, totals, swing: totals.totalWpa, mvp: player.name === mvpPlayerName }; })}
+          details={({ id, totals }) => <>
+            <Facts items={[["K/D", totals.kdRatio], ["Opening duels", `${totals.openingKills}-${totals.openingDeaths}`], ["Trades", totals.tradeKills], ["Clutches", `${totals.clutchesWon}/${totals.clutchAttempts}`], ["Plants / defuses", `${totals.bombPlants}/${totals.bombDefuses}`], ["Maps", totals.mapsPlayed]]} />
+            <MapLines maps={getPlayerMapStats(id)} />
+          </>} />)}
+      </section>}
+
+      <section>
+        {upsetAnalysis && <p>Before the series, <TeamLink name={winner} /> had a {percent(upsetAnalysis.winnerChance)} chance. Upset score {upsetAnalysis.score} of 10, {upsetAnalysis.label.toLowerCase()}.</p>}
+        {liveSeriesPrediction && <PublicForecast title="Forecast from here" forecast={liveSeriesPrediction} teams={teams} bestOf={bestOf} from={completedSeriesMaps} open />}
+        <PublicForecast title="Forecast before the series" forecast={seriesPrediction} teams={teams} bestOf={bestOf} open={upcoming} />
+        {(effectiveVeto?.steps?.length > 0 || displayedSidePlan.length > 0) && <details open={upcoming || undefined}>
+          <summary>Map veto</summary>
+          <ol className="mx-veto">{(effectiveVeto.steps || []).map((step, index) => <li className={`on-photo is-${step.type}`} key={`${step.map}-${index}`}><MapPhoto map={step.map} /><strong>{step.map}</strong><small>{step.type === "ban" ? "Banned" : step.type === "pick" ? "Picked" : "Decider"}{step.type !== "decider" && step.teamName && <> by <TeamLink name={step.teamName} /></>}</small></li>)}</ol>
+          <ol className="mx-sides">{displayedSidePlan.map((entry) => {
+            const history = entry.history || {}, onMap = history.evidenceScope === "map", rate = Number(onMap ? history.mapCtWinRate : history.overallCtWinRate), count = history.evidenceMatches || 0;
+            return <li key={`${entry.gameNumber}-${entry.map}`}>
+              <strong>Map {entry.gameNumber}, {entry.map}</strong>
+              <p>{entry.ctStartTeamName && entry.tStartTeamName ? <><TeamLink name={entry.ctStartTeamName} /> starts CT, <TeamLink name={entry.tStartTeamName} /> starts T. </> : null}{entry.method === "coin-flip" ? "The decider, so a coin flip sets the sides." : <><TeamLink name={entry.pickedByTeamName} />’s pick, so <TeamLink name={entry.chooserTeamName} /> has choice of side.</>} Teams starting CT won {percent(Number.isFinite(rate) ? rate : .5)} of {count} earlier {count === 1 ? "match" : "matches"}{onMap && ` on ${entry.map}`}{entry.method !== "coin-flip" && `, so ${history.recommendedSide === "TERRORIST" ? "T" : "CT"} was recommended`}.</p>
+            </li>;
+          })}</ol>
+        </details>}
+        <StatGlossary terms={["Rating", "Lineup Edge", "Round Swing", "BO1 protection"]} />
+      </section>
+    </div>
+  );
+}
 
 return (
   <section className={`series-details-page ${isHistoricalSeries ? "historical-series-summary-v246" : ""}`}>
