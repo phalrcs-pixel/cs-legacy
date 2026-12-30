@@ -7,6 +7,8 @@ import {
   calculatePlayerStats,
   finalizePlayerStats,
 } from "../utils/playerStats";
+import { LinkedText, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
+import { buildSiteDirectory } from "../utils/siteLinks.js";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
 import { getCorrectedWinnerSide } from "../utils/sideStats.js";
 import {
@@ -26,6 +28,22 @@ function formatUpdatedAt(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Waiting for update";
   return `Updated ${date.toLocaleTimeString()}`;
+}
+
+const playerNames = (match) => match.players.map((player) => player.name);
+
+// The live page runs on its own, so it links the names in this match straight to the main site.
+function liveLinks(match) {
+  const directory = buildSiteDirectory({ matchHistory: [{ match }], tournament: match.tournamentName ? { name: match.tournamentName } : null });
+  return {
+    pattern: directory.pattern,
+    resolve(type, value) {
+      const item = directory.find(type, value);
+      if (!item || type === "match") return null;
+      return { href: type === "event" ? "/tournament" : `/${type}s/${encodeURIComponent(item)}` };
+    },
+    open: (type, { href }) => window.location.assign(href),
+  };
 }
 
 function getCurrentRound(liveMatch) {
@@ -60,7 +78,7 @@ function PlayerTable({ match, team, currentRound }) {
   return (
     <section className="spectator-team-card">
       <div className="spectator-team-title">
-        <h2>{team.name}</h2>
+        <h2><TeamLink name={team.name} /></h2>
         <span>{players.length} players</span>
       </div>
 
@@ -82,7 +100,7 @@ function PlayerTable({ match, team, currentRound }) {
               const stats = getPlayerDisplayStats(match, player, currentRound);
               return (
                 <tr key={player.id}>
-                  <td><strong>{getPlayerDisplayName(player)}</strong></td>
+                  <td><strong><PlayerLink name={player.name}>{getPlayerDisplayName(player)}</PlayerLink></strong></td>
                   <td>{stats.kills}</td>
                   <td>{stats.assists}</td>
                   <td>{stats.deaths}</td>
@@ -129,7 +147,7 @@ function RoundHistory({ match }) {
                   <span>R{round.number}</span>
                   <small>{side === "TERRORIST" ? "T" : side || "?"}</small>
                 </div>
-                <strong>{winner?.name || "No winner"}</strong>
+                <strong>{winner ? <TeamLink name={winner.name} /> : "No winner"}</strong>
                 <small>{getWinReasonIcon(round.winReason)} {getWinReasonLabel(round.winReason)}</small>
               </div>
             );
@@ -160,11 +178,11 @@ function KillFeed({ round }) {
             <div className="spectator-kill" key={`${index}-${kill.killerName}-${kill.victimName}`}>
               <span className="spectator-kill-index">{index + 1}</span>
               <div>
-                <strong>{kill.killerName}</strong>
-                {kill.assistName && <small> + {kill.assistName}</small>}
+                <strong><PlayerLink name={kill.killerName} /></strong>
+                {kill.assistName && <small> + <PlayerLink name={kill.assistName} /></small>}
               </div>
               <span className="spectator-weapon">{kill.weapon}{kill.headshot ? " · HS" : ""}</span>
-              <strong>{kill.victimName}</strong>
+              <strong><PlayerLink name={kill.victimName} /></strong>
               <div className="spectator-kill-tags">
                 {kill.opening && <span>OPEN</span>}
                 {kill.trade && <span>TRADE</span>}
@@ -192,9 +210,9 @@ function LiveRoundOverview({ match, round }) {
 
       {state.teams.map((team) => (
         <div className="spectator-alive-team-v19" key={team.id}>
-          <span>{team.side === "TERRORIST" ? "T" : team.side || "?"} · {team.name}</span>
+          <span>{team.side === "TERRORIST" ? "T" : team.side || "?"} · <TeamLink name={team.name} /></span>
           <strong>{team.alive}/{team.total} alive</strong>
-          <small>{team.alivePlayers.length ? team.alivePlayers.join(", ") : "No players alive"}</small>
+          <small>{team.alivePlayers.length ? <LinkedText player={playerNames(match)}>{team.alivePlayers.join(", ")}</LinkedText> : "No players alive"}</small>
         </div>
       ))}
 
@@ -202,7 +220,7 @@ function LiveRoundOverview({ match, round }) {
         <span>OPENING DUEL</span>
         <strong>
           {state.openingKill
-            ? `${state.openingKill.killerName} → ${state.openingKill.victimName}`
+            ? <><PlayerLink name={state.openingKill.killerName} /> → <PlayerLink name={state.openingKill.victimName} /></>
             : "Waiting"}
         </strong>
       </div>
@@ -211,7 +229,7 @@ function LiveRoundOverview({ match, round }) {
         <span>TEAM LEADERS</span>
         {leaders.map((leader) => (
           <small key={leader.teamId}>
-            <strong>{getPlayerDisplayName({ name: leader.playerName })}</strong> · {leader.kills}K · {leader.adr.toFixed(1)} ADR
+            <strong><PlayerLink name={leader.playerName}>{getPlayerDisplayName({ name: leader.playerName })}</PlayerLink></strong> · {leader.kills}K · {leader.adr.toFixed(1)} ADR
           </small>
         ))}
       </div>
@@ -238,8 +256,8 @@ function RoundTimeline({ match, round }) {
           <div className={`spectator-timeline-event-v19 ${event.type}`} key={event.id}>
             <time>{event.time || "—"}</time>
             <div>
-              <strong>{event.title}</strong>
-              {event.detail && <small>{event.detail}</small>}
+              <strong><LinkedText player={playerNames(match)}>{event.title}</LinkedText></strong>
+              {event.detail && <small><LinkedText player={playerNames(match)}>{event.detail}</LinkedText></small>}
             </div>
             <div className="spectator-timeline-tags-v19">
               {event.tags.map((tag) => <span key={tag}>{tag}</span>)}
@@ -272,8 +290,8 @@ function MatchAnalysis({ match }) {
               <div key={highlight.id}>
                 <span>{highlight.badge}</span>
                 <div>
-                  <strong>{highlight.title}</strong>
-                  <small>{highlight.detail}</small>
+                  <strong><LinkedText player={highlight.playerName}>{highlight.title}</LinkedText></strong>
+                  <small><LinkedText>{highlight.detail}</LinkedText></small>
                 </div>
               </div>
             ))}
@@ -295,9 +313,9 @@ function MatchAnalysis({ match }) {
               const [left, right] = duel.players;
               return (
                 <div key={duel.key}>
-                  <strong>{left.name}</strong>
+                  <strong><PlayerLink name={left.name} /></strong>
                   <span>{duel.killsByPlayer[left.id] || 0} - {duel.killsByPlayer[right.id] || 0}</span>
-                  <strong>{right.name}</strong>
+                  <strong><PlayerLink name={right.name} /></strong>
                 </div>
               );
             })}
@@ -378,6 +396,7 @@ export default function SpectatorPage({ sessionId }) {
   const liveMatch = receivedMatch?.match?.testMode || receivedMatch?.match?.ratingProtected ? null : receivedMatch;
   const match = liveMatch?.match || null;
   const currentRound = useMemo(() => getCurrentRound(liveMatch), [liveMatch]);
+  const links = useMemo(() => (match ? liveLinks(match) : null), [match]);
 
   if (!match) {
     return (
@@ -402,11 +421,12 @@ export default function SpectatorPage({ sessionId }) {
   const isFinal = liveMatch.status === "completed" || Boolean(match.logTracking?.gameOver);
 
   return (
+    <SiteLinksContext.Provider value={links}>
     <main className="spectator-app">
       <header className="spectator-header">
         <div>
           <a href="/" className="spectator-brand spectator-brand-link">← CS LEGACY · SPECTATOR</a>
-          <h1>{match.matchName || `${match.teams[0].name} vs ${match.teams[1].name}`}</h1>
+          <h1><LinkedText>{match.matchName || `${match.teams[0].name} vs ${match.teams[1].name}`}</LinkedText></h1>
           <p>{match.map || "Map not selected"}</p>
         </div>
         <div className="spectator-status-block">
@@ -422,7 +442,7 @@ export default function SpectatorPage({ sessionId }) {
 
       <section className="spectator-score-card">
         <div className="spectator-score-team left">
-          <span>{match.teams[0].name}</span>
+          <span><TeamLink name={match.teams[0].name} /></span>
           <strong>{score.team1}</strong>
         </div>
         <div className="spectator-score-center">
@@ -431,7 +451,7 @@ export default function SpectatorPage({ sessionId }) {
         </div>
         <div className="spectator-score-team right">
           <strong>{score.team2}</strong>
-          <span>{match.teams[1].name}</span>
+          <span><TeamLink name={match.teams[1].name} /></span>
         </div>
       </section>
 
@@ -457,5 +477,6 @@ export default function SpectatorPage({ sessionId }) {
         Read-only live view · Stats are relayed from the CS Match Tracker companion and backend.
       </footer>
     </main>
+    </SiteLinksContext.Provider>
   );
 }

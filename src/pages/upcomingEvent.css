@@ -1,0 +1,12 @@
+.upcoming-event { text-align: left; }
+.upcoming-event .upcoming-back { width: auto; }
+.upcoming-event header { margin: 22px 0 20px; }
+.upcoming-event h1 { margin: 0; font-family: "Arial Black", Impact, system-ui, sans-serif; font-size: clamp(32px, 7vw, 56px); line-height: 1; letter-spacing: -.04em; text-align: left; text-wrap: balance; }
+.upcoming-event header p { margin: 12px 0 0; color: var(--text-secondary); font-size: 16px; text-align: left; }
+.upcoming-event h2 { margin: 32px 0 12px; font-size: 22px; text-align: left; }
+.upcoming-facts { display: flex; flex-wrap: wrap; gap: 14px 40px; margin: 0; }
+.upcoming-facts dt { color: var(--text-secondary); font-size: 14px; } .upcoming-facts dd { margin: 2px 0 0; font-size: 22px; font-weight: 800; }
+.upcoming-event ul { margin: 0; padding: 0; list-style: none; }
+.upcoming-event li { display: flex; align-items: baseline; gap: 6px 16px; padding: 13px 0; border-top: 1px solid var(--border); font-size: 16px; } .upcoming-event li span { color: var(--text-secondary); }
+.upcoming-teams li { flex-wrap: wrap; justify-content: space-between; } .upcoming-teams strong { font-size: 18px; }
+.upcoming-open b { flex: none; min-width: 34px; color: var(--gold); font-size: 22px; font-variant-numeric: tabular-nums; }

@@ -1,6 +1,7 @@
 // This file exports slide builders, so its small local components cannot fast refresh.
 /* oxlint-disable react/only-export-components */
-import { Action, Count, Figure, Figures, Lead, Note, Rows } from "./parts.jsx";
+import { EventLink, LinkedText, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { Action, Count, Figure, Figures, Fit, Lead, letter, widest, Note, Rows } from "./parts.jsx";
 import "./personal.css";
 
 // ---------- words and numbers ----------
@@ -22,14 +23,6 @@ const splitYear = (name) => {
   const found = /^(.*\S)\s+(\d{4})$/.exec(name);
   return found ? { club: found[1], year: found[2] } : { club: name, year: "" };
 };
-
-// Rough Arial Black widths, so one long word never leaves the slide.
-const letter = (char) => (/[iljtfrI.|' -]/.test(char) ? 0.46 : /[mwMW@]/.test(char) ? 1.02 : /[A-Z]/.test(char) ? 0.82 : 0.69);
-const widest = (text) => Math.max(...String(text).split(/\s+/).map((word) => [...word].reduce((sum, char) => sum + letter(char), 0)));
-function Fit({ children, max = 80, share = 100, className = "", d = 0, as: Tag = "h2" }) {
-  const size = Math.min(40, (share / widest(children)) * 0.98).toFixed(1);
-  return <Tag className={`wp-fit w-in ${className}`} style={{ "--fit": `min(${max}px, ${size}cqw)`, "--d": d }}>{children}</Tag>;
-}
 
 const slide = (id, theme, seconds, content) => ({ id, theme, seconds, content: <div className={`wp wp-${id}`}>{content}</div> });
 
@@ -178,10 +171,10 @@ export function buildPlayerSlides(data, key, actions) {
     <Lead>{best.won ? "Their best game" : "Their best game, and it still ended in a loss"}</Lead>
     <div className="wp-match w-in" style={{ "--d": 1 }}>
       <p className="wp-match-rating"><strong>{best.rating.toFixed(2)}</strong><span>rating</span></p>
-      <p className="wp-match-score"><b>{ownScore(best)}</b><span>{best.won ? "Won" : "Lost"} on {best.map}</span><span>vs {best.opponent}</span></p>
+      <p className="wp-match-score"><b>{ownScore(best)}</b><span>{best.won ? "Won" : "Lost"} on {best.map}</span><span>vs <TeamLink name={best.opponent} /></span></p>
       <dl>{[["Kills", best.kills], ["Deaths", best.deaths], ["ADR", best.adr.toFixed(1)]].map(([term, value]) => <div key={term}><dt>{term}</dt><dd>{value}</dd></div>)}</dl>
     </div>
-    <Note>{place(best)}. {best.date}.</Note>
+    <Note><LinkedText>{place(best)}</LinkedText>. {best.date}.</Note>
     {player.matchId && <Action onClick={() => actions.openMatch(player.matchId)}>Open the match</Action>}
   </>));
 
@@ -193,7 +186,7 @@ export function buildPlayerSlides(data, key, actions) {
   if (personal) {
     slides.push(slide("duels", "ink", 7, <>
       <p className="wp-say w-in">It was personal</p>
-      <Lead>Nobody died to them more than {victim.name}. And nobody killed them more than {victim.name}.</Lead>
+      <Lead>Nobody died to them more than <PlayerLink name={victim.key}>{victim.name}</PlayerLink>. And nobody killed them more than {victim.name}.</Lead>
       <div className="wp-versus w-in" style={{ "--d": 2 }}><div><strong>{num(victim.kills)}</strong><span>kills</span></div><div><strong>{num(nemesis.kills)}</strong><span>deaths</span></div></div>
       {duel(true, victim, 3)}
       <Note>{victim.label}</Note>
@@ -202,12 +195,12 @@ export function buildPlayerSlides(data, key, actions) {
     slides.push(slide("duels", "ink", 8, <>
       {victim && <section>
         <Lead>Favourite victim</Lead>
-        <p className="wp-times w-in"><strong>{num(victim.kills)}</strong><span>{victim.kills === 1 ? "kill" : "kills"} on {victim.name}<small>{victim.label}</small></span></p>
+        <p className="wp-times w-in"><strong>{num(victim.kills)}</strong><span>{victim.kills === 1 ? "kill" : "kills"} on <PlayerLink name={victim.key}>{victim.name}</PlayerLink><small>{victim.label}</small></span></p>
         {duel(true, victim, 1)}
       </section>}
       {nemesis && <section>
         <Lead>Nemesis</Lead>
-        <p className="wp-times wp-times-bad w-in" style={{ "--d": 3 }}><strong>{num(nemesis.kills)}</strong><span>{nemesis.kills === 1 ? "death" : "deaths"} to {nemesis.name}<small>{nemesis.label}</small></span></p>
+        <p className="wp-times wp-times-bad w-in" style={{ "--d": 3 }}><strong>{num(nemesis.kills)}</strong><span>{nemesis.kills === 1 ? "death" : "deaths"} to <PlayerLink name={nemesis.key}>{nemesis.name}</PlayerLink><small>{nemesis.label}</small></span></p>
         {duel(false, nemesis, 4)}
       </section>}
     </>));
@@ -242,7 +235,7 @@ export function buildPlayerSlides(data, key, actions) {
   if (player.trophies.length || honours.length) {
     slides.push(slide("honours", "sand", 8, <>
       <p className="wp-say w-in">{player.trophies.length ? count(player.trophies.length, "trophy", "trophies") : "For the shelf"}</p>
-      {player.trophies.length > 0 && <ul className="wp-shelf">{player.trophies.map((event, index) => <li key={event} className="w-in" style={{ "--d": index + 1 }}><Cup /><b>{event}</b></li>)}</ul>}
+      {player.trophies.length > 0 && <ul className="wp-shelf">{player.trophies.map((event, index) => <li key={event} className="w-in" style={{ "--d": index + 1 }}><Cup /><b><EventLink name={event} /></b></li>)}</ul>}
       {honours.length > 0 && <ul className={`wp-medals wp-medals-${honours.length}`}>{honours.map(([value, one, many], index) => <li key={one} className="w-in" style={{ "--d": index + 3 }}><strong>{num(value)}</strong><span>{value === 1 ? one : many}</span></li>)}</ul>}
     </>));
   }
@@ -262,7 +255,7 @@ export function buildPlayerSlides(data, key, actions) {
     ["Best map", map.map], ["Weapon", weapon.name],
   ]}>
     <Action onClick={() => actions.openTeam(player.team)}>See {player.team}</Action>
-    <Action onClick={() => actions.openPicker()}>Pick someone else</Action>
+    <Action onClick={() => actions.openPage("player", player.key)}>Full profile</Action>
   </Card>));
   return slides;
 }
@@ -316,15 +309,15 @@ export function buildTeamSlides(data, name, actions) {
   if (trophies.length) {
     slides.push(slide("team-trophies", "sand", 7, <>
       <p className="wp-say w-in">{trophies.length === 1 ? "They won the whole thing" : `${trophies.length} trophies in one year`}</p>
-      <ul className="wp-podium">{trophies.map((event, index) => <li key={event} className="w-in" style={{ "--d": index + 1 }}><Cup /><b>{event}</b></li>)}</ul>
+      <ul className="wp-podium">{trophies.map((event, index) => <li key={event} className="w-in" style={{ "--d": index + 1 }}><Cup /><b><EventLink name={event} /></b></li>)}</ul>
       <Note>{trophies.length === 1 ? "Champions. Dust the shelf." : "They are going to need a bigger shelf."}</Note>
     </>));
   } else if (bestWin) {
     slides.push(slide("team-win", "sand", 7, <>
       <Lead>Their biggest win</Lead>
       <p className="wp-giant w-in" style={{ "--d": 1 }}><strong>{bestWin.score}</strong><span>on {bestWin.map}</span></p>
-      <Fit max={38} d={2} as="p">{`vs ${bestWin.opponent}`}</Fit>
-      <Note>{place(bestWin)}. {bestWin.date}.</Note>
+      <Fit max={38} d={2} as="p" link={<LinkedText>{`vs ${bestWin.opponent}`}</LinkedText>}>{`vs ${bestWin.opponent}`}</Fit>
+      <Note><LinkedText>{place(bestWin)}</LinkedText>. {bestWin.date}.</Note>
       {bestWin.id && <Action onClick={() => actions.openMatch(bestWin.id)}>Open the match</Action>}
     </>));
   }
@@ -375,7 +368,7 @@ export function buildTeamSlides(data, name, actions) {
     ...(top ? [["Top rated", top.name], ["Rating", top.rating.toFixed(2)]] : []),
   ]}>
     {top && <Action onClick={() => actions.openPlayer(top.key)}>See {top.name}</Action>}
-    <Action onClick={() => actions.openPicker()}>Pick someone else</Action>
+    <Action onClick={() => actions.openPage("team", team.name)}>Team page</Action>
   </Card>));
   return slides;
 }

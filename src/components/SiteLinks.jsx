@@ -30,15 +30,23 @@ export const PlayerLink = ({ name, className, children }) => <SiteLink type="pla
 export const EventLink = ({ name, id, className, children }) => <SiteLink type="event" value={id || name} className={className}>{children ?? name}</SiteLink>;
 export const MatchLink = ({ id, className, children }) => <SiteLink type="match" value={id} className={className}>{children}</SiteLink>;
 
+// Where a whole name starts in a text, never the middle of a longer one.
+const wordAt = (text, name) => (name ? text.search(new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "u")) : -1);
+
 // Links the team and tournament names inside a sentence, such as "NAVI 2021 vs Spirit 2026".
-// Player names could be ordinary words ("rain"), so only the player given is linked.
+// Player names could be ordinary words ("rain"), so only the player or players given are linked.
 export function LinkedText({ children, player }) {
   const links = useContext(SiteLinksContext);
   const text = String(children ?? "");
   if (!links?.pattern) return text;
-  const shown = player && links.resolve("player", player) ? getPlayerDisplayName({ name: player }) : "";
-  const at = shown ? text.indexOf(shown) : -1;
-  if (at >= 0) return <><LinkedText>{text.slice(0, at)}</LinkedText><PlayerLink name={player}>{shown}</PlayerLink><LinkedText>{text.slice(at + shown.length)}</LinkedText></>;
+  const first = [].concat(player || []).filter((name) => links.resolve("player", name))
+    .flatMap((name) => [name, getPlayerDisplayName({ name })].map((shown) => ({ name, shown, at: wordAt(text, shown) })))
+    .filter((found) => found.at >= 0).sort((a, b) => a.at - b.at || b.shown.length - a.shown.length)[0];
+  if (first) return <>
+    <LinkedText>{text.slice(0, first.at)}</LinkedText>
+    <PlayerLink name={first.name}>{first.shown}</PlayerLink>
+    <LinkedText player={player}>{text.slice(first.at + first.shown.length)}</LinkedText>
+  </>;
   return text.split(links.pattern).map((part, index) => {
     if (index % 2 === 0) return part;
     return links.resolve("team", part) ? <TeamLink key={index} name={part} /> : <EventLink key={index} name={part} />;

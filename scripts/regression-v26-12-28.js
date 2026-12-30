@@ -18,8 +18,24 @@ assert.deepEqual("NAVI 2021 wins CS Legacy World Championship".split(directory.p
 assert.equal("NAVIgate".split(directory.pattern).length, 1, "part of a word is not a name");
 assert.equal(buildSiteDirectory({}).pattern, null);
 
+// Teams were renamed, but old match titles keep the name they were saved with.
+{
+  const old = (id, matchName, team1Name, team2Name) => ({ id, matchName, team1Name, team2Name, match: { teams: [{ name: team1Name }, { name: team2Name }] } });
+  const names = buildSiteDirectory({ matchHistory: [
+    old("a", "MLT - Grand Final - Astralis Prime vs Vitality - Map 3", "Astralis 2018", "Vitality 2026"),
+    old("b", "Cup - Final - Shared vs Vitality", "NiP 2014", "Vitality 2026"), old("c", "Cup - Final - Shared vs Vitality", "NiP 2026", "Vitality 2026"),
+    old("d", "Legacy vs Spirit", "Legacy 2026", "Spirit 2026"),
+  ], seasonStore: { futureTournaments: [{ id: "next", name: "Season Finals", status: "Announced" }, { id: "off", name: "Dropped Cup", status: "Cancelled" }, { id: "planned", name: "Played Cup", status: "Field Locked" }] }, tournamentHistory: [{ id: "played", name: "Played Cup" }] });
+  assert.equal(names.find("team", "Astralis Prime"), "Astralis 2018");
+  assert.equal(names.find("team", "Shared"), null, "a name two teams have used is not guessed");
+  assert.equal("CS Legacy beat 2023 · Spirit".split(names.pattern).length, 1, "the site name and line-up labels are not teams");
+  assert.equal(names.find("event", "Season Finals").upcoming, true);
+  assert.equal(names.find("event", "Dropped Cup"), null);
+  assert.equal(names.find("event", "planned").id, "played", "a played event replaces its announcement");
+}
+
 // A link inside a button is invalid and cannot be tapped reliably: such rows use LinkRow.
-for (const folder of ["pages", "top20"]) for (const file of fs.readdirSync(new URL(`../src/${folder}/`, import.meta.url)).filter((name) => name.endsWith(".jsx"))) {
+for (const folder of ["pages", "top20", "wrapped"]) for (const file of fs.readdirSync(new URL(`../src/${folder}/`, import.meta.url)).filter((name) => name.endsWith(".jsx"))) {
   const source = fs.readFileSync(new URL(`../src/${folder}/${file}`, import.meta.url), "utf8").replace(/<button\b[^<]*?\/>/g, "");
   for (const block of source.match(/<button\b[\s\S]*?<\/button>/g) || []) assert.ok(!/<(TeamLink|PlayerLink|MatchLink|EventLink|LinkedText)\b/.test(block), `${file} has a link inside a button`);
 }

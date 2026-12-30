@@ -12,7 +12,7 @@ export default function Top20Page({ place, setPlace, onHome, onOpenPlayer, onOpe
     return () => { gone = true; };
   }, []);
 
-  const player = data && (data.players.find((item) => item.place === place) || data.players[0]);
+  const player = data && (data.players.find((item) => item.place === place) || data.players.at(-1));
   const show = (value) => { setPlace(value); cardRef.current?.scrollIntoView({ block: "start", behavior: "instant" }); };
 
   return (
@@ -21,20 +21,21 @@ export default function Top20Page({ place, setPlace, onHome, onOpenPlayer, onOpe
       <header className="t20p-head">
         <h1>Top 20 players of 2026</h1>
         <p>Pick a player to see their year.</p>
+        <button type="button" className="t20p-play" onClick={() => setPlace(null)}>Play the countdown</button>
       </header>
 
       {failed && <p className="t20p-failed" role="alert">The Top 20 could not load. Check your connection and try again.</p>}
       {player && <div ref={cardRef} className="t20p-card">
         <Top20Card key={player.place} player={player} year={data.year} onOpenPlayer={onOpenPlayer} onOpenTeam={onOpenTeam} onOpenMatch={onOpenMatch} />
-        <nav className="t20p-step" aria-label="Previous and next player">
-          <button type="button" className="secondary-button" disabled={player.place === 1} onClick={() => show(player.place - 1)}>{player.place === 1 ? "Top of the list" : `← #${player.place - 1} ${data.players[player.place - 2].name}`}</button>
-          <button type="button" className="secondary-button" disabled={player.place === 20} onClick={() => show(player.place + 1)}>{player.place === 20 ? "End of the list" : `#${player.place + 1} ${data.players[player.place].name} →`}</button>
+        <nav className="t20p-step" aria-label="Next and previous player">
+          <button type="button" className="secondary-button" disabled={player.place === 20} onClick={() => show(player.place + 1)}>{player.place === 20 ? "Start of the list" : `← #${player.place + 1} ${data.players[player.place].name}`}</button>
+          <button type="button" className="secondary-button" disabled={player.place === 1} onClick={() => show(player.place - 1)}>{player.place === 1 ? "That is number one" : `#${player.place - 1} ${data.players[player.place - 2].name} →`}</button>
         </nav>
       </div>}
 
       {data && <section className="t20p-list" aria-label="All 20 players">
         <h2>The full list</h2>
-        <ol>{data.players.map((item) => <li key={item.place}>
+        <ol>{[...data.players].reverse().map((item) => <li key={item.place}>
           <button type="button" className={item === player ? "is-open" : ""} aria-current={item === player ? "true" : undefined} onClick={() => show(item.place)}><b>#{item.place}</b><span><strong>{item.name}</strong><small>{item.team}</small></span></button>
         </li>)}</ol>
       </section>}

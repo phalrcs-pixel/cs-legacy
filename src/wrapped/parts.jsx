@@ -40,3 +40,12 @@ export function Rows({ rows }) {
   })}</ol>;
 }
 export const Action = ({ children, onClick }) => <button type="button" className="w-action w-in" onClick={onClick}>{children}</button>;
+
+// Rough Arial Black widths, so one long word never leaves the slide.
+export const letter = (char) => (/[iljtfrI.|' -]/.test(char) ? 0.46 : /[mwMW@]/.test(char) ? 1.02 : /[A-Z]/.test(char) ? 0.82 : 0.69);
+export const widest = (text) => Math.max(...String(text).split(/\s+/).map((word) => [...word].reduce((sum, char) => sum + letter(char), 0)));
+// `link` shows the same words with links in them.
+export function Fit({ children, link, max = 80, share = 100, className = "", d = 0, as: Tag = "h2" }) {
+  const size = Math.min(40, (share / widest(children)) * 0.98).toFixed(1);
+  return <Tag className={`wp-fit w-in ${className}`} style={{ "--fit": `min(${max}px, ${size}cqw)`, "--d": d }}>{link || children}</Tag>;
+}

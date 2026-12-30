@@ -47,3 +47,6 @@
 .w-picker-body input::placeholder { color: inherit; opacity: .65; }
 .w-picker-body li button { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--w-line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .w-picker-body li small { opacity: .75; text-align: right; }
+.w-stage .site-link { text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); } .w-stage .site-link:hover { color: inherit; text-decoration-color: currentColor; }
+.w-stage .site-link:focus-visible { outline-color: var(--w-accent); }
+.w-bars:has(> :nth-child(30)) { gap: 2px; }

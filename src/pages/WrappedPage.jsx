@@ -1,73 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { SiteLinksContext } from "../components/SiteLinks.jsx";
 import { buildLeagueSlides } from "../wrapped/leagueSlides.jsx";
 import { buildPlayerSlides, buildTeamSlides } from "../wrapped/personalSlides.jsx";
-import "../wrapped/wrapped.css";
-
-const HOLD_MS = 220;
-
-function Story({ title, slides, onExit, onPicker }) {
-  const [index, setIndex] = useState(0);
-  const [held, setHeld] = useState(false);
-  const [stopped, setStopped] = useState(() => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches));
-  const [hidden, setHidden] = useState(document.hidden);
-  const press = useRef(null);
-  const slide = slides[index];
-  const paused = held || stopped || hidden;
-  const go = useCallback((step) => setIndex((now) => Math.max(0, Math.min(slides.length - 1, now + step))), [slides.length]);
-
-  useEffect(() => {
-    const onKey = (event) => {
-      if (event.key === "Escape") onExit();
-      if (event.target.closest?.("button, input") && (event.key === " " || event.key === "Enter")) return;
-      if (event.key === "ArrowRight") go(1);
-      if (event.key === "ArrowLeft") go(-1);
-      if (event.key === " ") { event.preventDefault(); setStopped((now) => !now); }
-    };
-    const onVisibility = () => setHidden(document.hidden);
-    window.addEventListener("keydown", onKey);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => { window.removeEventListener("keydown", onKey); document.removeEventListener("visibilitychange", onVisibility); };
-  }, [go, onExit]);
-
-  function down(event) {
-    if (event.target.closest("button, input, a")) return;
-    press.current = { at: Date.now(), x: event.clientX, y: event.clientY };
-    setHeld(true);
-  }
-  function up(event) {
-    const start = press.current;
-    press.current = null;
-    setHeld(false);
-    if (!start) return;
-    const moved = event.clientX - start.x;
-    if (Math.abs(moved) > 45) { go(moved < 0 ? 1 : -1); return; }
-    if (Date.now() - start.at > HOLD_MS || Math.abs(event.clientY - start.y) > 20) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    go(event.clientX - box.left < box.width * 0.33 ? -1 : 1);
-  }
-
-  return (
-    <section className={`w-story w-theme-${slide.theme} ${paused ? "w-paused" : ""}`} aria-roledescription="story" aria-label={title}>
-      <div className="w-bars" aria-hidden="true">
-        {slides.map((item, position) => (
-          <span key={item.id} className={position < index ? "done" : position === index ? "now" : ""}>
-            {/* The bar's own animation is the timer, so pausing one pauses both. */}
-            <i style={{ "--s": `${item.seconds || 6}s` }} onAnimationEnd={position === index ? () => go(1) : undefined} />
-          </span>
-        ))}
-      </div>
-      <div className="w-top">
-        <span>{title}</span>
-        <button type="button" onClick={() => setStopped((now) => !now)}>{stopped ? "Play" : "Pause"}</button>
-        <button type="button" onClick={onPicker}>Find</button>
-        <button type="button" onClick={onExit}>Close</button>
-      </div>
-      <div className="w-slide" key={slide.id} aria-live="polite" onPointerDown={down} onPointerUp={up} onPointerCancel={() => { press.current = null; setHeld(false); }}>
-        {slide.content}
-      </div>
-    </section>
-  );
-}
+import { Stage, Story } from "../wrapped/Story.jsx";
 
 function Picker({ data, actions, onExit }) {
   const [query, setQuery] = useState("");
@@ -95,14 +30,13 @@ function Picker({ data, actions, onExit }) {
 
 // story: { type: "league" | "player" | "team" | "find", key? }
 export default function WrappedPage({ story, setStory, onExit, onOpenMatch }) {
+  const site = useContext(SiteLinksContext);
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let gone = false;
     import("../data/wrapped2026.json").then((file) => { if (!gone) setData(file.default); }).catch(() => { if (!gone) setFailed(true); });
-    const before = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { gone = true; document.body.style.overflow = before; };
+    return () => { gone = true; };
   }, []);
 
   const actions = useMemo(() => ({
@@ -111,7 +45,24 @@ export default function WrappedPage({ story, setStory, onExit, onOpenMatch }) {
     openPicker: () => setStory({ type: "find" }),
     openLeague: () => setStory({ type: "league" }),
     openMatch: onOpenMatch,
+    openPage: (type, name) => window.location.assign(`/${type}s/${encodeURIComponent(name)}`),
   }), [setStory, onOpenMatch]);
+
+  // Inside Wrapped a player or team name opens their own story. Everything else opens its page.
+  const links = useMemo(() => {
+    const storyKey = (type, value) => {
+      if (type === "player") return [value, String(value).toLowerCase()].find((key) => Object.hasOwn(data?.players || {}, key));
+      return type === "team" && Object.hasOwn(data?.teams || {}, value) ? value : undefined;
+    };
+    return {
+      pattern: site?.pattern,
+      resolve(type, value) {
+        const key = storyKey(type, value);
+        return key ? { story: { type, key }, href: `/wrapped/${type}/${encodeURIComponent(key)}` } : site?.resolve(type, value);
+      },
+      open: (type, target) => (target.story ? setStory(target.story) : site.open(type, target)),
+    };
+  }, [data, setStory, site]);
 
   const view = useMemo(() => {
     if (!data) return null;
@@ -122,12 +73,14 @@ export default function WrappedPage({ story, setStory, onExit, onOpenMatch }) {
   }, [data, story, actions]);
 
   return (
-    <div className="w-stage" role="dialog" aria-modal="true" aria-label="2026 Wrapped">
+    <SiteLinksContext.Provider value={links}>
+    <Stage label="2026 Wrapped">
       {!data
         ? <div className="w-loading"><p>{failed ? "Wrapped could not load. Check your connection and try again." : "Loading 2026…"}</p><button type="button" className="w-action" onClick={onExit}>Back to the site</button></div>
         : view?.slides.length
           ? <Story key={`${story.type}:${story.key || ""}`} title={view.title} slides={view.slides} onExit={onExit} onPicker={actions.openPicker} />
           : <Picker data={data} actions={actions} onExit={onExit} />}
-    </div>
+    </Stage>
+    </SiteLinksContext.Provider>
   );
 }

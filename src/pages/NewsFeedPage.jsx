@@ -454,6 +454,7 @@ teamName,
         type: highlight.type,
         date: savedMatch.completedAt,
         headline: highlight.title,
+        linkPlayers: highlight.playerName ? [highlight.playerName] : [],
         description:
           `${savedMatch.matchName || "Match"} • ${highlight.detail}` +
           `${savedMatch.map ? ` • ${savedMatch.map}` : ""}`,
@@ -620,6 +621,7 @@ tournament,
           headline:
             `${newsPlayerLabel(tournament.mvp)} named MVP of ` +
             `${tournament.name}`,
+          linkPlayers: [tournament.mvp.name],
           description:
             `${formatNewsRating(tournament.mvp.rating)} Rating • ` +
             `${formatNewsCount(tournament.mvp.kills)} Kills`,
@@ -643,6 +645,7 @@ tournament,
           headline:
             `${tournament.name} All-Star Team announced`,
           description: names,
+          linkPlayers: tournament.allStarTeam.map((player) => player.name),
 target: "tournament",
 tournament,
         });
@@ -888,11 +891,11 @@ return (
               </span>
 
               <h2>
-                <LinkedText player={topHeadline.playerName}>{topHeadline.headline}</LinkedText>
+                <LinkedText player={topHeadline.linkPlayers || topHeadline.playerName}>{topHeadline.headline}</LinkedText>
               </h2>
 
               <p>
-                <LinkedText>{topHeadline.description}</LinkedText>
+                <LinkedText player={topHeadline.linkPlayers}>{topHeadline.description}</LinkedText>
               </p>
 
               {topHeadline.date && (
@@ -964,11 +967,11 @@ return (
                       </span>
 
                       <h2>
-                        <LinkedText player={news.playerName}>{news.headline}</LinkedText>
+                        <LinkedText player={news.linkPlayers || news.playerName}>{news.headline}</LinkedText>
                       </h2>
 
                       <p>
-                        <LinkedText>{news.description}</LinkedText>
+                        <LinkedText player={news.linkPlayers}>{news.description}</LinkedText>
                       </p>
 
                       {news.date && (

@@ -9,7 +9,7 @@ function Events({ names }) {
   return <ul className="t20-events">{names.map((name) => <li key={name}><EventLink name={name} /></li>)}</ul>;
 }
 
-// The player's own seven stats as a shape inside a crosshair. Halfway out is average.
+// The player's own seven stats as a shape, each corner named with its number. The dashed ring is average.
 function StatShape({ bars }) {
   const point = (index, reach) => {
     const angle = (index / bars.length) * 2 * Math.PI - Math.PI / 2;
@@ -18,13 +18,18 @@ function StatShape({ bars }) {
   const ordered = [bars.at(-1), ...bars.slice(0, -1)]; // Rating points straight up.
   const points = ordered.map((bar, index) => point(index, 12 + bar.fill * 0.6));
   return (
-    <svg className="t20-shape" viewBox="0 0 200 200">
+    <svg className="t20-shape" viewBox="-66 -14 332 230">
       <circle className="t20-shape-rim" cx="100" cy="100" r="72" />
       {ordered.map((bar, index) => { const [x, y] = point(index, 72); return <line key={bar.label} className="t20-shape-spoke" x1="100" y1="100" x2={x} y2={y} />; })}
       <polygon className="t20-shape-fill" points={points.map((pair) => pair.join(",")).join(" ")} />
       <circle className="t20-shape-average" cx="100" cy="100" r="42" />
-      <path className="t20-shape-cross" d="M100 0V20M100 180V200M0 100H20M180 100H200" />
       {points.map(([x, y], index) => <circle key={ordered[index].label} className={index ? "t20-shape-dot" : "t20-shape-dot is-rating"} cx={x} cy={y} r={index ? 2.5 : 4.5} />)}
+      {ordered.map((bar, index) => {
+        const [x, y] = point(index, 82).map(Number);
+        const side = Math.abs(x - 100) < 12 ? "middle" : x > 100 ? "start" : "end";
+        const top = index === 0 ? y - 16 : y > 160 ? y + 6 : y - 4;
+        return <text key={bar.label} className={index ? undefined : "is-rating"} x={x} y={top} textAnchor={side}>{bar.label}<tspan x={x} dy="16">{show(bar)}</tspan></text>;
+      })}
     </svg>
   );
 }
@@ -38,7 +43,7 @@ export default function Top20Card({ player, year, onOpenPlayer, onOpenTeam, onOp
         <div className={place > 9 ? "t20-poster is-long" : "t20-poster"} aria-hidden="true">
           {era && <div className="t20-era"><span>{era.slice(0, 2)}</span><span>{era.slice(2)}</span></div>}
           <StatShape bars={bars} />
-          <p className="t20-key">Shape of the seven personal stats. The dashed ring is average.</p>
+          <p className="t20-key">Each corner is one stat, and further out is better. The dashed ring is the average qualified player.</p>
           <div className="t20-place"><span>#{place}</span></div>
         </div>
 

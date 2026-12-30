@@ -20,14 +20,14 @@
 .t20-place { position: absolute; bottom: 10px; left: 16px; overflow: hidden; color: var(--t20-gold); font: 900 var(--t20-number)/1 var(--t20-display); font-synthesis: none; letter-spacing: -.02em; }
 .t20-place span { display: block; animation: t20-arrive .55s cubic-bezier(.2, .8, .2, 1) backwards; }
 .t20-poster.is-long { --t20-number: 122px; } .is-long .t20-place { bottom: 30px; }
-.t20-era, .t20-key { display: none; }
-.t20-shape { position: absolute; top: 36px; right: 12px; width: 112px; height: 112px; }
+.t20-key, .t20-shape { display: none; } /* Too small to label here; the stat bars below show the same numbers. */
+.t20-era { position: absolute; right: 16px; bottom: 14px; color: #2c4a80; font: 900 72px/.88 var(--t20-display); font-synthesis: none; text-align: right; } .t20-era span { display: block; }
 .t20-shape * { vector-effect: non-scaling-stroke; }
 .t20-shape-rim { fill: none; stroke: #48628f; stroke-width: 1.5; }
 .t20-shape-spoke { stroke: #2f4875; }
 .t20-shape-fill { fill: var(--t20-blue); fill-opacity: .6; stroke: #8fabff; stroke-width: 2; }
 .t20-shape-average { fill: none; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 4 4; }
-.t20-shape-cross { stroke: #f3f6fa; stroke-width: 3; }
+.t20-shape text { fill: #dbe4f2; font: 14px Arial, sans-serif; } .t20-shape tspan { fill: #fff; font-weight: 700; } .t20-shape .is-rating, .t20-shape .is-rating tspan { fill: var(--t20-gold); font-weight: 700; }
 .t20-shape-dot { fill: #fff; } .t20-shape-dot.is-rating { fill: var(--t20-gold); }
 
 .t20-card .t20-head { padding-top: 16px; }
@@ -71,21 +71,21 @@
 
 @container (min-width: 560px) {
   .t20-grid > :not(.t20-poster) { padding: 0 28px 32px; }
-  .t20-poster { height: 230px; } .t20-poster, .t20-poster.is-long { --t20-number: 210px; } .t20-place, .is-long .t20-place { bottom: 10px; left: 26px; } .t20-shape { top: 20px; right: 28px; width: 190px; height: 190px; }
+  .t20-poster { height: 230px; } .t20-poster, .t20-poster.is-long { --t20-number: 210px; } .t20-place, .is-long .t20-place { bottom: 10px; left: 26px; } .t20-era { right: 28px; font-size: 118px; }
   .t20-podium { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; } .t20-step { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; }
   .t20-notable ul, .t20-best { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .t20-bars { --t20-label: 112px; --t20-value: 66px; }
 }
 @container (min-width: 820px) {
-  .t20-grid { grid-template-columns: minmax(0, 1fr) clamp(280px, 32cqi, 370px); grid-template-rows: auto auto 1fr; }
+  .t20-grid { grid-template-columns: minmax(0, 1fr) clamp(320px, 36cqi, 420px); grid-template-rows: auto auto 1fr; }
   .t20-grid > :not(.t20-poster) { padding: 0 32px 30px; }
   .t20-head, .t20-honours, .t20-stats { grid-column: 1; }
-  .t20-card .t20-head { padding-top: 24px; } .t20-card .t20-head .t20-name { font-size: clamp(60px, calc((66cqi - 64px) / (var(--t20-letters) * .57)), 124px); }
+  .t20-card .t20-head { padding-top: 24px; } .t20-card .t20-head .t20-name { font-size: clamp(60px, calc((62cqi - 64px) / (var(--t20-letters) * .57)), 124px); }
   .t20-notable, .t20-best { grid-column: 1 / -1; } .t20-card .t20-notable { padding-top: 28px; border-top: 1px solid var(--t20-line); }
   .t20-poster { --t20-number: min(24cqi, 280px); grid-column: 2; grid-row: 1 / 4; height: auto; } .t20-poster.is-long { --t20-number: min(18.6cqi, 216px); }
-  .t20-era { position: absolute; bottom: 60px; left: 50%; display: grid; transform: translateX(-50%); color: #1d3359; font: 900 min(26cqi, 300px)/.94 var(--t20-display); font-synthesis: none; }
-  .t20-shape { top: calc(var(--t20-number) + 56px); right: 7%; width: 86%; height: auto; }
-  .t20-key { position: absolute; right: 24px; bottom: 18px; left: 24px; display: block; color: var(--t20-soft); font-size: 13px; }
+  .t20-era { display: none; }
+  .t20-shape { position: absolute; top: calc(var(--t20-number) + 48px); right: 0; display: block; width: 100%; height: auto; }
+  .t20-key { position: absolute; top: calc(var(--t20-number) + 48px + 25cqi + 24px); right: 24px; left: 24px; display: block; color: var(--t20-soft); font-size: 14px; }
   .t20-place, .is-long .t20-place { top: 18px; right: 0; bottom: auto; left: 0; text-align: center; }
 }
 @keyframes t20-grow { from { transform: scaleX(0); } }

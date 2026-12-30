@@ -95,6 +95,7 @@ function buildRecordStories(matchHistory) {
             headline: `${playerLabel(player)} breaks the single-map Rating record`,
             description: `${rating.toFixed(2)} Rating, passing ${playerLabel(previous.player)}’s ${previous.value.toFixed(2)}`,
             target: "match",
+            linkPlayers: [player.name, previous.player.name],
             savedMatch,
           });
         }
@@ -163,6 +164,7 @@ function buildSeriesStories(matchHistory) {
         type: "series-mvp",
         date: entry.completedAt,
         headline: `${playerLabel(mvp.player)} earns Series MVP`,
+        linkPlayers: [mvp.player.name],
         description: `${mvp.rating.toFixed(2)} Rating · ${mvp.kills} kills · ${entry.team1Name} vs ${entry.team2Name}`,
         target: "series",
         series: entry.series,

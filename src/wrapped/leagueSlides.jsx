@@ -1,5 +1,6 @@
 // This file exports a slide builder, not a component, so fast refresh does not apply.
 /* oxlint-disable react/only-export-components */
+import { EventLink, LinkedText, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 import { Action, BigNumber, Count, Figure, Figures, Headline, Lead, Note } from "./parts.jsx";
 import "./league.css";
 
@@ -83,7 +84,7 @@ export function buildLeagueSlides(data, actions) {
   const repeat = Object.entries(titles).filter(([, count]) => count > 1);
   const timeline = (events) => <ol className="wl-timeline">{events.map((event, index) => <li key={event.name} className="w-in" style={delay(index + 1)}>
     <time>{event.date}</time>
-    <div><small>{event.name}</small><Team to={to} name={event.champion} className="wl-champ" />{event.mvp && <p>MVP <Player to={to} who={event.mvp} className="wl-mvp" /></p>}</div>
+    <div><small><EventLink name={event.name} /></small><Team to={to} name={event.champion} className="wl-champ" />{event.mvp && <p>MVP <Player to={to} who={event.mvp} className="wl-mvp" /></p>}</div>
   </li>)}</ol>;
   add("league-trophies-1", "sand", 9, <><Headline size="m">{league.trophies.length} trophies, {Object.keys(titles).length} different champions</Headline>{timeline(league.trophies.slice(0, half))}</>);
   add("league-trophies-2", "ink", 9, <><Headline size="m">{repeat.length === 1 ? `Only ${repeat[0][0]} won twice` : "The road to the last trophy"}</Headline>{timeline(league.trophies.slice(half))}</>);
@@ -104,7 +105,7 @@ export function buildLeagueSlides(data, actions) {
     <Headline size="m">The rivalry of the year</Headline>
     <div className="wl-versus">{rivalry.teams.map((name, index) => <div key={name} className={`w-in ${index ? "wl-ct" : "wl-t"}`} style={delay(index + 1)}><strong>{rivalry.wins[index]}</strong><Team to={to} name={name} /></div>)}</div>
     <ol className="wl-meetings">{rivalry.meetings.map((meeting, index) => <li key={`${meeting.date}-${meeting.stage}`} className="w-in" style={delay(index + 3)}>
-      <b>{meeting.score}</b><div><strong>{meeting.winner}</strong><small>{meeting.event}, {shortStage(meeting.stage).toLowerCase().replace(/^group (\w)/, (_, group) => `group ${group.toUpperCase()}`)}, {meeting.date}</small></div>
+      <b>{meeting.score}</b><div><strong><TeamLink name={meeting.winner} /></strong><small><EventLink name={meeting.event} />, {shortStage(meeting.stage).toLowerCase().replace(/^group (\w)/, (_, group) => `group ${group.toUpperCase()}`)}, {meeting.date}</small></div>
     </li>)}</ol>
     <Note>No two teams met in more series this year.</Note>
   </>);
@@ -141,31 +142,31 @@ export function buildLeagueSlides(data, actions) {
   add("league-upsets", "red", 9, <>
     <BigNumber label="chance before the match, and they won">{shock.chance}%</BigNumber>
     <p className="wl-shock w-in" style={delay(2)}><Team to={to} name={shock.winner} /> beat <Team to={to} name={shock.loser} /></p>
-    <ol className="wl-upsets">{shocks.map((upset, index) => <li key={`${upset.winner}-${upset.date}`} className="w-in" style={delay(index + 4)}><b>{upset.chance}%</b><div><strong>{upset.winner}</strong><small>beat {upset.loser} {upset.score}</small></div></li>)}</ol>
+    <ol className="wl-upsets">{shocks.map((upset, index) => <li key={`${upset.winner}-${upset.date}`} className="w-in" style={delay(index + 4)}><b>{upset.chance}%</b><div><strong><TeamLink name={upset.winner} /></strong><small>beat <TeamLink name={upset.loser} /> {upset.score}</small></div></li>)}</ol>
   </>);
 
   const { longest, closest } = league;
   add("league-longest", "bone", 7, <>
     <Lead>The longest game of the year</Lead>
     <Headline size="m">{longest.rounds} rounds for one map</Headline>
-    <div className="wl-score w-in" style={delay(1)}>{longest.teams.map((name, index) => <p key={name}><Team to={to} name={name} /><b>{longest.score[index]}</b></p>)}<small>{longest.map}, {longest.event}</small></div>
+    <div className="wl-score w-in" style={delay(1)}>{longest.teams.map((name, index) => <p key={name}><Team to={to} name={name} /><b>{longest.score[index]}</b></p>)}<small>{longest.map}, <EventLink name={longest.event} /></small></div>
     <Note>{totals.overtimeMaps} maps went to overtime this year. None went further than this one.</Note>
   </>);
 
   add("league-closest", "blue", 8, <>
     <Lead>As close as a series gets</Lead>
     <Headline size="m">Three maps, never more than {Math.max(...closest.maps.map((map) => Math.abs(map.score.split("-")[0] - map.score.split("-")[1])))} rounds apart</Headline>
-    <div className="wl-score wl-score-ct w-in" style={delay(4)}>{[closest.winner, closest.loser].map((name, side) => <p key={name}><Team to={to} name={name} />{closest.maps.map((map) => <b key={map.map} className="wl-small">{map.score.split("-")[side]}</b>)}</p>)}<small>{closest.event}, {closest.stage.toLowerCase()}</small></div>
-    <Note>{closest.winner} won it {closest.score}.</Note>
+    <div className="wl-score wl-score-ct w-in" style={delay(4)}>{[closest.winner, closest.loser].map((name, side) => <p key={name}><Team to={to} name={name} />{closest.maps.map((map) => <b key={map.map} className="wl-small">{map.score.split("-")[side]}</b>)}</p>)}<small><EventLink name={closest.event} />, {closest.stage.toLowerCase()}</small></div>
+    <Note><TeamLink name={closest.winner} /> won it {closest.score}.</Note>
   </>);
 
   const { comeback } = league;
   const needed = 15 - Number(comeback.from.split("-")[0]);
   add("league-comeback", "ink", 8, <>
-    <Lead>{comeback.winner} were losing</Lead>
+    <Lead><TeamLink name={comeback.winner} /> were losing</Lead>
     <strong className="wl-from w-in">{comeback.from}</strong>
     <div className="wl-climb" aria-hidden="true">{range(needed).map((index) => <i key={index} className="w-in" style={delay(index + 5)} />)}</div>
-    <Lead>They won {needed} rounds in a row to force overtime, then beat {comeback.loser}</Lead>
+    <Lead>They won {needed} rounds in a row to force overtime, then beat <TeamLink name={comeback.loser} /></Lead>
     <strong className="wl-to w-in" style={delay(needed + 7)}>{comeback.score}</strong>
     <Match to={to} id={comeback.matchId} className="wl-pill w-in">See the match on {comeback.map}</Match>
   </>);
@@ -190,12 +191,12 @@ export function buildLeagueSlides(data, actions) {
     <Lead>AWPer of the year</Lead>
     <div className="wl-scope w-in" style={delay(2)}><strong><Count value={awper.value} /></strong><span>{awper.stat}</span></div>
     <Headline size="xl"><Player to={to} who={awper} /></Headline>
-    <Note>{teamOf(awper.label)}. {perMap(awper)} AWP kills per map and a {awper.rating.toFixed(2)} rating.</Note>
+    <Note><LinkedText>{teamOf(awper.label)}</LinkedText>. {perMap(awper)} AWP kills per map and a {awper.rating.toFixed(2)} rating.</Note>
   </>, "wl-center");
 
   add("league-rifler", "bone", 7, <>
     <Headline size="l"><Player to={to} who={rifler} /></Headline>
-    <Lead>Rifler of the year, {teamOf(rifler.label)}</Lead>
+    <Lead>Rifler of the year, <LinkedText>{teamOf(rifler.label)}</LinkedText></Lead>
     <div className="wl-spray" aria-hidden="true">{range(30).map((index) => <i key={index} className="w-in" style={{ left: `${50 + 38 * Math.sin(index / 4.2) * Math.min(1, index / 9)}%`, bottom: `${3 + 88 * (1 - (1 - index / 29) ** 2)}%`, ...delay(index / 3) }} />)}</div>
     <Figures><Figure label="Rifle kills">{number(rifler.value)}</Figure><Figure label="Rifle kills per map">{perMap(rifler)}</Figure></Figures>
   </>);
@@ -211,7 +212,7 @@ export function buildLeagueSlides(data, actions) {
     <Lead>Clutch player of the year</Lead>
     <Headline size="xl"><Player to={to} who={clutcher} /></Headline>
     <div className="wl-grid" aria-hidden="true">{range(clutcher.value).map((index) => <i key={index} className="w-in" style={delay(index / 4)} />)}</div>
-    <Lead>{clutcher.value} clutches won in {clutcher.maps} maps for {teamOf(clutcher.label)}.</Lead>
+    <Lead>{clutcher.value} clutches won in {clutcher.maps} maps for <LinkedText>{teamOf(clutcher.label)}</LinkedText>.</Lead>
   </>);
 
   const mostMvps = awards.mvps[0].count;
@@ -219,7 +220,7 @@ export function buildLeagueSlides(data, actions) {
   add("league-mvps", "red", 8, <>
     <Headline size="m">{awards.mvps[0].name} was the best player on the map {mostMvps} times</Headline>
     <ol className="wl-podium">{awards.mvps.map((item, index) => <li key={item.key} className="w-in" style={{ width: `${100 * item.count / mostMvps}%`, ...delay(index + 1) }}><Player to={to} who={item}><span>{item.name}</span><b>{item.count}</b></Player></li>)}</ol>
-    <Note>Match MVP awards. {eventStars.map((item) => item.name).join(" and ")} {eventStars.length > 1 ? "each " : ""}took {eventStars[0].count} event MVPs, more than anyone else.</Note>
+    <Note>Match MVP awards. {eventStars.map((item, index) => <span key={item.key}>{index ? " and " : ""}<PlayerLink name={item.key}>{item.name}</PlayerLink></span>)} {eventStars.length > 1 ? "each " : ""}took {eventStars[0].count} event MVPs, more than anyone else.</Note>
   </>);
 
   add("league-improved", "green", 7, <>
@@ -248,14 +249,14 @@ export function buildLeagueSlides(data, actions) {
 
   add("league-player-of-year", "sand", 9, <>
     <p className="wl-build">The {data.year} player of the year is</p>
-    <div className="wl-reveal"><i aria-hidden="true" /><i aria-hidden="true" /><h2 style={{ fontSize: `${Math.min(76, Math.floor(420 / winner.name.length))}px` }}><Player to={to} who={winner} /></h2><p>{teamOf(winner.label)}</p></div>
+    <div className="wl-reveal"><i aria-hidden="true" /><i aria-hidden="true" /><h2 style={{ fontSize: `${Math.min(76, Math.floor(420 / winner.name.length))}px` }}><Player to={to} who={winner} /></h2><p><LinkedText>{teamOf(winner.label)}</LinkedText></p></div>
     <dl className="wl-proof">
       <div><dt>Rating</dt><dd>{winner.rating.toFixed(2)}</dd></div>
       <div><dt>Kills</dt><dd>{number(winner.kills)}</dd></div>
       <div><dt>Match MVPs</dt><dd>{winner.mvps}</dd></div>
       <div><dt>Event MVPs</dt><dd>{winner.eventMvps}</dd></div>
     </dl>
-    {players[winner.key]?.trophies.length > 0 && <p className="wl-crown"><Cup /><span>{players[winner.key].trophies.join(", ")}</span></p>}
+    {players[winner.key]?.trophies.length > 0 && <p className="wl-crown"><Cup /><span><LinkedText>{players[winner.key].trophies.join(", ")}</LinkedText></span></p>}
   </>);
 
   add("league-closing", "red", 8, <>

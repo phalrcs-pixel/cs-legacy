@@ -7,6 +7,7 @@ import TournamentPage from "./TournamentPage.jsx";
 import TournamentStatsPage from "./TournamentStatsPage.jsx";
 import TournamentHistoryPage from "./TournamentHistoryPage.jsx";
 import TournamentReplayPage from "./TournamentReplayPage.jsx";
+import UpcomingEventPage from "./UpcomingEventPage.jsx";
 import SeriesDetailsPage from "./SeriesDetailsPage.jsx";
 import RecordsPage from "./RecordsPage.jsx";
 import ComparisonPage from "./ComparisonPage.jsx";
@@ -25,6 +26,7 @@ const WrappedPage = lazy(() => import("./WrappedPage.jsx"));
 // The "Back" target of a page opened from a link: wherever the visitor came from.
 const PREVIOUS = "previous-page";
 const Top20Page = lazy(() => import("./Top20Page.jsx"));
+const Top20Story = lazy(() => import("./Top20Story.jsx"));
 const WRAPPED_TYPES = ["player", "team", "find"];
 
 function safeDecode(value) {
@@ -78,7 +80,7 @@ function routePath(page, refs) {
     if (id) return `/matches/${encodeURIComponent(id)}`;
   }
   if (page === "tournament-history") return "/tournaments";
-  if (page === "tournament-replay" && refs.tournament?.id) return `/tournaments/${encodeURIComponent(refs.tournament.id)}`;
+  if ((page === "tournament-replay" || page === "upcoming-event") && refs.tournament?.id) return `/tournaments/${encodeURIComponent(refs.tournament.id)}`;
   if (page === "historical-tournament-stats" && refs.tournament?.id) return `/tournaments/${encodeURIComponent(refs.tournament.id)}/stats`;
   if (page === "tournament") return "/tournament";
   if (page === "tournament-stats") return "/tournament/stats";
@@ -205,6 +207,8 @@ export default function PublicPortal() {
     }
     if (route.tournamentId) {
       const tournament = (nextData.tournamentHistory || []).find((item) => String(item?.id || "") === route.tournamentId);
+      const upcoming = !tournament && (nextData.seasonStore?.futureTournaments || []).find((item) => String(item?.id || "") === route.tournamentId);
+      if (upcoming) { setSelectedTournament(upcoming); setPageState("upcoming-event"); return; }
       if (tournament) setSelectedTournament(structuredClone(tournament));
       else { setPageState("tournament-history"); return; }
     }
@@ -341,6 +345,7 @@ export default function PublicPortal() {
       if (type === "team") return { item, href: routePath("team-profile", { teamName: item }) };
       if (type === "player") return { item, href: routePath("player-profile", { playerName: item }) };
       if (type === "match") return { item, href: routePath("history-summary", { historyMatch: item }) };
+      if (item.upcoming) return { item, href: routePath("upcoming-event", { tournament: item }) };
       const live = item.id === data.tournament?.id;
       return { item, live, href: live ? "/tournament" : routePath("tournament-replay", { tournament: item }) };
     },
@@ -348,6 +353,7 @@ export default function PublicPortal() {
       if (type === "team") { setSelectedTeamName(item); setTeamProfileBackPage(PREVIOUS); setPage("team-profile"); }
       else if (type === "player") { setSelectedPlayerName(item); setPlayerProfileBackPage(PREVIOUS); setPage("player-profile"); }
       else if (type === "match") { setSelectedHistoryMatch(item); setSummaryBackPage(PREVIOUS); setPage("history-summary"); }
+      else if (item.upcoming) { setSelectedTournament(item); setPage("upcoming-event"); }
       else if (live) setPage("tournament");
       else { setSelectedTournament(structuredClone(item)); setTournamentReplayBackPage(PREVIOUS); setPage("tournament-replay"); }
     },
@@ -365,7 +371,7 @@ export default function PublicPortal() {
               type="button"
               key={target}
               className={page === target || (target === "leaderboard" && page === "player-profile") || (target === "team-leaderboard" && page === "team-profile") ? "active" : ""}
-              onClick={() => setPage(target)}
+              onClick={() => (target === "top-20" ? openTop20() : setPage(target))}
             >
               {label}
             </button>
@@ -403,6 +409,7 @@ export default function PublicPortal() {
   }
 
   if (page === "wrapped") return (
+    <SiteLinksContext.Provider value={siteLinks}>
     <Suspense fallback={null}>
       <WrappedPage
         story={story}
@@ -415,6 +422,13 @@ export default function PublicPortal() {
         }}
       />
     </Suspense>
+    </SiteLinksContext.Provider>
+  );
+  // Without a place the Top 20 plays as a story, from 20 to 1.
+  if (page === "top-20" && !place) return (
+    <SiteLinksContext.Provider value={siteLinks}>
+      <Suspense fallback={null}><Top20Story openPlace={openTop20} /></Suspense>
+    </SiteLinksContext.Provider>
   );
   if (state === "loading") return commonShell(<div className="public-portal-state">Loading CS Legacy statistics…</div>);
   if (state === "offline") return commonShell(<div className="public-portal-state warning">Public statistics are temporarily unavailable.</div>);
@@ -450,6 +464,10 @@ export default function PublicPortal() {
         onOpenMatch={(id) => siteLinks.open("match", siteLinks.resolve("match", id))}
       />
     </Suspense>
+  );
+
+  if (page === "upcoming-event") return commonShell(
+    <UpcomingEventPage event={(seasonStore?.futureTournaments || []).find((item) => item.id === selectedTournament?.id) || selectedTournament} onBack={() => setPage("tournament-history")} />
   );
 
   if (page === "leaderboard") return commonShell(
