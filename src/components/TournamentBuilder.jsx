@@ -5,6 +5,7 @@ import { useFieldInvites } from "../hooks/useFieldInvites.js";
 import { MapPhoto, TeamTag } from "../site/parts.jsx";
 import { QUALIFICATION_SCOPES, canFinalizeAutomaticInvites, canLockTournamentField, normalizeFutureTournament, qualificationFieldProgress } from "../utils/qualificationEngine.js";
 import { DEFAULT_SETTINGS, TEAM_COUNTS, TOURNAMENT_PRESETS, buildTournament, freeTournamentName, futureEventsAfterCreating, getTournamentPlan, linkedReward, openFutureEvents } from "../utils/tournamentPlan.js";
+import { emptySpotLabel, emptySpotReason, isTeamPlayable } from "../utils/rosterCompleteness.js";
 import { defaultTournamentRewards } from "../utils/tournamentRewards.js";
 import { TOURNAMENT_TIERS } from "../utils/tournamentTier.js";
 import "../site/builder.css";
@@ -49,9 +50,9 @@ function TeamOrder({ teams, setTeams, groupSize }) {
   ))}</div>;
 }
 
-export default function TournamentBuilder({ seasonStore, setSeasonStore, setTournament, teamDatabase = [], matchHistory = [], tournamentHistory = [], powerRankingSnapshots = [] }) {
+export default function TournamentBuilder({ seasonStore, setSeasonStore, setTournament, teamDatabase = [], playerDatabase = [], matchHistory = [], tournamentHistory = [], powerRankingSnapshots = [] }) {
   const futureTournaments = seasonStore?.futureTournaments || [];
-  const { ratingRows, fillField } = useFieldInvites({ seasonStore, teamDatabase, matchHistory, tournamentHistory, powerRankingSnapshots });
+  const { ratingRows, fillField } = useFieldInvites({ seasonStore, teamDatabase, playerDatabase, matchHistory, tournamentHistory, powerRankingSnapshots });
   const [draft, setDraft] = useState(null);
   const [teams, setTeams] = useState([]);
   const [search, setSearch] = useState("");
@@ -65,6 +66,9 @@ export default function TournamentBuilder({ seasonStore, setSeasonStore, setTour
     return teamDatabase.map((team) => ({ team, rank: place.get(team.id) || 0 })).sort((a, b) => (a.rank || 999) - (b.rank || 999) || a.team.name.localeCompare(b.team.name));
   }, [ratingRows, teamDatabase]);
 
+  // A team with an empty spot can be seen here but not chosen.
+  const playable = useMemo(() => teamDatabase.filter((team) => isTeamPlayable(team, playerDatabase)), [teamDatabase, playerDatabase]);
+
   const open = (next, chosen = []) => { setDraft(next); setTeams(chosen); setSearch(""); setError(""); setTarget({ id: "", scope: "champion", passDown: true }); window.scrollTo(0, 0); };
   const startPreset = (preset) => open({ event: null, name: freeTournamentName(preset.name, [...tournamentHistory, ...futureTournaments].map((item) => item.name)), count: preset.teams, tier: preset.tier, format: preset.format, seeding: preset.seeding, settings: { ...preset.settings }, rewards: defaultTournamentRewards(preset.tier) });
   const startPlanned = (planned) => {
@@ -72,7 +76,7 @@ export default function TournamentBuilder({ seasonStore, setSeasonStore, setTour
       const event = canLockTournamentField(planned) ? normalizeFutureTournament(planned) : fillField(planned);
       const chosen = event.slots.map((slot) => teamDatabase.find((team) => team.id === slot.team?.id) || teamDatabase.find((team) => team.name === slot.team?.name)).filter(Boolean);
       const format = event.plannedFormat || "single-elimination";
-      open({ event, name: event.name, count: event.fieldSize, tier: event.tier, format, seeding: "elo", settings: { ...DEFAULT_SETTINGS }, rewards: defaultTournamentRewards(event.tier) }, chosen);
+      open({ event, name: event.name, count: event.fieldSize, tier: event.tier, format, seeding: "elo", settings: { ...DEFAULT_SETTINGS }, rewards: defaultTournamentRewards(event.tier), leftOut: chosen.filter((team) => !playable.includes(team)) }, chosen.filter((team) => playable.includes(team)));
     } catch (problem) { setError(problem.message); }
   };
 
@@ -99,7 +103,7 @@ export default function TournamentBuilder({ seasonStore, setSeasonStore, setTour
       </section>
       <InviteMixes seasonStore={seasonStore} setSeasonStore={setSeasonStore} tournamentHistory={tournamentHistory} />
       {setSeasonStore && <details className="tb-more"><summary>Plan a tournament for later</summary>
-        <FutureTournamentManager seasonStore={seasonStore} setSeasonStore={setSeasonStore} teamDatabase={teamDatabase} matchHistory={matchHistory} tournamentHistory={tournamentHistory} powerRankingSnapshots={powerRankingSnapshots} onConfigure={startPlanned} />
+        <FutureTournamentManager seasonStore={seasonStore} setSeasonStore={setSeasonStore} teamDatabase={teamDatabase} playerDatabase={playerDatabase} matchHistory={matchHistory} tournamentHistory={tournamentHistory} powerRankingSnapshots={powerRankingSnapshots} onConfigure={startPlanned} />
       </details>}
     </div>;
   }
@@ -161,15 +165,16 @@ export default function TournamentBuilder({ seasonStore, setSeasonStore, setTour
     <section ref={teamsRef}>
       <div className="tb-teams-head"><h2>Teams <span>{teams.length} of {count}</span></h2>
         <div className="ctl-row">
-          <button type="button" className="ctl-button" disabled={missing <= 0} onClick={() => fill(ranked.map(({ team }) => team))}>Add the best rated</button>
-          <button type="button" className="ctl-button" disabled={missing <= 0} onClick={() => fill(shuffled(teamDatabase))}>Add at random</button>
+          <button type="button" className="ctl-button" disabled={missing <= 0} onClick={() => fill(ranked.map(({ team }) => team).filter((team) => playable.includes(team)))}>Add the best rated</button>
+          <button type="button" className="ctl-button" disabled={missing <= 0} onClick={() => fill(shuffled(playable))}>Add at random</button>
           <button type="button" className="ctl-button" disabled={!teams.length} onClick={() => setTeams([])}>Clear</button>
         </div>
       </div>
-      {teamDatabase.length < count && <p className="tb-error">You have {teamDatabase.length} teams saved, so pick a smaller size or add more teams first.</p>}
+      {(draft.leftOut || []).map((team) => <p className="tb-error" key={team.id}>{emptySpotReason(team, playerDatabase)} Pick another team for its place.</p>)}
+      {playable.length < count && <p className="tb-error">You have {playable.length} teams with a full roster, so pick a smaller size or add more teams first.</p>}
       <input className="tb-search" type="search" aria-label="Find a team" placeholder="Find a team" value={search} onChange={(input) => setSearch(input.target.value)} />
-      <div className="tb-teams">{shown.map(({ team, rank }) => <button type="button" key={team.id} aria-pressed={isIn(team)} disabled={missing <= 0 && !isIn(team)} onClick={() => setTeams((current) => isIn(team) ? current.filter((chosen) => chosen.id !== team.id) : [...current, team])}>
-        <TeamTag name={team.name} /><strong>{team.name}</strong>{rank > 0 && <small>Rated #{rank}</small>}
+      <div className="tb-teams">{shown.map(({ team, rank }) => <button type="button" key={team.id} aria-pressed={isIn(team)} disabled={!isIn(team) && (missing <= 0 || !playable.includes(team))} title={emptySpotReason(team, playerDatabase) || undefined} onClick={() => setTeams((current) => isIn(team) ? current.filter((chosen) => chosen.id !== team.id) : [...current, team])}>
+        <TeamTag name={team.name} /><strong>{team.name}</strong>{!playable.includes(team) ? <small>{emptySpotLabel(team, playerDatabase)}</small> : rank > 0 && <small>Rated #{rank}</small>}
       </button>)}</div>
       {!shown.length && <p className="tb-note">No team has that name.</p>}
     </section>

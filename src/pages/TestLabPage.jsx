@@ -1,3 +1,5 @@
+import TeamOption from "../components/TeamOption.jsx";
+import { isTeamPlayable, teamRoster } from "../utils/rosterCompleteness.js";
 import { AdminHead } from "../site/adminParts.jsx";
 import { useMemo, useState } from "react";
 import { buildTestLabPlayerStats } from "../utils/testLabStats.js";
@@ -214,22 +216,18 @@ function TestLabPage({
   );
 
   const team1PlayerCount = selectedTeam1
-    ? playerDatabase.filter(
-        (player) => player.teamId === selectedTeam1.id
-      ).length
+    ? teamRoster(selectedTeam1, playerDatabase).length
     : 0;
   const team2PlayerCount = selectedTeam2
-    ? playerDatabase.filter(
-        (player) => player.teamId === selectedTeam2.id
-      ).length
+    ? teamRoster(selectedTeam2, playerDatabase).length
     : 0;
 
   const setupReady = Boolean(
     team1Id &&
       team2Id &&
       team1Id !== team2Id &&
-      team1PlayerCount > 0 &&
-      team2PlayerCount > 0
+      isTeamPlayable(selectedTeam1, playerDatabase) &&
+      isTeamPlayable(selectedTeam2, playerDatabase)
   );
 
   return (
@@ -260,9 +258,7 @@ function TestLabPage({
               >
                 <option value="">Select saved team</option>
                 {alphabeticalTeams.map((team) => (
-                  <option key={team.id} value={team.id}>
-                    {team.name}
-                  </option>
+                  <TeamOption key={team.id} team={team} players={playerDatabase} />
                 ))}
               </select>
               {selectedTeam1 && (
@@ -280,9 +276,7 @@ function TestLabPage({
               >
                 <option value="">Select saved team</option>
                 {alphabeticalTeams.map((team) => (
-                  <option key={team.id} value={team.id}>
-                    {team.name}
-                  </option>
+                  <TeamOption key={team.id} team={team} players={playerDatabase} />
                 ))}
               </select>
               {selectedTeam2 && (
@@ -320,7 +314,7 @@ function TestLabPage({
 
             {!setupReady && (team1Id || team2Id) && (
               <p className="new-match-start-hint">
-                Pick two different saved teams that both have saved players.
+                Pick two different saved teams that both have five players.
               </p>
             )}
           </div>

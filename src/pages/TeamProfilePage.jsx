@@ -10,10 +10,16 @@ import { calculateTeamElo } from "../utils/teamElo.js";
 import { getTeamMapPool } from "../utils/v21MatchIntelligence.js";
 import { getTournamentPlacement, tournamentTierLabel } from "../utils/tournamentTier.js";
 import { getPlayerDisplayName, getPlayerIdentityFields, getPlayerVersionLabel } from "../utils/playerIdentity.js";
+import { buildPlayerStatsForSide } from "../utils/sideStats.js";
+import { emptySpots } from "../utils/rosterCompleteness.js";
 import { getTeamSeasonHonors } from "../utils/seasonEngine.js";
 import ProfileSectionNav from "../components/ProfileSectionNav.jsx";
 import ProfileWrapped from "../wrapped/ProfileWrapped.jsx";
 import { getSavedMatchTeamOutcome } from "../utils/matchOutcome.js";
+
+// Players without a map yet are ordered by the difficulty of their bot, which the page never shows.
+const TIERS = ["Elite", "Expert", "Very Hard", "Hard", "Tough", "Normal", "Fair", "Easy"];
+const tierKey = (tier) => String(tier || "").replace(/\s/g, "").toLowerCase();
 
 function TeamProfilePage({
   matchHistory,
@@ -21,6 +27,7 @@ function TeamProfilePage({
   seasonStore,
   teamDatabase = [],
   playerDatabase = [],
+  lineupProfiles = [],
   selectedTeamName,
   setPage,
   backPage,
@@ -178,10 +185,14 @@ teamMatches.push({
                 name: player.name,
                 ...getPlayerIdentityFields(player),
                 matches: 0,
+                ratings: [],
               };
             }
 
             roster[playerKey].matches += 1;
+            // The same map rating the player's own profile averages.
+            const rating = completedMatch.rounds && Number(buildPlayerStatsForSide(completedMatch, player, "all").playerRating);
+            if (Number.isFinite(rating)) roster[playerKey].ratings.push(rating);
           }
         }
       );
@@ -240,16 +251,21 @@ teamMatches.push({
   const databaseRoster = databaseTeam
     ? playerDatabase.filter((player) => player.teamId === databaseTeam.id && player.active !== false)
     : [];
+  const tierByName = new Map((lineupProfiles || []).map((profile) => [String(profile.name).trim().toLowerCase(), profile.tier]));
+  const tierRank = (player) => (player.tier ? TIERS.indexOf(player.tier) : TIERS.length);
   const rosterPlayers = (databaseRoster.length
     ? databaseRoster.map((player) => ({
         ...player,
         matches: roster[player.name.trim().toLowerCase()]?.matches || 0,
+        ratings: roster[player.name.trim().toLowerCase()]?.ratings || [],
       }))
     : Object.values(roster)
-  ).sort(
-    (playerA, playerB) =>
-      playerB.matches - playerA.matches
-  );
+  ).map(({ ratings = [], ...player }) => ({
+    ...player,
+    tier: TIERS.find((tier) => tierKey(tier) === tierKey(tierByName.get(player.name.trim().toLowerCase()))) || "",
+    rating: ratings.length ? ratings.reduce((sum, value) => sum + value, 0) / ratings.length : null,
+  })).sort((playerA, playerB) =>
+    (playerB.rating ?? -1) - (playerA.rating ?? -1) || playerB.matches - playerA.matches || tierRank(playerA) - tierRank(playerB));
 
 function calculateMatchStreaks() {
   const chronologicalMatches =
@@ -765,6 +781,7 @@ if (publicSite) return (
     recentRating={recentRatingEvents}
     titles={countTournamentTitles(tournamentHistory, selectedTeamName)}
     honors={seasonHonors}
+    openSpots={databaseRoster.length ? emptySpots(databaseTeam, playerDatabase) : 0}
     qualifications={upcomingQualifications}
     advanced={teamAdvancedTotals.trackedMatches > 0 ? {
       figures: [
@@ -1158,6 +1175,7 @@ return (
                         {player.matches === 1
                           ? "match"
                           : "matches"}
+                        {player.rating !== null ? ` · ${player.rating.toFixed(2)} rating` : " · New"}
                       </span>
                       {player.rosterStatus && <span title={`Roster status as of ${player.rosterStatusAsOf || 'latest update'}`}>{player.rosterStatus}</span>}
                     </div>

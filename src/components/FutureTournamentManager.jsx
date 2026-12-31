@@ -19,11 +19,12 @@ import {
 } from "../utils/qualificationEngine.js";
 import { TOURNAMENT_TIERS } from "../utils/tournamentTier.js";
 import { openFutureEvents } from "../utils/tournamentPlan.js";
+import TeamOption from "./TeamOption.jsx";
 import { useFieldInvites } from "../hooks/useFieldInvites.js";
 
 const futureFormatLabel = (format) => FUTURE_TOURNAMENT_FORMATS.find((item) => item.id === (format || ""))?.label || "Decide Later";
 
-export default function FutureTournamentManager({ seasonStore, setSeasonStore, teamDatabase, matchHistory = [], tournamentHistory = [], powerRankingSnapshots = [], activeTournament = null, onConfigure }) {
+export default function FutureTournamentManager({ seasonStore, setSeasonStore, teamDatabase, playerDatabase = [], matchHistory = [], tournamentHistory = [], powerRankingSnapshots = [], activeTournament = null, onConfigure }) {
   const alphabeticalTeams = useMemo(() => [...(teamDatabase || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })), [teamDatabase]);
   const [draft, setDraft] = useState({ name: "", tier: "A", seasonId: seasonStore?.activeSeasonId || "", fieldSize: 16, status: "Qualification Open", eventType: "Main Event", plannedFormat: "", fieldMode: "qualification" });
   const [error, setError] = useState("");
@@ -33,7 +34,7 @@ export default function FutureTournamentManager({ seasonStore, setSeasonStore, t
   const fieldSizes = [4,8,16,32,64].filter((size) => size >= (tier?.minimumTeams || 4));
   const saveEvent = (nextEvent) => setSeasonStore((current) => ({ ...current, futureTournaments: (current.futureTournaments || []).map((event) => event.id === nextEvent.id ? nextEvent : event) }));
 
-  const { fillField } = useFieldInvites({ seasonStore, teamDatabase, matchHistory, tournamentHistory, powerRankingSnapshots, activeTournament });
+  const { fillField } = useFieldInvites({ seasonStore, teamDatabase, playerDatabase, matchHistory, tournamentHistory, powerRankingSnapshots, activeTournament });
 
   const create = () => {
     if (!draft.name.trim()) return setError("Enter a tournament name.");
@@ -124,7 +125,7 @@ export default function FutureTournamentManager({ seasonStore, setSeasonStore, t
       {event.issues?.length > 0 && <div className="qualification-issues-v261"><b>Qualification needs attention</b>{event.issues.slice().reverse().map((issue) => <p key={issue.id}>{issue.message}</p>)}</div>}
       {event.status !== "Cancelled" && event.fieldMode === "predetermined" && <div className="predetermined-field-v264">
         <div className="qualification-builder-heading-v263"><div><span>PREDETERMINED FIELD</span><b>Select the teams playing this tournament</b></div><small>{filled}/{event.fieldSize} selected. These teams do not need qualification routes.</small></div>
-        <div className="predetermined-team-grid-v264">{Array.from({ length: event.fieldSize }, (_, index) => { const slot = event.slots[index]; return <label key={slot.id}><span>#{index + 1}</span><select value={slot.team?.id || ""} onChange={(e) => { try { const currentTeams = event.slots.map((item) => item.team ? teamDatabase.find((team) => team.id === item.team.id) || teamDatabase.find((team) => team.name === item.team.name) : null); const chosen = e.target.value ? teamDatabase.find((team) => team.id === e.target.value) : null; currentTeams[index] = chosen; if (chosen && currentTeams.filter((team) => team?.id === chosen.id).length > 1) throw new Error(`${chosen.name} is already in this field.`); saveEvent(setPredeterminedField(event, currentTeams)); setError(""); } catch (problem) { setError(problem.message); } }}><option value="">Choose team...</option>{alphabeticalTeams.filter((team) => !event.slots.some((other, otherIndex) => otherIndex !== index && other.team?.id === team.id)).map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label>; })}</div>
+        <div className="predetermined-team-grid-v264">{Array.from({ length: event.fieldSize }, (_, index) => { const slot = event.slots[index]; return <label key={slot.id}><span>#{index + 1}</span><select value={slot.team?.id || ""} onChange={(e) => { try { const currentTeams = event.slots.map((item) => item.team ? teamDatabase.find((team) => team.id === item.team.id) || teamDatabase.find((team) => team.name === item.team.name) : null); const chosen = e.target.value ? teamDatabase.find((team) => team.id === e.target.value) : null; currentTeams[index] = chosen; if (chosen && currentTeams.filter((team) => team?.id === chosen.id).length > 1) throw new Error(`${chosen.name} is already in this field.`); saveEvent(setPredeterminedField(event, currentTeams)); setError(""); } catch (problem) { setError(problem.message); } }}><option value="">Choose team...</option>{alphabeticalTeams.filter((team) => !event.slots.some((other, otherIndex) => otherIndex !== index && other.team?.id === team.id)).map((team) => <TeamOption key={team.id} team={team} players={playerDatabase} />)}</select></label>; })}</div>
       </div>}
       {event.status !== "Cancelled" && event.fieldMode !== "predetermined" && <div className="qualification-builder-v263">
         <div className="qualification-builder-heading-v263"><div><span>QUALIFICATION ROUTES</span><b>Add a route</b></div><small>Reserved routes never overwrite each other. Tournament sources can be selected from announced or completed events.</small></div>
@@ -167,7 +168,7 @@ export default function FutureTournamentManager({ seasonStore, setSeasonStore, t
       })()}</div>}
       {event.fieldMode !== "predetermined" && <details className="qualification-slot-editor-v263"><summary>Advanced slot editor · {event.fieldSize} slots</summary><div className="qualification-slots-v261">{event.slots.map((slot) => <div className={`qualification-slot-v261 ${slot.team ? "filled" : ""}`} key={slot.id}>
         <b>#{slot.position}</b>
-        <select aria-label={`Team for slot ${slot.position}`} value={slot.team?.id || ""} disabled={event.status === "Cancelled"} onChange={(e) => editSlot(event, slot, "team", e.target.value)}><option value="">Empty slot</option>{alphabeticalTeams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select>
+        <select aria-label={`Team for slot ${slot.position}`} value={slot.team?.id || ""} disabled={event.status === "Cancelled"} onChange={(e) => editSlot(event, slot, "team", e.target.value)}><option value="">Empty slot</option>{alphabeticalTeams.map((team) => <TeamOption key={team.id} team={team} players={playerDatabase} />)}</select>
         <select value={slot.method} disabled={event.status === "Cancelled" || slot.frozen} onChange={(e) => editSlot(event, slot, "method", e.target.value)}>{QUALIFICATION_METHODS.map((method) => <option key={method}>{method}</option>)}</select>
         <input placeholder="Source / reason" value={slot.source} disabled={event.status === "Cancelled" || slot.frozen} onChange={(e) => editSlot(event, slot, "source", e.target.value)} />
         {slot.rankingPosition && <span className="qualification-rank-v262">#{slot.rankingPosition}</span>}

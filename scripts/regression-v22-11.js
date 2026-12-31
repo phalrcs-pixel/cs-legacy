@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   applyEraRosterCatalog,
+  catalogPlayers,
   ERA_ROSTER_CATALOG,
   isEraRosterCatalogCurrent,
   migrateMatchHistoryTeamNames,
@@ -9,15 +10,17 @@ import {
 import { buildPlayerCareerLeaderboard } from "../src/utils/playerCareerStats.js";
 import { getPlayerVersions } from "../src/utils/playerIdentity.js";
 
-assert.equal(ERA_ROSTER_CATALOG.length, 64, "the default universe contains 64 teams");
+const teamCount = ERA_ROSTER_CATALOG.length;
+const playerCount = ERA_ROSTER_CATALOG.flatMap(catalogPlayers).length;
+assert.ok(teamCount >= 77, "the default universe keeps every released team");
 
 const seeded = applyEraRosterCatalog([], []);
 const activePlayers = seeded.players.filter((player) => player.active !== false);
-assert.equal(seeded.teams.length, 64, "fresh databases receive all 64 teams");
-assert.equal(activePlayers.length, 320, "every default team has five active player profiles");
-assert.equal(new Set(activePlayers.map((player) => player.name.toLowerCase())).size, 320, "all internal bot names are unique");
+assert.equal(seeded.teams.length, teamCount, "fresh databases receive every catalog team");
+assert.equal(activePlayers.length, playerCount, "every filled catalog place has an active player profile");
+assert.equal(new Set(activePlayers.map((player) => player.name.toLowerCase())).size, playerCount, "all internal bot names are unique");
 assert.equal(isEraRosterCatalogCurrent([]), false, "an empty roster is not marked current");
-assert.equal(isEraRosterCatalogCurrent(seeded.teams), true, "all 64 catalog teams are recognized from their saved data");
+assert.equal(isEraRosterCatalogCurrent(seeded.teams), true, "all catalog teams are recognized from their saved data");
 assert.equal(
   isEraRosterCatalogCurrent(seeded.teams.slice(0, 32)),
   false,
@@ -30,7 +33,7 @@ const naviSimple = activePlayers.find((player) => player.teamId === navi.id && p
 const bcSimple = activePlayers.find((player) => player.teamId === bcGame.id && player.displayName === "s1mple");
 assert.equal(naviSimple.name, "s1mple", "the existing NAVI profile keeps its old log name");
 assert.equal(bcSimple.name, "s1mple_2026", "the BC.Game era receives a separate log name");
-assert.equal(getPlayerVersions(seeded.players, naviSimple).length, 2, "both s1mple eras are linked for profile navigation");
+assert.equal(getPlayerVersions(seeded.players, naviSimple).length, 3, "all s1mple eras are linked for profile navigation");
 
 const existing = applyEraRosterCatalog(
   [{ id: "saved-navi", name: "NAVI 2021" }],

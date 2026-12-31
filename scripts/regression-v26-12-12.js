@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {TrackerDatabase} from '../backend/database.js';
-import {applyEraRosterCatalog} from '../src/data/eraRosterCatalog.js';
-import {applyRosterProfileRelease} from '../src/utils/rosterProfileRelease.js';
-import {ROSTER_CHANGES_261212} from '../src/data/botProfile261212.js';
+import {applyEraRosterCatalog as applyCatalog} from '../src/data/eraRosterCatalog.js';
+import {ERA_ROSTER_CATALOG_261212, ROSTER_CATALOG_VERSION_261212} from './roster-catalog-261212.js';
+import {applyRosterProfileRelease as applyRelease} from '../src/utils/rosterProfileRelease.js';
+import {BOT_PROFILE_261212, ROSTER_CHANGES_261212} from '../src/data/botProfile261212.js';
+// Replays the December 8 release exactly as shipped, against its own frozen roster.
+const release={version:261212,fileName:'botprofile-v26.12.12.db',asOf:'2026-12-08',botProfile:BOT_PROFILE_261212,changes:ROSTER_CHANGES_261212,catalog:ERA_ROSTER_CATALOG_261212,catalogVersion:ROSTER_CATALOG_VERSION_261212};
+const applyEraRosterCatalog=(teams,players)=>applyCatalog(teams,players,{catalog:release.catalog,version:release.catalogVersion});
+const applyRosterProfileRelease=(data,now)=>applyRelease(data,now,release);
 const roster=applyEraRosterCatalog([],[]);
 const input={teamDatabase:roster.teams,playerDatabase:roster.players,matchHistory:[{id:'past'}],seasonStore:{seasons:[{id:'s1',status:'Completed'}]}};
 const bytes=JSON.stringify(input), next=applyRosterProfileRelease(input,'2026-12-08T20:00:00.000Z');
@@ -15,9 +20,9 @@ for(const [name,role] of [['FalleN','Rifler'],['luchov_2026','Rifler'],['z4KR_20
 assert.equal(profile.get('FalleN_2016').role,'AWPer');
 const data=process.env.REVIEW_PUBLIC_FILE?JSON.parse(fs.readFileSync(process.env.REVIEW_PUBLIC_FILE)).data:input;
 const db=new TrackerDatabase(':memory:');try{
- db.replaceBackup({data});const before=db.createBackup().data;assert(db.applyRosterProfileReleaseOnce().applied);const after=db.createBackup().data;
+ db.replaceBackup({data});const before=db.createBackup().data;assert(db.applyRosterProfileReleaseOnce(release).applied);const after=db.createBackup().data;
  for(const key of ['matchHistory','tournament','tournamentHistory','seasonStore','powerRankingSnapshots','currentMatch','activeTournamentMatch'])assert.deepEqual(after[key],before[key],key+' unchanged');
- const afterBytes=JSON.stringify(after);assert.equal(db.applyRosterProfileReleaseOnce().applied,false);assert.equal(JSON.stringify(db.createBackup().data),afterBytes);
+ const afterBytes=JSON.stringify(after);assert.equal(db.applyRosterProfileReleaseOnce(release).applied,false);assert.equal(JSON.stringify(db.createBackup().data),afterBytes);
  assert.equal(applyEraRosterCatalog(after.teamDatabase,after.playerDatabase).players.length,after.playerDatabase.length);
  assert.equal(after.teamDatabase.length,64);const active=after.playerDatabase.filter(p=>p.active!==false&&p.teamId);assert.equal(active.length,320);
  for(const c of ROSTER_CHANGES_261212){const team=after.teamDatabase.find(t=>t.name===c.team);const old=after.playerDatabase.find(p=>p.name===c.outgoingInternalName);if(old){assert.equal(old.active,false);assert.equal(old.teamId,'');assert.equal(old.statsTeamId,team.id);assert.equal(old.id,before.playerDatabase.find(p=>p.name===old.name).id);}assert.equal(active.filter(p=>p.teamId===team.id).length,5);const incoming=active.find(p=>p.name===c.incomingInternalName);assert.equal(incoming.teamId,team.id);assert.equal(incoming.rosterStatus,c.status);}
@@ -25,4 +30,4 @@ const db=new TrackerDatabase(':memory:');try{
  assert.equal(db.createPublicData().data.lineupProfiles.length,320);
  console.log('✓ one-time SQL roster/profile migration; all match, tournament, Worlds, ranking and season data unchanged; 64 teams / 320 active bots; seven archived stints retain IDs and stats attribution; idempotent replay');
 }finally{db.close();}
-const busy=new TrackerDatabase(':memory:');try{busy.replaceBackup({data:{...input,currentMatch:{id:'busy'}}});const saved=busy.createBackup().data.currentMatch;assert.equal(busy.applyRosterProfileReleaseOnce().applied,true);assert.deepEqual(busy.createBackup().data.currentMatch,saved,'loaded match lineup remains untouched');}finally{busy.close();}
+const busy=new TrackerDatabase(':memory:');try{busy.replaceBackup({data:{...input,currentMatch:{id:'busy'}}});const saved=busy.createBackup().data.currentMatch;assert.equal(busy.applyRosterProfileReleaseOnce(release).applied,true);assert.deepEqual(busy.createBackup().data.currentMatch,saved,'loaded match lineup remains untouched');}finally{busy.close();}

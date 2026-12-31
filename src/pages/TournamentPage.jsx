@@ -1,3 +1,4 @@
+import { isTeamPlayable, tournamentLineup } from "../utils/rosterCompleteness.js";
 import { AdminHead, AdminTools } from "../site/adminParts.jsx";
 import { tournamentTierLabel } from "../utils/tournamentTier.js";
 import { Fragment, useContext, useState } from "react";
@@ -230,7 +231,7 @@ function GroupStage({
 }
 
 // What only the admin can do with the current event: start the next maps, or begin a new one.
-function TournamentControls({ tournament, startTournamentMatch, resetTournament, saved = false }) {
+function TournamentControls({ tournament, playerDatabase, matchHistory, startTournamentMatch, resetTournament, saved = false }) {
   const [showAll, setShowAll] = useState(false);
   // Asked on the page: some phone browsers block window.confirm, and the button then did nothing.
   const [asking, setAsking] = useState(false);
@@ -246,7 +247,7 @@ function TournamentControls({ tournament, startTournamentMatch, resetTournament,
         const played = (series.games || []).length;
         return <li key={`${stage}-${series.id}`}>
           <span className="ctl-pair"><TeamTag name={series.team1.name} /><TeamTag name={series.team2.name} /></span>
-          <span><strong><TeamLink name={series.team1.name} /> against <TeamLink name={series.team2.name} /></strong><small>{stage}, best of {series.bestOf || 3}{seeds.of(series.team1) && seeds.of(series.team2) && `, seed ${seeds.of(series.team1)} against seed ${seeds.of(series.team2)}`}{played > 0 && `, ${series.team1SeriesWins || 0}-${series.team2SeriesWins || 0}`}</small></span>
+          <span><strong><TeamLink name={series.team1.name} /> against <TeamLink name={series.team2.name} /></strong><small>{stage}, best of {series.bestOf || 3}{seeds.of(series.team1) && seeds.of(series.team2) && `, seed ${seeds.of(series.team1)} against seed ${seeds.of(series.team2)}`}{played > 0 && `, ${series.team1SeriesWins || 0}-${series.team2SeriesWins || 0}`}</small>{[series.team1, series.team2].filter((team) => !isTeamPlayable(team, playerDatabase)).map((team) => <small key={team.id}>{tournamentLineup(team, playerDatabase, matchHistory, tournament.id).saved ? `${team.name} has an empty spot, so it plays with its last full five` : `${team.name} has an empty spot and can't play yet`}</small>)}</span>
           <button type="button" className="ctl-button is-main" onClick={() => startTournamentMatch(ref)}>{played ? `Play map ${played + 1}` : `Start best of ${series.bestOf || 3}`}</button>
         </li>;
       })}</ol>}
@@ -321,6 +322,7 @@ function TournamentPage({
   resetTournament,
   matchHistory,
   teamDatabase,
+  playerDatabase = [],
   setPage,
   backPage,
   startTournamentMatch,
@@ -343,7 +345,7 @@ function TournamentPage({
       <button type="button" className="site-button" onClick={() => setPage("tournament-history")}>See past tournaments</button>
     </div>
   );
-  if (publicSite && tournament) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} controls={readOnly ? null : <><TournamentControls saved={tournament.status === "Completed" && tournamentHistory.some((event) => event.id === tournament.id)} tournament={tournament} startTournamentMatch={startTournamentMatch} resetTournament={resetTournament} /><InviteMixes seasonStore={seasonStore} setSeasonStore={setSeasonStore} tournamentHistory={tournamentHistory} /></>} openSeries={(series, roundName, matchIndex, sourceRef) => {
+  if (publicSite && tournament) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} controls={readOnly ? null : <><TournamentControls saved={tournament.status === "Completed" && tournamentHistory.some((event) => event.id === tournament.id)} tournament={tournament} playerDatabase={playerDatabase} matchHistory={matchHistory} startTournamentMatch={startTournamentMatch} resetTournament={resetTournament} /><InviteMixes seasonStore={seasonStore} setSeasonStore={setSeasonStore} tournamentHistory={tournamentHistory} /></>} openSeries={(series, roundName, matchIndex, sourceRef) => {
     setSelectedSeries({ ...series, tournamentId: tournament.id, tournamentName: tournament.name, roundName, matchNumber: matchIndex + 1, sourceRef });
     setSeriesDetailsBackPage("tournament");
     setPage("series-details");
@@ -361,7 +363,7 @@ function TournamentPage({
   if (!tournament) return (
     <div className="site-page events">
       <AdminHead map="Overpass" title="Create a tournament" onBack={() => setPage(backPage)} />
-      <TournamentBuilder {...{ seasonStore, setSeasonStore, setTournament, teamDatabase, matchHistory, tournamentHistory, powerRankingSnapshots }} />
+      <TournamentBuilder {...{ seasonStore, setSeasonStore, setTournament, teamDatabase, playerDatabase, matchHistory, tournamentHistory, powerRankingSnapshots }} />
     </div>
   );
 

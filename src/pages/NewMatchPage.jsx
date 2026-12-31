@@ -1,6 +1,8 @@
 import { PlayerFace } from "../site/parts.jsx";
 import { AdminHead } from "../site/adminParts.jsx";
 import { useMemo, useState } from "react";
+import TeamOption from "../components/TeamOption.jsx";
+import { shortLineups } from "../utils/rosterCompleteness.js";
 import { buildCsBotConsoleCommandGroups, getPlannedTeamOneSide } from "../utils/csConsoleSetup.js";
 
 const csMaps = [
@@ -24,9 +26,11 @@ function NewMatchPage({
   updatePlayerName,
   updateTeamName,
   teamDatabase,
+  playerDatabase = [],
   loadTeamIntoMatch,
 }) {
   const alphabeticalTeams = useMemo(() => [...(teamDatabase || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })), [teamDatabase]);
+const short = shortLineups(match);
 const [teamOneSide, setTeamOneSide] = useState(() => getPlannedTeamOneSide(match));
 const [copyStatus, setCopyStatus] = useState("");
 const consoleCommandGroups = useMemo(
@@ -156,12 +160,7 @@ return (
 
             {alphabeticalTeams.map(
               (team) => (
-                <option
-                  key={team.id}
-                  value={team.id}
-                >
-                  {team.name}
-                </option>
+                <TeamOption key={team.id} team={team} players={playerDatabase} />
               )
             )}
           </select>
@@ -271,12 +270,7 @@ return (
 
             {alphabeticalTeams.map(
               (team) => (
-                <option
-                  key={team.id}
-                  value={team.id}
-                >
-                  {team.name}
-                </option>
+                <TeamOption key={team.id} team={team} players={playerDatabase} />
               )
             )}
           </select>
@@ -436,11 +430,17 @@ return (
         }));
         setPage("live-match");
       }}
-      disabled={!match.map}
+      disabled={!match.map || short.length > 0}
     >
       <span>Start Match</span>
       <span>›</span>
     </button>
+
+    {short.map((team) => (
+      <p className="new-match-start-hint" key={team.id}>
+        {team.name || "A team"} has an empty spot. Every team needs five players before the match can start.
+      </p>
+    ))}
 
     {!match.map && (
       <p className="new-match-start-hint">

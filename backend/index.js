@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TrackerDatabase } from "./database.js";
+import { ROSTER_PROFILE_MARKER } from "../src/utils/rosterProfileRelease.js";
 import { createBackendServer } from "./httpApi.js";
 import { BackupManager } from "./backupManager.js";
 
@@ -100,10 +101,12 @@ if(!database.getMeta('seasonTwoWorlds261211',null) && database.getMeta('extraBac
   try{console.log('Season 2 Worlds setup:',database.createSeasonTwoWorldsOnce());}
   catch(error){console.error('Worlds setup was left unapplied:',error.message);}
 }
-if (!database.getMeta('rosterProfile261212', null) && database.getCollection('teams').length) {
-  const snapshot = backupManager.createBackup('before-roster-profile-v26.12.12');
+if (!database.getMeta(ROSTER_PROFILE_MARKER, null) && database.getCollection('teams').length) {
+  const snapshot = backupManager.createBackup('before-roster-profile-v27.1.1');
   if (!snapshot.ok) throw new Error('Cannot back up before roster/profile update.');
-  console.log('Roster and bot-profile release:', database.applyRosterProfileReleaseOnce());
+  // A failed update rolls back and must not keep the site offline.
+  try { console.log('Roster and bot-profile release:', database.applyRosterProfileReleaseOnce()); }
+  catch (error) { console.error('Roster and bot-profile release was left unapplied:', error.message); }
 }
 if (!database.getMeta('botCalibrationRecovery261213', null) && database.getMeta('extraBackupData', {})?.botProfileStore) {
   const snapshot=backupManager.createBackup('before-calibration-recovery-v26.12.13');

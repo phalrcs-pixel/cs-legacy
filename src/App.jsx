@@ -88,6 +88,7 @@ import {
 } from "./data/eraRosterCatalog.js";
 import { getPlayerIdentityFields } from "./utils/playerIdentity.js";
 import { ensurePowerRankingSnapshots } from "./utils/competitiveBalance.js";
+import { ROSTER_SIZE, emptySpotReason, isTeamPlayable, teamRoster, tournamentLineup } from "./utils/rosterCompleteness.js";
 import { awardTournamentQualifications } from "./utils/qualificationEngine.js";
 
 // Screens only the admin has. Every other page is the public site's own page with admin controls added,
@@ -1397,13 +1398,12 @@ function loadTeamIntoMatch(
   if (!selectedTeam) {
     return;
   }
+  if (!isTeamPlayable(selectedTeam, playerDatabase)) {
+    window.alert(emptySpotReason(selectedTeam, playerDatabase));
+    return;
+  }
 
-  const selectedPlayers =
-    playerDatabase.filter(
-      (player) =>
-        player.teamId ===
-        databaseTeamId
-    );
+  const selectedPlayers = teamRoster(selectedTeam, playerDatabase);
 
   const matchTeamId =
     teamIndex === 0
@@ -1652,8 +1652,8 @@ function startStandardMatchSetup() {
 function startTestSeries({ team1Id, team2Id, totalGames = 5 }) {
   const team1 = teamDatabase.find((team) => team.id === team1Id);
   const team2 = teamDatabase.find((team) => team.id === team2Id);
-  const team1Players = playerDatabase.filter((player) => player.teamId === team1Id);
-  const team2Players = playerDatabase.filter((player) => player.teamId === team2Id);
+  const team1Players = teamRoster(team1, playerDatabase);
+  const team2Players = teamRoster(team2, playerDatabase);
 
   if (!team1 || !team2 || team1.id === team2.id) {
     window.alert("Choose two different saved teams for the test series.");
@@ -1661,6 +1661,11 @@ function startTestSeries({ team1Id, team2Id, totalGames = 5 }) {
   }
   if (team1Players.length === 0 || team2Players.length === 0) {
     window.alert("Both test teams need saved players before you can start.");
+    return;
+  }
+  const shortTestTeam = [team1, team2].find((team) => !isTeamPlayable(team, playerDatabase));
+  if (shortTestTeam) {
+    window.alert(emptySpotReason(shortTestTeam, playerDatabase));
     return;
   }
 
@@ -1706,13 +1711,19 @@ function startNextTestMatch(mapName) {
 
   const team1 = teamDatabase.find((team) => team.id === series.team1Id);
   const team2 = teamDatabase.find((team) => team.id === series.team2Id);
-  const team1Players = playerDatabase.filter((player) => player.teamId === series.team1Id);
-  const team2Players = playerDatabase.filter((player) => player.teamId === series.team2Id);
+  const team1Players = teamRoster(team1, playerDatabase);
+  const team2Players = teamRoster(team2, playerDatabase);
 
   if (!team1 || !team2 || team1Players.length === 0 || team2Players.length === 0) {
     window.alert(
       "One of the saved test rosters is missing. Update the team/player database and try again."
     );
+    return;
+  }
+
+  const shortTestTeam = [team1, team2].find((team) => !isTeamPlayable(team, playerDatabase));
+  if (shortTestTeam) {
+    window.alert(emptySpotReason(shortTestTeam, playerDatabase));
     return;
   }
 
@@ -2037,17 +2048,24 @@ function startTournamentMatch(refOrRoundIndex, legacyMatchIndex, directToTracker
           ...getPlayerIdentityFields(player),
         }));
   } else {
-    team1Players = playerDatabase.filter(
-      (player) =>
-        player.teamId ===
-        bracketMatch.team1.id
-    );
+    const lineup1 = tournamentLineup(bracketMatch.team1, playerDatabase, matchHistory, tournament.id);
+    const lineup2 = tournamentLineup(bracketMatch.team2, playerDatabase, matchHistory, tournament.id);
+    team1Players = lineup1.players;
+    team2Players = lineup2.players;
 
-    team2Players = playerDatabase.filter(
-      (player) =>
-        player.teamId ===
-        bracketMatch.team2.id
-    );
+    const shortTeam = [[bracketMatch.team1, team1Players], [bracketMatch.team2, team2Players]]
+      .find(([, players]) => players.length > 0 && players.length < ROSTER_SIZE);
+    if (shortTeam) {
+      window.alert(emptySpotReason(shortTeam[0], playerDatabase));
+      return;
+    }
+    // An old five can include someone who now plays for the opponent.
+    const shared = (lineup1.saved || lineup2.saved) &&
+      team1Players.find((player) => team2Players.some((other) => other.id === player.id));
+    if (shared) {
+      window.alert(`${shared.displayName || shared.name} is in both lineups because of a roster move. Fill the empty spot before you play this match.`);
+      return;
+    }
   }
 
   if (
@@ -3278,6 +3296,7 @@ function viewTournamentStats(savedTournament) {
     }
     updateTeamName={updateTeamName}
     teamDatabase={teamDatabase}
+    playerDatabase={playerDatabase}
     loadTeamIntoMatch={
       loadTeamIntoMatch
     }
@@ -3432,6 +3451,7 @@ tournamentHistory={tournamentHistory}
 {page === "team-profile" && (
 <TeamProfilePage
   matchHistory={matchHistory}
+  lineupProfiles={botProfileStore?.profiles}
   tournamentHistory={tournamentHistory}
   seasonStore={seasonStore}
   teamDatabase={teamDatabase}
@@ -3461,6 +3481,7 @@ setSummaryBackPage={
   resetTournament={resetTournament}
   matchHistory={matchHistory}
   teamDatabase={teamDatabase}
+  playerDatabase={playerDatabase}
   setPage={setPage}
   backPage="home"
   startTournamentMatch={

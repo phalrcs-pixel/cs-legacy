@@ -410,13 +410,13 @@ function drawWithoutReplacement(rows, count, randomFn = Math.random) {
   return pool.slice(0, count);
 }
 
-export function finalizeAutomaticInvites(event, { ratingRows = [], powerRows = [], seasonRows = [], teamDatabase = [], mapCounts = {}, randomFn = Math.random, futureEvents = [], tournamentHistory = [] } = {}) {
+export function finalizeAutomaticInvites(event, { ratingRows = [], powerRows = [], seasonRows = [], teamDatabase = [], mapCounts = {}, randomFn = Math.random, futureEvents = [], tournamentHistory = [], isPlayable = () => true } = {}) {
   let normalized = normalizeFutureTournament(event);
   const before = qualificationFieldProgress(normalized);
   const rules=normalized.eligibility;
   if(rules?.waitForFutureEventId && !tournamentHistory.some(t=>t.futureEventId===rules.waitForFutureEventId && t.status==='Completed'))throw new Error('Wait for the World Championship to finish before selecting Last Chance teams.');
   const excluded=(futureEvents.find(e=>e.id===rules?.excludeQualifiedForFutureEventId)?.slots || []).filter(s=>s.team).map(s=>s.team);
-  const eligible=rows=>rows.filter(row=>!excluded.some(team=>sameTeam(team,row.team)));
+  const eligible=rows=>rows.filter(row=>isPlayable(row.team) && !excluded.some(team=>sameTeam(team,row.team)));
 
   if (before.unreserved > 0) throw new Error(`Reserve all ${normalized.fieldSize} field slots before finalizing automatic invitations. ${before.unreserved} slot${before.unreserved === 1 ? " is" : "s are"} still unreserved.`);
   if (before.tournamentResultsPending > 0) throw new Error(`Wait for all tournament-result qualifications first. ${before.tournamentResultsPending} tournament-result slot${before.tournamentResultsPending === 1 ? " is" : "s are"} still waiting for teams.`);
@@ -439,7 +439,7 @@ export function finalizeAutomaticInvites(event, { ratingRows = [], powerRows = [
   if (wildcardSlots.length) {
     const qualified = new Set(normalized.slots.filter((slot) => slot.team).map((slot) => teamKey(slot.team)));
     const eligible = (teamDatabase || [])
-      .filter((team) => team?.name && !qualified.has(teamKey(team)) && !excluded.some(qualified=>sameTeam(qualified,team)))
+      .filter((team) => team?.name && isPlayable(team) && !qualified.has(teamKey(team)) && !excluded.some(qualified=>sameTeam(qualified,team)))
       .map((team) => ({ team, maps: mapCountFor(team, mapCounts) }))
       .sort((a, b) => a.maps - b.maps || String(a.team.name).localeCompare(String(b.team.name)));
     const pool = eligible.slice(0, Math.min(8, eligible.length));

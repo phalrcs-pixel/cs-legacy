@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { applyEraRosterCatalog } from "../src/data/eraRosterCatalog.js";
+import { applyEraRosterCatalog, catalogPlayers, ERA_ROSTER_CATALOG } from "../src/data/eraRosterCatalog.js";
 import { analyzeBotProfileStore, parseBotProfile } from "../src/utils/botProfileCenter.js";
 import { calculateLineupEdge } from "../src/utils/lineupStrength.js";
 import { buildSeriesPrediction } from "../src/utils/v21MatchIntelligence.js";
@@ -137,8 +137,9 @@ const profileText = fs.readFileSync(new URL("../public/botprofile-v64-era-2026-f
 const profileStore = parseBotProfile(profileText, "botprofile-v64-era-2026-form.db");
 const roster = applyEraRosterCatalog([], []);
 const botAnalysis = analyzeBotProfileStore(profileStore, roster.players, []);
-assert.equal(profileStore.profiles.length, 320, "only active 64-team profiles are analyzed");
-assert.equal(botAnalysis.matched, 320);
+const catalogPlayerCount = ERA_ROSTER_CATALOG.flatMap(catalogPlayers).length;
+assert.equal(profileStore.profiles.length, catalogPlayerCount, "only active catalog profiles are analyzed");
+assert.equal(botAnalysis.matched, catalogPlayerCount);
 assert.equal(botAnalysis.missingProfiles.length, 0);
 assert.equal(botAnalysis.extraProfiles.length, 0);
 assert.equal(botAnalysis.duplicateNames.length, 0);

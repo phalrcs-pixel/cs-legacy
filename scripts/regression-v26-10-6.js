@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { applyEraRosterCatalog, isEraRosterCatalogCurrent } from '../src/data/eraRosterCatalog.js';
+import { applyEraRosterCatalog, catalogPlayers, ERA_ROSTER_CATALOG, isEraRosterCatalogCurrent } from '../src/data/eraRosterCatalog.js';
 import { createPlayerTeamVersion, playerVersionMatchesMatch } from '../src/utils/playerIdentity.js';
 import { parseBotProfile, analyzeBotProfileStore } from '../src/utils/botProfileCenter.js';
 import { analyzeDataIntegrity } from '../src/utils/dataPortability.js';
 
 const text = fs.readFileSync(new URL('../public/botprofile-v64-era-2026-form.db', import.meta.url), 'utf8');
 const bots = parseBotProfile(text);
+const teamCount = ERA_ROSTER_CATALOG.length;
+const playerCount = ERA_ROSTER_CATALOG.flatMap(catalogPlayers).length;
 const fresh = applyEraRosterCatalog();
-assert.equal(fresh.teams.length, 64);
-assert.equal(fresh.players.filter(p => p.active !== false).length, 320);
+assert.equal(fresh.teams.length, teamCount);
+assert.equal(fresh.players.filter(p => p.active !== false).length, playerCount);
 assert(isEraRosterCatalogCurrent(fresh.teams));
 assert.deepEqual(applyEraRosterCatalog(fresh.teams, fresh.players), fresh);
 assert.equal(analyzeBotProfileStore(bots, fresh.players).missingProfiles.length, 0);
 const renamed = structuredClone(fresh);
 renamed.teams.find(t => t.name === 'Envy 2026').name = 'Future sponsor rename';
 assert(isEraRosterCatalogCurrent(renamed.teams), 'cosmetic rename cannot trigger a catalog reset');
-assert.equal(applyEraRosterCatalog(renamed.teams, renamed.players).teams.length, 64);
+assert.equal(applyEraRosterCatalog(renamed.teams, renamed.players).teams.length, teamCount);
 
 // Every transfer produces a new stint without stealing any past profile.
 for (const name of ['cmtry', 'Senzu', 'mzinho', 'shalfey', 'lattykk', 'SunPayus']) {
@@ -41,14 +43,14 @@ for (const name of ['cmtry', 'Senzu', 'mzinho', 'shalfey', 'lattykk', 'SunPayus'
 
 // Requested internal names on another team must not transfer old identity.
 const fixture = structuredClone(fresh);
-const transferred = fixture.players.find(p => p.name === 'Anlelele_2026');
+const transferred = fixture.players.find(p => p.name === 'L1haNg_2026');
 const oldId = transferred.id;
 transferred.teamId = fixture.teams.find(t => t.name === 'FUT 2026').id;
 transferred.statsTeamId = transferred.teamId;
 transferred.versionLabel = '2026 · FUT';
 const migration = applyEraRosterCatalog(fixture.teams, fixture.players);
 assert.equal(migration.players.find(p => p.id === oldId).active, false);
-assert.notEqual(migration.players.find(p => p.active && p.canonicalName === 'Anlelele').id, oldId);
+assert.notEqual(migration.players.find(p => p.active && p.canonicalName === 'L1haNg').id, oldId);
 
 if (process.env.ROSTER_BACKUP) {
   const rows = fs.readFileSync(process.env.ROSTER_BACKUP, 'utf8').trim().split('\n').map(JSON.parse);
@@ -57,9 +59,9 @@ if (process.env.ROSTER_BACKUP) {
   const matches = rows.filter(r => r.type === 'match').map(r => r.value);
   const tournaments = rows.filter(r => r.type === 'tournament');
   const migrated = applyEraRosterCatalog(teams, players);
-  assert.equal(migrated.teams.length, 64);
+  assert.equal(migrated.teams.length, teamCount);
   assert.deepEqual(applyEraRosterCatalog(migrated.teams, migrated.players), migrated);
-  assert.equal(analyzeBotProfileStore(bots, migrated.players).matched, 320);
+  assert.equal(analyzeBotProfileStore(bots, migrated.players).matched, playerCount);
   assert.equal(analyzeBotProfileStore(bots, migrated.players).missingProfiles.length, 0);
   const integrity = analyzeDataIntegrity({ matchHistory: matches, teamDatabase: teams,
     playerDatabase: players, tournament: tournaments.find(t => t.active)?.value,

@@ -8,12 +8,20 @@ const LOGOS = {
   NIP: "nip", G2: "g2", TL: "liq", NRG: "nrg", HRC: "hero", MOUZ: "mouz", ENCE: "ence", C9: "c9", GMB: "gamb", NV: "nv", BIG: "big", COL: "col",
   GL: "gl", MGLZ: "mngz", NTH: "nor", EF: "eter", PAIN: "pain", B8: "b8", MIBR: "mibr", M80: "m80", LGC: "lgcy", "9Z": "nine", FUT: "fut", BB: "bbt",
   PARI: "pari", "100T": "thv", TYL: "tyl", LVG: "lynn", RNG: "ren", IMT: "imt", AVG: "avg", CR4: "cr4z", BNE: "bne", CPHF: "cope", ITB: "itb",
-  APK: "apex", SAW: "saw", NEM: "nemi",
+  APK: "apex", SAW: "saw", NEM: "nemi", VG: "vg", IBP: "ibp", AUR: "aurora", "1WIN": "1win",
+};
+// Line-ups from before a club changed its logo keep the one they played under, taken from the stickers of that time.
+const ERA_LOGOS = {
+  "virtus.pro 2014": "vp-2014.webp", "nip 2014": "nip-2014.webp", "fnatic 2015": "fntc-2015.webp", "liquid 2016": "liq-2016.webp", "gambit 2017": "gamb-2017.webp",
+  "faze 2018": "faze-old.svg", "faze 2022": "faze-old.svg", "ence 2019": "ence-2019.webp", "nrg 2019": "nrg-2019.webp", "mousesports 2019": "mss.svg",
+  "heroic 2021": "hero-2021.webp", "gamerlegion 2023": "gl-2023.webp",
 };
 const MAPS = { mirage: "mirage", inferno: "inferno", cache: "cache", anubis: "anubis", ancient: "ancient", dustii: "dust2", dust2: "dust2", nuke: "nuke", overpass: "overpass" };
 const plain = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export function teamLogo(name) {
+  const era = ERA_LOGOS[String(name || "").trim().toLowerCase()];
+  if (era) return `/art/logos/${era}`;
   const file = LOGOS[teamTag(name)];
   return file ? `/art/logos/${file}.svg` : null;
 }

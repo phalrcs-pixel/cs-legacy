@@ -497,6 +497,7 @@ export default function PublicPortal() {
       seasonStore={seasonStore}
       teamDatabase={teamDatabase}
       playerDatabase={playerDatabase}
+      lineupProfiles={lineupProfiles}
       selectedTeamName={selectedTeamName}
       setPage={setPage}
       backPage={teamProfileBackPage}

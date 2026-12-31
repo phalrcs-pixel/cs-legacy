@@ -1,6 +1,15 @@
 import { makeUniqueInternalPlayerName } from "../utils/playerIdentity.js";
 
-export const ROSTER_CATALOG_VERSION = 2215;
+export const ROSTER_CATALOG_VERSION = 2216;
+
+// A place nobody has filled yet. Every team lists five entries, so a missing
+// player must be written down as EMPTY_SPOT and can never slip in by accident.
+export const EMPTY_SPOT = null;
+
+// A player version whose bot name must stay the same on every database:
+// as("sh1ro", 2021) is shown as "sh1ro" and plays as the bot "sh1ro_2021".
+const as = (displayName, suffix) => ({ displayName, internalName: `${displayName}_${suffix}` });
+const era = (year, ...names) => names.map((name) => as(name, year));
 
 const current = (name, era, players, aliases = [], shortName = name.replace(/\s+\d{4}$/, "")) => ({
   name, era: String(era), players, aliases, shortName, preserveNames: true,
@@ -11,13 +20,13 @@ const expansion = (name, era, players, shortName = name.replace(/\s+\d{4}$/, "")
 });
 
 export const ERA_ROSTER_CATALOG = [
-  current("Legacy 2026", 2026, ["try", { displayName: "ksloks", internalName: "ksloks" }, "latto", "dumau", "arT"], ["Legacy"]),
+  current("Legacy 2026", 2026, ["try", { displayName: "HUASOPEEK", internalName: "HUASOPEEK_2026_legacy" }, "latto", "dumau", "arT"], ["Legacy"]),
   current("M80 2026", 2026, ["Lake", "JBa", "s1n", "Swisher", "slaxz-"], ["M80"]),
   current("fnatic 2026", 2026, ["mazay", "cairne", "jackasmo", "jambo", "fEAR"]),
-  current("MIBR 2026", 2026, ["venomzera", "insani", "tomaszin", "nqz", "LNZ"], ["MIBR"]),
+  current("MIBR 2026", 2026, ["venomzera", EMPTY_SPOT, "tomaszin", "nqz", "LNZ"], ["MIBR"]),
   current("Envy 2026", 2026, ["Graviti", "Kursy", "misutaaa", "Lucky", "Maka"], ["3DMAX", "3DMAX 2026"]),
-  current("B8 2026", 2026, ["s1zzi", "esenthial", "kensizor", "npl", "alex666"], ["B8"]),
-  current("paiN 2026", 2026, ["snow", "saffee", "Rkzinho", "biguzera", { displayName: "gtw", internalName: "gtw" }], ["paiN"]),
+  current("B8 2026", 2026, ["s1zzi", "esenthial", "kensizor", "npl", EMPTY_SPOT], ["B8"]),
+  current("paiN 2026", 2026, ["snow", { displayName: "n1ssim", internalName: "n1ssim_2026" }, "Rkzinho", "biguzera", { displayName: "gtw", internalName: "gtw" }], ["paiN"]),
   current("GamerLegion 2023", 2023, [{ displayName: "siuhy", internalName: "siuhy_2023" }, "isak", "Keoz", "acoR", "iM"], ["GamerLegion Legacy"]),
   current("Eternal Fire 2024", 2024, [{ displayName: "XANTARES", internalName: "XANTARES_2024" }, "Calyx", "Wicadia", "MAJ3R", "woxic"], ["Eternal Fire Legacy"]),
   current("Outsiders 2022", 2022, ["Qikert", "n0rb3r7", "fame", "FL1T", "Jame"]),
@@ -35,9 +44,9 @@ export const ERA_ROSTER_CATALOG = [
   current("Virtus.pro 2014", 2014, ["byali", "Snax", "TaZ", "NEO", "pashaBiceps"]),
   current("Fnatic 2015", 2015, ["KRIMZ", "JW", "flusha", "olofmeister", "pronax"]),
   current("NiP 2014", 2014, ["friberg", "Fifflaren", "Xizt", "GeT_RiGhT", "f0rest"]),
-  current("Spirit 2026", 2026, ["donk", "zont1x", "tN1R", "magixx", "sh1ro"], ["Spirit"]),
+  current("Spirit 2026", 2026, ["donk", { displayName: "syph0", internalName: "syph0_2026_spirit" }, "tN1R", "magixx", "sh1ro"], ["Spirit"]),
   current("Vitality 2026", 2026, ["mezii", "flameZ", "ZywOo", "ropz", "apEX"], ["Vitality"]),
-  current("Falcons 2026", 2026, ["kyousuke", "m0NESY", "TeSeS", "NiKo", "karrigan"], ["Falcons"]),
+  current("Falcons 2026", 2026, [EMPTY_SPOT, "m0NESY", "TeSeS", "NiKo", EMPTY_SPOT], ["Falcons"]),
   current("FURIA 2026", 2026, ["YEKINDAR", "molodoy", "FalleN", "KSCERATO", "yuurih"], ["FURIA"]),
   current("NAVI 2021", 2021, ["b1t", "Boombl4", "Perfecto", "electronic", "s1mple"]),
   current("Astralis 2018", 2018, ["Magisk", "gla1ve", "Xyp9x", "dupreeh", "device"], ["Astralis Prime"]),
@@ -47,12 +56,12 @@ export const ERA_ROSTER_CATALOG = [
   expansion("FaZe 2022", 2022, ["karrigan", "Twistzz", "broky", "ropz", "rain"]),
   expansion("G2 2023", 2023, ["HooXi", "huNter-", "NiKo", "jks", "m0NESY"]),
   expansion("FUT 2026", 2026, ["xfl0ud", "dem0n", "Krabeni", { displayName: "SunPayus", internalName: "SunPayus_2026" }, "dziugss"]),
-  expansion("9z 2026", 2026, ["max", "dgt", { displayName: "history", internalName: "history_2026" }, "luchov", "HUASOPEEK"]),
+  expansion("9z 2026", 2026, ["max", "dgt", EMPTY_SPOT, "luchov", EMPTY_SPOT]),
   expansion("FaZe 2026", 2026, ["frozen", "Twistzz", "Neityu", "jcobbb", "JBOEN"]),
-  expansion("Astralis 2026", 2026, [{ displayName: "siuhy", internalName: "siuhy_2026" }, "phzy", { displayName: "Anlelele", internalName: "Anlelele_2026" }, "Staehr", "ryu"]),
+  expansion("Astralis 2026", 2026, [{ displayName: "siuhy", internalName: "siuhy_2026" }, "phzy", EMPTY_SPOT, EMPTY_SPOT, "ryu"]),
   expansion("BETBOOM 2026", 2026, ["Boombl4", "zorte", "S1ren", "d1Ledez", "Magnojez"]),
   expansion("PARIVISION 2026", 2026, ["FL1T", "Jame", "xiELO", "zweih", "HObbit"]),
-  expansion("GamerLegion 2026", 2026, [{ displayName: "shalfey", internalName: "shalfey_2026" }, "REZ", "Tauson", "FL4MUS", "hypex"]),
+  expansion("GamerLegion 2026", 2026, [{ displayName: "shalfey", internalName: "shalfey_2026" }, EMPTY_SPOT, "Tauson", "FL4MUS", "hypex"]),
   expansion("Liquid 2026", 2026, ["NAF", "EliGE", "malbsMd", "JT", "Jorko"]),
   expansion("BIG 2026", 2026, ["tabseN", "JDC", "faveN", "blameF", "gr1ks"]),
   expansion("HEROIC 2026", 2026, ["Brollan", "nilo", "susp", "MartinezSa", "Chr1zN"]),
@@ -68,15 +77,36 @@ export const ERA_ROSTER_CATALOG = [
   expansion("Immortals 2017", 2017, ["HEN1", "LUCAS1", "kNgV-", "boltz", "steel"]),
   expansion("NRG 2019", 2019, ["stanislaw", "tarik", "Brehze", "Ethan", "CeRq"]),
   expansion("Complexity 2020", 2020, ["blameF", "k0nfig", "poizon", "RUSH", "oBo"]),
-  expansion("Lynn Vision 2026", 2026, ["Westmelon", "z4KR", "Starry", "EmiliaQAQ", "C4LLM3SU3"]),
-  expansion("TYLOO 2026", 2026, ["JamYoung", "Jee", "Mercury", { displayName: "L1haNg", internalName: "L1haNg_2026" }, "Zero"]),
-  expansion("JiJieHao 2026", 2026, ["m1N1", "sinnopsyy", "Bibu", "CacaNito", "0SAMAS"]),
+  expansion("Lynn Vision 2026", 2026, ["Westmelon", EMPTY_SPOT, "Starry", "EmiliaQAQ", "C4LLM3SU3"]),
+  expansion("TYLOO 2026", 2026, ["JamYoung", { displayName: "z4KR", internalName: "z4KR_2026_tyloo" }, "Mercury", { displayName: "L1haNg", internalName: "L1haNg_2026" }, "Zero"]),
+  expansion("JiJieHao 2026", 2026, ["m1N1", "sinnopsyy", "Bibu", "CacaNito", EMPTY_SPOT]),
   expansion("HOTU 2026", 2026, ["n0rb3r7", "kade0", "mizu", "dwushka", "frontales"]),
-  expansion("Inner Circle 2026", 2026, ["cptkurtka023", "headtr1ck", "zeRRoFIX", { displayName: "3ippoch", internalName: "3ippoch_2026" }, "Dawy"]),
+  expansion("Inner Circle 2026", 2026, ["cptkurtka023", "headtr1ck", "zeRRoFIX", EMPTY_SPOT, { displayName: "L1seYoung", internalName: "L1seYoung_2026" }]),
   expansion("magic 2026", 2026, ["MaSvAl", "sFade8", "AW", { displayName: "lattykk", internalName: "lattykk_2026" }, "tenzy"]),
   expansion("SAW 2026", 2026, ["MUTiRiS", { displayName: "Jayy2s", internalName: "Jayy2s_2026" }, "story", "ewjerkz", "krazy"]),
-  expansion("Nemiga 2026", 2026, ["KaiR0N-", "Xant3r", "robo", "khaN", "syph0"]),
+  expansion("Nemiga 2026", 2026, ["KaiR0N-", "Xant3r", "robo", "khaN", EMPTY_SPOT]),
+
+  // Added with roster release 270101.
+  expansion("FaZe 2018", 2018, era(2018, "NiKo", "rain", "GuardiaN", "olofmeister", "karrigan")),
+  expansion("Gambit 2021", 2021, era(2021, "sh1ro", "Ax1Le", "HObbit", "nafany", "interz")),
+  expansion("Liquid 2016", 2016, era(2016, "s1mple", "Hiko", "EliGE", "nitr0", "jdm64")),
+  expansion("VeryGames 2013", 2013, era(2013, "shox", "NBK-", "ScreaM", "SmithZz", "Ex6TenZ")),
+  expansion("iBUYPOWER 2014", 2014, era(2014, "swag", "Skadoodle", "steel", "DaZeD", "AZK")),
+  expansion("NiP 2021", 2021, era(2021, "device", "REZ", "Plopski", "hampus", "LNZ")),
+  expansion("NAVI 2015", 2015, era(2015, "GuardiaN", "flamie", "seized", "Edward", "Zeus")),
+  expansion("Cloud9 2015", 2015, era(2015, "Skadoodle", "n0thing", "shroud", "fREAKAZOiD", "sgares")),
+  expansion("mousesports 2019", 2019, era(2019, "ropz", "woxic", "frozen", "karrigan", "chrisJ")),
+  expansion("MOUZ 2026", 2026, era(2026, "Spinx", "xertioN", "PR", "xelex", "torzsi")),
+  expansion("NAVI 2026", 2026, era(2026, "w0nderful", "b1t", "makazze", "iM", "Aleksib")),
+  expansion("Aurora 2026", 2026, era(2026, "Wicadia", "Jimpphat", "XANTARES", "woxic", "kyxsan")),
+  expansion("1win 2026", 2026, era(2026, "Ax1Le", "fame", "ArtFr0st", "BELCHONOKK", "nafany")),
 ];
+
+for (const entry of ERA_ROSTER_CATALOG) {
+  if (entry.players.length !== 5) throw new Error(`${entry.name} must list five entries; use EMPTY_SPOT for an open place.`);
+}
+
+export const catalogPlayers = (entry) => entry.players.filter((player) => player !== EMPTY_SPOT);
 
 const TEAM_NAME_MIGRATIONS = new Map(
   ERA_ROSTER_CATALOG.flatMap((entry) =>
@@ -194,13 +224,13 @@ export function isEraRosterCatalogCurrent(teamDatabase = []) {
   return ERA_ROSTER_CATALOG.every((entry) => currentTeamNames.has(norm(entry.name)));
 }
 
-export function applyEraRosterCatalog(teamDatabase = [], playerDatabase = []) {
+export function applyEraRosterCatalog(teamDatabase = [], playerDatabase = [], { catalog = ERA_ROSTER_CATALOG, version = ROSTER_CATALOG_VERSION } = {}) {
   const teams = structuredClone(Array.isArray(teamDatabase) ? teamDatabase : []);
   const players = structuredClone(Array.isArray(playerDatabase) ? playerDatabase : []);
   const usedTeamIds = new Set();
   const usedNames = new Set(players.map((player) => norm(player.name)));
 
-  ERA_ROSTER_CATALOG.forEach((entry) => {
+  catalog.forEach((entry) => {
     const acceptedNames = [entry.name, ...(entry.aliases || [])].map(norm);
     let team = teams.find((candidate) => !usedTeamIds.has(candidate.id) &&
       (acceptedNames.includes(norm(candidate.catalogKey)) || acceptedNames.includes(norm(candidate.name))));
@@ -212,12 +242,12 @@ export function applyEraRosterCatalog(teamDatabase = [], playerDatabase = []) {
     team.name = entry.name;
     team.catalogKey = entry.name;
     team.era = entry.era;
-    team.catalogVersion = ROSTER_CATALOG_VERSION;
+    team.catalogVersion = version;
 
     const priorRoster = players.filter((player) => player.teamId === team.id);
     const activeIds = new Set();
 
-    entry.players.map(playerSpec).forEach((spec) => {
+    catalogPlayers(entry).map(playerSpec).forEach((spec) => {
       const displayName = String(spec.displayName || "").trim();
       const requestedInternalName = String(spec.internalName || "").trim();
 
@@ -289,7 +319,7 @@ export function applyEraRosterCatalog(teamDatabase = [], playerDatabase = []) {
       player.versionLabel = `${entry.era} · ${entry.shortName}`;
       player.era = entry.era;
       player.active = true;
-      player.catalogVersion = ROSTER_CATALOG_VERSION;
+      player.catalogVersion = version;
       activeIds.add(player.id);
     });
 

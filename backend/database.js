@@ -3,7 +3,7 @@ import {archiveCtRoundRate, buildArchiveSummary, buildArchiveSwing} from '../src
 import { getMatchMvpName, getUpsetFields, reconcileTournamentProgress } from '../src/utils/tournamentProgress.js';
 import {recoverBotCalibration, snapshotBotProfileForMatch} from '../src/utils/botCalibration.js';
 import {LEGACY_BOT_CALIBRATION_EVIDENCE} from '../src/data/legacyBotCalibrationEvidence.js';
-import {applyRosterProfileRelease, ROSTER_PROFILE_MARKER} from '../src/utils/rosterProfileRelease.js';
+import {applyRosterProfileRelease, CURRENT_ROSTER_RELEASE} from '../src/utils/rosterProfileRelease.js';
 import { planSeasonTwoWorlds, WORLDS_SETUP_MARKER } from "./migrations/seasonTwoWorlds.js";
 import { reconstructTournamentMapFromLog } from "../src/utils/tournamentLogRecovery.js";
 import { createHash } from "node:crypto";
@@ -1503,7 +1503,7 @@ export class TrackerDatabase {
     const extras=this.getMeta('extraBackupData', {}) || {};
     if (!extras.botProfileStore) return {applied:false,reason:'no-profile'};
     const history=this.getCollection('matches');
-    const prior=[this.getMeta('beforeRosterProfile261212', null), ...backups.map(b=>(b.payload || b)?.data?.botProfileStore), ...LEGACY_BOT_CALIBRATION_EVIDENCE].filter(Boolean);
+    const prior=[this.getMeta('beforeRosterProfile261212', null), this.getMeta('beforeRosterProfile270101', null), ...backups.map(b=>(b.payload || b)?.data?.botProfileStore), ...LEGACY_BOT_CALIBRATION_EVIDENCE].filter(Boolean);
     const store=recoverBotCalibration(extras.botProfileStore,prior,history);
     const historical=this.getCollection('players').filter(p=>p.era && p.era!=='2026' && p.active!==false);
     const historicalCounts=historical.map(player=>{const e=store.calibration.players[String(player.name).toLowerCase()];return e?.periods.find(p=>p.id===e.currentPeriodId)?.recoveredMatchIds.length || 0;});
@@ -1520,13 +1520,14 @@ export class TrackerDatabase {
     return {applied:true,...report};
   }
 
-  applyRosterProfileReleaseOnce() {
-    if (this.getMeta(ROSTER_PROFILE_MARKER, null)) return {applied:false,reason:'already-applied'};
+  applyRosterProfileReleaseOnce(release = CURRENT_ROSTER_RELEASE) {
+    const marker = `rosterProfile${release.version}`;
+    if (this.getMeta(marker, null)) return {applied:false,reason:'already-applied'};
     const before = this.createBackup().data;
     if (!before.teamDatabase.length) return {applied:false,reason:'empty-database'};
     // Loaded matches carry their own saved lineup; update only the roster tables and profile.
     const now = new Date().toISOString();
-    const next = applyRosterProfileRelease(before, now);
+    const next = applyRosterProfileRelease(before, now, release);
     const extras = this.getMeta('extraBackupData', {}) || {};
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -1534,14 +1535,14 @@ export class TrackerDatabase {
         const upsert = this.db.prepare(`INSERT INTO ${table}(id,payload,updated_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at`);
         for (const row of rows) upsert.run(row.id, json(row), now);
       }
-      this.setMeta('beforeRosterProfile261212', before.botProfileStore || null, now);
+      this.setMeta(`beforeRosterProfile${release.version}`, before.botProfileStore || null, now);
       this.setMeta('extraBackupData', {...extras, botProfileStore:next.botProfileStore}, now);
-      this.setMeta(ROSTER_PROFILE_MARKER, {at:now,version:261212}, now);
+      this.setMeta(marker, {at:now,version:release.version}, now);
       this.setMeta('lastSyncedAt', now, now);
       this.bumpStateRevision(now);
       this.db.exec('COMMIT');
     } catch(error) {this.db.exec('ROLLBACK'); throw error;}
-    return {applied:true,rosterReplacements:7,profiles:next.botProfileStore.profiles.length};
+    return {applied:true,rosterReplacements:release.changes.length,teams:next.teamDatabase.length,profiles:next.botProfileStore.profiles.length};
   }
 
   createSeasonTwoWorldsOnce() {

@@ -37,10 +37,10 @@ export function resolveBotSettings(source) {
 export function parseBotProfile(text, fileName = "botprofile.db") {
   const activatedAt = new Date().toISOString();
   const sourceText = String(text || "");
-  const calibratedMarker = sourceText.indexOf("// ERA-CALIBRATED 64-TEAM PROFILES");
+  const calibratedMarker = sourceText.search(/\/\/ ERA-CALIBRATED \d+-TEAM PROFILES/);
   const archivedMarker = sourceText.indexOf("// Archived custom profiles", calibratedMarker);
   // The included database keeps Valve's stock bots and archived aliases for
-  // compatibility. Only the active 64-team block belongs in roster validation.
+  // compatibility. Only the active team block belongs in roster validation.
   const analysisText = calibratedMarker >= 0
     ? sourceText.slice(calibratedMarker, archivedMarker >= 0 ? archivedMarker : undefined)
     : sourceText;

@@ -22,7 +22,7 @@ function RatingLine({ values, name }) {
 export default function TeamProfileView(props) {
   const {
     name, onBack, openWrapped, matches, record, bestMap, rating, recentRating, titles, honors, qualifications, advanced, streaks,
-    roster, maps, opponents, events, onOpenPlayer, onOpenMatch,
+    roster, openSpots = 0, maps, opponents, events, onOpenPlayer, onOpenMatch,
   } = props;
   usePageTone(teamTone(name));
   const nav = useSection(name);
@@ -34,6 +34,19 @@ export default function TeamProfileView(props) {
   });
   const trophies = events.filter((event) => event.finish === "Champion");
   const history = rating?.ratingHistory || [];
+
+  const rosterList = (
+    <section>
+      <SectionHead title="Roster" />
+      {roster.length === 0 ? <p className="prof-empty">No players on record</p> : <ul className="prof-roster">{roster.map((player) => {
+        const face = playerPicture(player, name), label = teamOfVersion(getPlayerVersionLabel(player, name));
+        return <li key={player.name}><button type="button" className={face ? "has-face" : undefined} onClick={() => onOpenPlayer(player.name)}>
+          {face ? <><PlayerFace player={player} team={name} /><PhotoFrom from={face.from} /></> : <TeamTag name={name} size="is-small" />}
+          <span><span className="prof-roster-rating">{player.rating !== null ? <><b>{player.rating.toFixed(2)}</b> rating</> : <b>New</b>}</span><strong>{getPlayerDisplayName(player)}</strong><small>{label !== name && `${label}, `}{player.matches ? plural(player.matches, "match", "matches") : "No matches yet"}</small>{player.rosterStatus && <small title={`Roster status as of ${player.rosterStatusAsOf || "latest update"}`}>{player.rosterStatus}</small>}</span>
+        </button></li>;
+      })}{Array.from({ length: openSpots }, (_, index) => <li key={`empty-${index}`}><div className="prof-roster-empty"><strong>Empty spot</strong><small>Can't play until it is filled</small></div></li>)}</ul>}
+    </section>
+  );
 
   return (
     <div className="site-page prof">
@@ -48,20 +61,11 @@ export default function TeamProfileView(props) {
         {matches.length > 0 && <Figures items={[["Win rate", `${record.winRate.toFixed(1)}%`], ["Round difference", signed(record.roundDifference)], ["Best map", bestMap ? bestMap.name : "None"]]} />}
       </header>
 
-      {matches.length === 0 ? <p className="prof-empty">No matches yet</p> : <>
+      {matches.length === 0 ? <><p className="prof-empty">No matches yet</p>{rosterList}</> : <>
         <div className="prof-bar"><Sections items={SECTIONS} nav={nav} /></div>
 
         {section === "overview" && <>
-          <section>
-            <SectionHead title="Roster" />
-            {roster.length === 0 ? <p className="prof-empty">No players on record</p> : <ul className="prof-roster">{roster.map((player) => {
-              const face = playerPicture(player, name), label = teamOfVersion(getPlayerVersionLabel(player, name));
-              return <li key={player.name}><button type="button" className={face ? "has-face" : undefined} onClick={() => onOpenPlayer(player.name)}>
-                {face ? <><PlayerFace player={player} team={name} /><PhotoFrom from={face.from} /></> : <TeamTag name={name} size="is-small" />}
-                <span><strong>{getPlayerDisplayName(player)}</strong><small>{label !== name && `${label}, `}{plural(player.matches, "match", "matches")}</small>{player.rosterStatus && <small title={`Roster status as of ${player.rosterStatusAsOf || "latest update"}`}>{player.rosterStatus}</small>}</span>
-              </button></li>;
-            })}</ul>}
-          </section>
+          {rosterList}
 
           <section>
             <SectionHead title="Latest matches" action="All matches" onAction={() => nav.open("matches", { jump: true })} />
