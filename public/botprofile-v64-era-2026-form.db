@@ -510,7 +510,7 @@ VeryHardRifle+RifleT isak
 	Teamwork = 94
 End
 
-VeryHardRifle+RifleT Keoz
+HardRifle+RifleT Keoz
 	Aggression = 76
 	Teamwork = 86
 End
@@ -566,7 +566,7 @@ VeryHardRifle+RifleT n0rb3r7
 	Teamwork = 92
 End
 
-VeryHardRifle+RifleT fame
+ExpertRifle+RifleT fame
 	Aggression = 72
 	Teamwork = 86
 End
@@ -594,7 +594,7 @@ ExpertRifle+RifleT fnx
 	Teamwork = 84
 End
 
-HardRifle+RifleT TACO
+VeryHardRifle+RifleT TACO
 	Aggression = 72
 	Teamwork = 96
 End
@@ -617,7 +617,7 @@ End
 //----------------------------------------------------------------------------
 // North 2018 | Team tier B
 
-HardAwp+Sniper mertz
+VeryHardAwp+Sniper mertz
 	Aggression = 64
 	Teamwork = 82
 End
@@ -627,7 +627,7 @@ VeryHardRifle+RifleT Kjaerbye
 	Teamwork = 80
 End
 
-VeryHardRifle+RifleT valde
+ExpertRifle+RifleT valde
 	Aggression = 54
 	Teamwork = 92
 End
@@ -645,7 +645,7 @@ End
 //----------------------------------------------------------------------------
 // Renegades 2019 | Team tier A
 
-VeryHardRifle+RifleT jkaem
+ExpertRifle+RifleT jkaem
 	Aggression = 90
 	Teamwork = 76
 End
@@ -847,7 +847,7 @@ ExpertRifle+RifleT Hobbit
 	Teamwork = 82
 End
 
-VeryHardAwp+Sniper mou
+ExpertAwp+Sniper mou
 	Aggression = 52
 	Teamwork = 90
 End
@@ -908,12 +908,12 @@ EliteRifle+RifleT Snax
 	Teamwork = 88
 End
 
-VeryHardRifle+RifleT TaZ
+HardRifle+RifleT TaZ
 	Aggression = 70
 	Teamwork = 92
 End
 
-VeryHardRifle+RifleT NEO
+ExpertRifle+RifleT NEO
 	Aggression = 64
 	Teamwork = 94
 End
@@ -1117,7 +1117,7 @@ ExpertRifle+RifleT b1t
 	Teamwork = 86
 End
 
-HardRifle+RifleT Boombl4
+VeryHardRifle+RifleT Boombl4
 	Aggression = 80
 	Teamwork = 92
 End
@@ -1206,7 +1206,7 @@ End
 //----------------------------------------------------------------------------
 // Cloud9 2018 | Team tier A
 
-VeryHardAwp+Sniper Skadoodle
+ExpertAwp+Sniper Skadoodle
 	Aggression = 42
 	Teamwork = 86
 End
@@ -1221,7 +1221,7 @@ ExpertRifle+RifleT autimatic
 	Teamwork = 82
 End
 
-VeryHardRifle+RifleT Stewie2K
+ExpertRifle+RifleT Stewie2K
 	Aggression = 95
 	Teamwork = 64
 End
@@ -1655,7 +1655,7 @@ HardRifle+RifleT SANJI_2019
 	Teamwork = 96
 End
 
-VeryHardRifle+RifleT AdreN_2019
+HardRifle+RifleT AdreN_2019
 	Aggression = 78
 	Teamwork = 86
 End
@@ -1706,12 +1706,12 @@ HardRifle+RifleT volt_2023
 	Teamwork = 86
 End
 
-HardRifle+RifleT rallen_2023
+VeryHardRifle+RifleT rallen_2023
 	Aggression = 62
 	Teamwork = 92
 End
 
-HardAwp+Sniper CRUC1AL_2023
+VeryHardAwp+Sniper CRUC1AL_2023
 	Aggression = 58
 	Teamwork = 88
 End
@@ -1724,12 +1724,12 @@ HardRifle+RifleT HooXi_2021
 	Teamwork = 98
 End
 
-VeryHardAwp+Sniper nicoodoz_2021
+ExpertAwp+Sniper nicoodoz_2021
 	Aggression = 60
 	Teamwork = 90
 End
 
-VeryHardRifle+RifleT roeJ_2021
+ExpertRifle+RifleT roeJ_2021
 	Aggression = 84
 	Teamwork = 82
 End
@@ -1767,7 +1767,7 @@ HardRifle+RifleT sinnopsyy_2022
 	Teamwork = 98
 End
 
-HardRifle+RifleT rigoN_2022
+VeryHardRifle+RifleT rigoN_2022
 	Aggression = 84
 	Teamwork = 82
 End
@@ -1775,17 +1775,17 @@ End
 //----------------------------------------------------------------------------
 // CR4ZY 2019 | Team tier B
 
-VeryHardRifle+RifleT huNter-_2019
+ExpertRifle+RifleT huNter-_2019
 	Aggression = 68
 	Teamwork = 88
 End
 
-VeryHardRifle+RifleT nexa_2019
+ExpertRifle+RifleT nexa_2019
 	Aggression = 60
 	Teamwork = 94
 End
 
-HardAwp+Sniper ottoNd_2019
+VeryHardAwp+Sniper ottoNd_2019
 	Aggression = 58
 	Teamwork = 88
 End
@@ -1808,7 +1808,7 @@ VeryHardAwp+Sniper HEN1_2017
 	Teamwork = 82
 End
 
-HardRifle+RifleT LUCAS1_2017
+VeryHardRifle+RifleT LUCAS1_2017
 	Aggression = 82
 	Teamwork = 82
 End
@@ -1823,7 +1823,7 @@ ExpertRifle+RifleT boltz_2017
 	Teamwork = 88
 End
 
-HardRifle+RifleT steel_2017
+VeryHardRifle+RifleT steel_2017
 	Aggression = 64
 	Teamwork = 94
 End
@@ -2145,7 +2145,7 @@ ExpertRifle+RifleT HObbit_2021
 	Teamwork = 86
 End
 
-HardRifle+RifleT nafany_2021
+VeryHardRifle+RifleT nafany_2021
 	Aggression = 90
 	Teamwork = 96
 End
@@ -2168,7 +2168,7 @@ VeryHardRifle+RifleT Hiko_2016
 	Teamwork = 92
 End
 
-VeryHardRifle+RifleT EliGE_2016
+ExpertRifle+RifleT EliGE_2016
 	Aggression = 88
 	Teamwork = 76
 End
@@ -2224,7 +2224,7 @@ VeryHardAwp+Sniper Skadoodle_2014
 	Teamwork = 84
 End
 
-VeryHardRifle+RifleT steel_2014
+HardRifle+RifleT steel_2014
 	Aggression = 74
 	Teamwork = 90
 End
@@ -2234,7 +2234,7 @@ HardRifle+RifleT DaZeD_2014
 	Teamwork = 98
 End
 
-HardRifle+RifleT AZK_2014
+VeryHardRifle+RifleT AZK_2014
 	Aggression = 52
 	Teamwork = 92
 End
@@ -2252,7 +2252,7 @@ VeryHardRifle+RifleT REZ_2021
 	Teamwork = 84
 End
 
-VeryHardRifle+RifleT Plopski_2021
+HardRifle+RifleT Plopski_2021
 	Aggression = 60
 	Teamwork = 88
 End
@@ -2318,7 +2318,7 @@ VeryHardRifle+RifleT shroud_2015
 	Teamwork = 78
 End
 
-VeryHardRifle+RifleT fREAKAZOiD_2015
+HardRifle+RifleT fREAKAZOiD_2015
 	Aggression = 74
 	Teamwork = 82
 End
@@ -2341,7 +2341,7 @@ ExpertAwp+Sniper woxic_2019
 	Teamwork = 78
 End
 
-VeryHardRifle+RifleT frozen_2019
+ExpertRifle+RifleT frozen_2019
 	Aggression = 62
 	Teamwork = 88
 End

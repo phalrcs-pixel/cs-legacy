@@ -108,7 +108,7 @@ if(!database.getMeta('seasonTwoWorlds261211',null) && database.getMeta('extraBac
   catch(error){console.error('Worlds setup was left unapplied:',error.message);}
 }
 if (!database.getMeta(ROSTER_PROFILE_MARKER, null) && database.getCollection('teams').length) {
-  const snapshot = backupManager.createBackup('before-roster-profile-v27.1.1');
+  const snapshot = backupManager.createBackup('before-roster-profile-v27.1.2');
   if (!snapshot.ok) throw new Error('Cannot back up before roster/profile update.');
   // A failed update rolls back and must not keep the site offline.
   try { console.log('Roster and bot-profile release:', database.applyRosterProfileReleaseOnce()); }

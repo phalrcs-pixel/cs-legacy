@@ -85,6 +85,24 @@ const fresh = applyEraRosterCatalog();
 const activeNames = players => players.filter(p => p.active !== false).map(p => p.name).sort();
 assert.deepEqual(activeNames(fresh.players), activeNames(shipped.playerDatabase));
 
+// 1b. Release 270102 on a site already running 270101: 30 difficulties and nothing else.
+{
+  const {BOT_PROFILE_270101, ROSTER_CHANGES_270101} = await import('../src/data/botProfile270101.js');
+  const {TIER_CHANGES_270102} = await import('../src/data/botProfile270102.js');
+  const first = {...CURRENT_ROSTER_RELEASE, version:270101, fileName:'botprofile-v27.1.1.db', botProfile:BOT_PROFILE_270101, changes:ROSTER_CHANGES_270101};
+  const running = checkRelease(base, first, 'release 270101'), next = checkRelease(running, CURRENT_ROSTER_RELEASE, 'release 270102');
+  const byId = rows => [...rows].sort((a, b) => a.id < b.id ? -1 : 1);
+  assert.deepEqual(byId(next.teamDatabase), byId(running.teamDatabase));
+  assert.deepEqual(byId(next.playerDatabase), byId(running.playerDatabase));
+  const was = new Map(running.botProfileStore.profiles.map(p => [p.name, p]));
+  const expected = TIER_CHANGES_270102.flatMap(([from, to, names]) => names.map(name => `${name} ${from} ${to}`)).sort();
+  assert.equal(expected.length, 30);
+  const changed = next.botProfileStore.profiles.filter(p => p.configSignature !== was.get(p.name).configSignature);
+  assert.deepEqual(changed.map(p => `${p.name} ${was.get(p.name).tier} ${p.tier}`).sort(), expected);
+  const style = p => { const c = JSON.parse(p.configSignature.slice(p.configSignature.indexOf('{'))); return [p.role, c.aggression, c.teamwork]; };
+  for (const p of changed) { assert(style(p).every(Boolean)); assert.deepEqual(style(p), style(was.get(p.name)), `${p.name} role, aggression, teamwork`); }
+}
+
 // 2. A move plus the empty spot it leaves, whatever the real changes are.
 const swap = (name, from, to) => ({...ERA_ROSTER_CATALOG_261212.find(e => e.name === name),
   players:ERA_ROSTER_CATALOG_261212.find(e => e.name === name).players.map(p => (p?.displayName || p) === from ? to : p)});
@@ -158,7 +176,7 @@ if (process.env.REVIEW_PUBLIC_FILE) {
 const included = fs.readFileSync(new URL('../public/botprofile-v64-era-2026-form.db', import.meta.url), 'utf8');
 assert.equal(included.replace(/\r/g, ''), CURRENT_ROSTER_RELEASE.botProfile.replace(/\r/g, ''), 'the included bot profile is out of date: run "npm run sync:bot-profile"');
 if (CURRENT_ROSTER_RELEASE.botProfile.includes('PLACEHOLDER')) {
-  assert(process.env.ALLOW_PLACEHOLDER, 'src/data/botProfile270101.js still holds placeholder values');
+  assert(process.env.ALLOW_PLACEHOLDER, 'src/data/botProfile270102.js still holds placeholder values');
   console.log('! placeholder bot values');
 }
-console.log('✓ roster release 270101: 77 teams, moves and empty spots, identities, history, calibration, refusal and replay');
+console.log('✓ roster release 270102: 77 teams, moves and empty spots, identities, history, calibration, refusal and replay');

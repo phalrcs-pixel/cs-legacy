@@ -1,15 +1,15 @@
 import {activateBotProfile} from './botCalibration.js';
 import {applyEraRosterCatalog, catalogPlayers, ERA_ROSTER_CATALOG, ROSTER_CATALOG_VERSION} from '../data/eraRosterCatalog.js';
-import {BOT_PROFILE_270101, ROSTER_CHANGES_270101} from '../data/botProfile270101.js';
+import {BOT_PROFILE_270102, ROSTER_CHANGES_270102} from '../data/botProfile270102.js';
 import {parseBotProfile} from './botProfileFormat.js';
 
-export const ROSTER_PROFILE_RELEASE = 270101;
-export const ROSTER_PROFILE_MARKER = 'rosterProfile270101';
+export const ROSTER_PROFILE_RELEASE = 270102;
+export const ROSTER_PROFILE_MARKER = 'rosterProfile270102';
 
 // Everything one roster release needs. Tests replay older releases by passing theirs.
 export const CURRENT_ROSTER_RELEASE = Object.freeze({
-  version: ROSTER_PROFILE_RELEASE, fileName: 'botprofile-v27.1.1.db', asOf: '2026-12-31',
-  botProfile: BOT_PROFILE_270101, changes: ROSTER_CHANGES_270101,
+  version: ROSTER_PROFILE_RELEASE, fileName: 'botprofile-v27.1.2.db', asOf: '2026-12-31',
+  botProfile: BOT_PROFILE_270102, changes: ROSTER_CHANGES_270102,
   catalog: ERA_ROSTER_CATALOG, catalogVersion: ROSTER_CATALOG_VERSION,
 });
 
