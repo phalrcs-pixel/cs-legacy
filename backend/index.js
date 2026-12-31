@@ -87,6 +87,12 @@ if (!database.getMeta('seasonTwoRating261223', null) && database.getCollection('
   try { console.log('Season 2 rating update:', database.applySeasonTwoRatingOnce()); }
   catch (error) { console.error('Season 2 rating update was left unapplied:', error.message); }
 }
+if (!database.getMeta('seasonTwoSidesAndTrades261231', null) && database.getCollection('teams').length) {
+  const snapshot = backupManager.createBackup('before-season-two-sides-v26.12.31');
+  if (!snapshot.ok) throw new Error('Cannot back up before the Season 2 side repair.');
+  try { console.log('Season 2 side and trade repair:', JSON.stringify(database.correctSeasonTwoSidesOnce())); }
+  catch (error) { console.error('Season 2 side and trade repair was left unapplied:', error.message); }
+}
 const rankingRepair=database.repairRankingPolicy();
 console.log("Ranking policy migration:", rankingRepair);
 if (!database.getMeta('powerSnapshotLastMap261225', null) && database.getCollection('teams').length) {

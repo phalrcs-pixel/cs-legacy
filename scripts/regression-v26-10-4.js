@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { buildAutomaticVeto, getPredictionHistoryForSeries } from "../src/utils/v21MatchIntelligence.js";
 import { recoverSeriesVeto } from "../src/utils/seriesVetoRecovery.js";
+import { prepareSeriesVeto } from "../src/utils/automaticSeriesSetup.js";
 
 const team1 = { id: "lg", name: "Luminosity 2016" };
 const team2 = { id: "falcons", name: "Falcons 2026" };
@@ -51,6 +52,7 @@ assert.match(pageSource, /recoverSeriesVeto\(\{ series: selectedSeries, matchHis
 assert.match(pageSource, /Recovered the original automatic veto/, "Match Center explains legacy recovery");
 
 const appSource = fs.readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
-assert.match(appSource, /recoverSeriesVeto\(\{[\s\S]*series:[\s\S]*bracketMatch/, "start-map path also attempts veto recovery");
+assert.match(appSource, /prepareSeriesVeto\(\{[\s\S]*series:[\s\S]*bracketMatch/, "start-map path prepares the veto");
+assert.deepEqual(prepareSeriesVeto({ series: startedSeries, matchHistory: [...historyBefore, map1] }).selectedMaps, recovered.veto.selectedMaps, "start-map path recovers the original veto");
 
 console.log("✓ v26.10.4 legacy in-progress veto recovery regression verified");

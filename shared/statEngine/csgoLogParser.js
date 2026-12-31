@@ -318,29 +318,17 @@ function getTeamOnSide(round, side, teamIds = []) {
   return "";
 }
 
-function findTradeKill(round, killer, victim, timeSeconds, tradeWindowSeconds) {
-  for (let index = round.recentKills.length - 1; index >= 0; index -= 1) {
-    const previousKill = round.recentKills[index];
-
-    if (
-      previousKill.killerId !== victim.id ||
-      previousKill.victimTeamId !== killer.teamId
-    ) {
-      continue;
-    }
-
-    if (
+// Every teammate the victim had just killed is traded, not only the latest one.
+function findTradedKills(round, killer, victim, timeSeconds, tradeWindowSeconds) {
+  return round.recentKills.filter((previousKill) =>
+    previousKill.killerId === victim.id &&
+    previousKill.victimTeamId === killer.teamId &&
+    !(
       timeSeconds !== null &&
       previousKill.timeSeconds !== null &&
       timeSeconds - previousKill.timeSeconds > tradeWindowSeconds
-    ) {
-      return null;
-    }
-
-    return previousKill;
-  }
-
-  return null;
+    )
+  );
 }
 
 function findDamageAssist(round, killer, victim, playerById) {
@@ -1027,7 +1015,7 @@ export function parseCsgoLog(
           playerTotals[victim.id].openingDeaths += 1;
         }
 
-        const tradedKill = findTradeKill(
+        const tradedKills = findTradedKills(
           currentRound,
           killer,
           victim,
@@ -1035,17 +1023,18 @@ export function parseCsgoLog(
           tradeWindowSeconds
         );
 
-        if (tradedKill) {
+        if (tradedKills.length > 0) {
           isTrade = true;
           playerTotals[killer.id].tradeKills += 1;
 
-          const tradedVictimStats =
-            currentRound.playerRoundStats[tradedKill.victimId];
+          tradedKills.forEach(({ victimId }) => {
+            const tradedVictimStats = currentRound.playerRoundStats[victimId];
 
-          if (tradedVictimStats && !tradedVictimStats.wasTraded) {
-            tradedVictimStats.wasTraded = true;
-            playerTotals[tradedKill.victimId].tradedDeaths += 1;
-          }
+            if (tradedVictimStats && !tradedVictimStats.wasTraded) {
+              tradedVictimStats.wasTraded = true;
+              playerTotals[victimId].tradedDeaths += 1;
+            }
+          });
         }
 
         // Save a damage-based fallback. The explicit server-log assist line,

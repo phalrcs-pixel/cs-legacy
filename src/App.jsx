@@ -59,6 +59,7 @@ import {
   mergeImportedTournament,
   normalizeFullBackup,
 } from "./utils/dataPortability";
+import { lastPlayedSpeed } from "./utils/csConsoleSetup.js";
 import { useBackendSync } from "./hooks/useBackendSync";
 import { getBackendItem } from "./services/backendClient.js";
 import { calculateTeamElo, getUpsetLevelFromRatings } from "./utils/teamElo.js";
@@ -67,7 +68,8 @@ import SyncWarning from "./components/SyncWarning.jsx";
 import { getCanonicalPlayerKey } from "./utils/playerCareerStats.js";
 import { reconstructTournamentMapFromLog } from "./utils/tournamentLogRecovery.js";
 import { resolveSeriesGameMatch } from "./utils/seriesMatchResolver.js";
-import { recoverSeriesVeto } from "./utils/seriesVetoRecovery.js";
+import { prepareSeriesVeto } from "./utils/automaticSeriesSetup.js";
+import SiteSearch from "./site/SiteSearch.jsx";
 import {
   applyCompletedMapToTournament,
   getTournamentSeries,
@@ -223,6 +225,12 @@ const initialMatch = {
     },
   ],
 };
+
+// A new match starts at the speed of the last one played, so trades and KAST
+// are not timed at 1x just because the speed was left alone.
+function createEmptyMatch(matchHistory) {
+  return { ...structuredClone(initialMatch), hostTimescale: lastPlayedSpeed(matchHistory) };
+}
 
 function loadArchivedMatchDetails(id){return getBackendItem('matches',id);}
 
@@ -528,7 +536,7 @@ function App({ hostedBootstrap = null, onSignOut = null }) {
   const [match, setMatchState] = useState(() =>
     savedMatchOnLoad?.match
       ? savedMatchOnLoad.match
-      : structuredClone(initialMatch)
+      : createEmptyMatch(hostedData?.matchHistory)
   );
 
   const [page, setPage] = useState(() =>
@@ -1223,9 +1231,7 @@ function restoreAppBackup(payload) {
       )
     );
   } else {
-    setMatch(
-      structuredClone(initialMatch)
-    );
+    setMatch(createEmptyMatch(matchHistory));
     setCurrentRoundIndex(0);
     setLastSavedAt("");
     setHasSavedMatch(false);
@@ -1641,7 +1647,7 @@ function clearActiveTournamentLink() {
 
 function startStandardMatchSetup() {
   clearActiveTournamentLink();
-  setMatch(structuredClone(initialMatch));
+  setMatch(createEmptyMatch(matchHistory));
   setCurrentRoundIndex(0);
   isFollowingLiveRoundRef.current = true;
   setIsFollowingLiveRound(true);
@@ -1696,7 +1702,7 @@ function startTestSeries({ team1Id, team2Id, totalGames = 5 }) {
   });
 }
 
-function startNextTestMatch(mapName) {
+function startNextTestMatch(mapName, hostTimescale = 1) {
   const series = testLab?.activeSeries;
   if (!series) {
     window.alert("Create a test series first.");
@@ -1748,7 +1754,7 @@ function startNextTestMatch(mapName) {
   ];
 
   const testMatch = {
-    ...structuredClone(initialMatch),
+    ...createEmptyMatch(matchHistory),
     testMode: true,
     ratingProtected: true,
     testSeriesId: series.id,
@@ -1759,6 +1765,7 @@ function startNextTestMatch(mapName) {
       `TEST LAB - ${team1.name} vs ${team2.name} - ` +
       `Game ${gameNumber} of ${series.totalGames}`,
     map: mapName || "Mirage",
+    hostTimescale,
     teams: [
       {
         id: "team-1",
@@ -1836,7 +1843,7 @@ function resetMatch() {
 
   if (confirmed) {
     clearActiveTournamentLink();
-    setMatch(structuredClone(initialMatch));
+    setMatch(createEmptyMatch(matchHistory));
     setCurrentRoundIndex(0);
     isFollowingLiveRoundRef.current = true;
     setIsFollowingLiveRound(true);
@@ -1905,7 +1912,7 @@ function deleteSavedMatch() {
     );
 
     setHasSavedMatch(false);
-    setMatch(structuredClone(initialMatch));
+    setMatch(createEmptyMatch(matchHistory));
     setCurrentRoundIndex(0);
     isFollowingLiveRoundRef.current = true;
     setIsFollowingLiveRound(true);
@@ -1974,17 +1981,6 @@ function startTournamentMatch(refOrRoundIndex, legacyMatchIndex, directToTracker
   }
 
   let bracketMatch = located.series;
-  const recovery = recoverSeriesVeto({
-    series: {
-      ...bracketMatch,
-      tournamentId: tournament?.id || "",
-      tournamentName: tournament?.name || "",
-    },
-    matchHistory,
-  });
-  if (!bracketMatch?.veto?.selectedMaps?.length && recovery.veto?.selectedMaps?.length) {
-    bracketMatch = { ...bracketMatch, veto: recovery.veto };
-  }
   const bestOf = bracketMatch.bestOf || 3;
 
   if (
@@ -2081,6 +2077,14 @@ function startTournamentMatch(refOrRoundIndex, legacyMatchIndex, directToTracker
   const gameNumber =
     (bracketMatch.games || []).length + 1;
 
+  // Runs the veto and picks the sides. Anything already chosen in Preview / Veto stays.
+  const veto = prepareSeriesVeto({
+    series: { ...bracketMatch, tournamentId: tournament?.id || "", tournamentName: tournament?.name || "" },
+    matchHistory,
+  });
+  bracketMatch = { ...bracketMatch, veto };
+  updateTournamentSeriesVeto(bracketMatch.id, veto);
+
   const sideAssignment = getVetoSideAssignment(bracketMatch.veto, gameNumber);
   const vetoHasMapOrder = Boolean(bracketMatch.veto?.selectedMaps?.length);
 
@@ -2117,7 +2121,7 @@ function startTournamentMatch(refOrRoundIndex, legacyMatchIndex, directToTracker
   const stageName = located.stageName || "Tournament";
 
   const newMatch = {
-    ...structuredClone(initialMatch),
+    ...createEmptyMatch(matchHistory),
     // v21.1: create the canonical session before the tournament map ever
     // reaches New Match. This prevents the browser and desktop companion from
     // independently observing two session IDs during the handoff.
@@ -3174,7 +3178,7 @@ function viewHistorySeries(series) {
 
 function returnToTournament() {
   setActiveTournamentMatch(null);
-  setMatch(structuredClone(initialMatch));
+  setMatch(createEmptyMatch(matchHistory));
   setCurrentRoundIndex(0);
   setPage("tournament");
 }
@@ -3182,7 +3186,7 @@ function returnToTournament() {
 function resetTournament() {
   setTournament(null);
   setActiveTournamentMatch(null);
-  setMatch(structuredClone(initialMatch));
+  setMatch(createEmptyMatch(matchHistory));
   setCurrentRoundIndex(0);
 }
 
@@ -3239,6 +3243,9 @@ function viewTournamentStats(savedTournament) {
       <SyncWarning status={backendSync.status} enabled={backendSync.enabled} />
       <nav className="site-nav" aria-label="Admin navigation">
         <button className="site-mark" type="button" onClick={() => openPage("home")}>CS <b>Legacy</b> <span>Admin</span></button>
+        <SiteSearch key={page} teams={teamDatabase} players={playerDatabase}
+          onTeam={(name) => { setSelectedTeamName(name); setTeamProfileBackPage(backFrom); openPage("team-profile"); }}
+          onPlayer={(name) => { setSelectedPlayerName(name); setPlayerProfileBackPage(backFrom); openPage("player-profile"); }} />
         <button className="site-menu" type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? "Close" : "Menu"}</button>
         <div className={`site-links admin-links ${menuOpen ? "open" : ""}`}>
           {ADMIN_NAV_SECTIONS.map((section) => (
@@ -3693,6 +3700,7 @@ setSummaryBackPage={
 
 {page === "test-lab" && (
   <TestLabPage
+    defaultSpeed={lastPlayedSpeed(matchHistory)}
     testLab={testLab}
     teamDatabase={teamDatabase}
     playerDatabase={playerDatabase}

@@ -13,6 +13,7 @@ import { auditSavedMatch, reusedCompletedLog, isQuarantinedMatch, mappedRoundSco
 import { createPowerRankingSnapshot, tournamentMatchesAfterEnd } from "../src/utils/competitiveBalance.js";
 import { findOriginalSeasonOne, ORIGINAL_SEASON_ONE_ID } from "./migrations/originalSeasonOne.js";
 import { SEASON_TWO_ID, SEASON_TWO_STATS_MARKER, recalculateSavedMatch } from "./migrations/seasonTwoStats.js";
+import { SEASON_TWO_SIDES_MARKER, correctSidesAndTrades } from "./migrations/seasonTwoSides.js";
 import { SEASON_TWO_RATING_MARKER, applySavedRatings } from "./migrations/seasonTwoRating.js";
 import { lockedSeasonTournaments, lockTournamentAwards } from "../src/utils/seasonAwardLocks.js";
 import { calculateTournamentSummary } from "../src/utils/seasonEngine.js";
@@ -1315,6 +1316,10 @@ export class TrackerDatabase {
 
   applySeasonTwoRatingOnce(ratings) {
     return this.updateSeasonTwoMatchesOnce(SEASON_TWO_RATING_MARKER, (saved) => applySavedRatings(saved, ratings));
+  }
+
+  correctSeasonTwoSidesOnce() {
+    return this.updateSeasonTwoMatchesOnce(SEASON_TWO_SIDES_MARKER, correctSidesAndTrades);
   }
 
   updateSeasonTwoMatchesOnce(marker, recalculate) {

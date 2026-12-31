@@ -1,5 +1,6 @@
 import TeamOption from "../components/TeamOption.jsx";
 import { isTeamPlayable, teamRoster } from "../utils/rosterCompleteness.js";
+import BotConsoleCommands from "../components/BotConsoleCommands.jsx";
 import { AdminHead } from "../site/adminParts.jsx";
 import { useMemo, useState } from "react";
 import { buildTestLabPlayerStats } from "../utils/testLabStats.js";
@@ -185,6 +186,7 @@ function TestSeriesResults({ series, viewTestStats }) {
 
 function TestLabPage({
   testLab,
+  defaultSpeed = 1,
   teamDatabase,
   playerDatabase,
   setPage,
@@ -205,6 +207,20 @@ function TestLabPage({
   const seriesComplete = Boolean(
     activeSeries && completedCount >= Number(activeSeries.totalGames || 0)
   );
+
+  const [speedChoice, setSpeedChoice] = useState(0);
+  const [teamOneSide, setTeamOneSide] = useState("ct");
+  const hostTimescale = speedChoice || Number(activeSeries?.matches?.at(-1)?.match?.hostTimescale) || defaultSpeed;
+  // The same lineups the test match will load, for the commands below.
+  const nextTest = useMemo(() => {
+    const teams = [activeSeries?.team1Id, activeSeries?.team2Id].map((id) => (teamDatabase || []).find((team) => team.id === id));
+    if (teams.some((team) => !team || !isTeamPlayable(team, playerDatabase))) return null;
+    return {
+      hostTimescale,
+      teams: teams.map((team, index) => ({ id: `team-${index + 1}`, name: team.name })),
+      players: teams.flatMap((team, index) => teamRoster(team, playerDatabase).map((player) => ({ name: player.name, teamId: `team-${index + 1}` }))),
+    };
+  }, [activeSeries?.team1Id, activeSeries?.team2Id, teamDatabase, playerDatabase, hostTimescale]);
 
   const selectedTeam1 = useMemo(
     () => teamDatabase.find((team) => team.id === team1Id),
@@ -357,10 +373,19 @@ function TestLabPage({
                   ))}
                 </select>
               </label>
+              <label className="new-match-field">
+                <span>Simulation Speed</span>
+                <select value={hostTimescale} onChange={(event) => setSpeedChoice(Number(event.target.value))}>
+                  <option value={1}>1× Regular</option>
+                  <option value={2}>2×</option>
+                  <option value={3}>3×</option>
+                </select>
+              </label>
+              {nextTest && <BotConsoleCommands match={nextTest} teamOneSide={teamOneSide} setTeamOneSide={setTeamOneSide} />}
               <button
                 type="button"
                 className="new-match-start"
-                onClick={() => startNextTestMatch(nextMap)}
+                onClick={() => startNextTestMatch(nextMap, hostTimescale)}
               >
                 <span>Start Test Match {completedCount + 1}</span>
                 <span>›</span>

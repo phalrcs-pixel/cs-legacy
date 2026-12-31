@@ -23,7 +23,7 @@ import { normalizePublicTrackerData } from "../utils/publicData.js";
 import { SiteLinksContext } from "../components/SiteLinks.jsx";
 import { matchId, routePath } from "../utils/siteRoutes.js";
 import { buildSiteDirectory } from "../utils/siteLinks.js";
-import { TeamTag } from "../site/parts.jsx";
+import SiteSearch from "../site/SiteSearch.jsx";
 import { useTheme } from "../site/theme.js";
 import "../site/site.css";
 
@@ -129,7 +129,6 @@ export default function PublicPortal() {
   const [tournamentReplayBackPage, setTournamentReplayBackPage] = useState("tournament-history");
   const [seriesDetailsBackPage, setSeriesDetailsBackPage] = useState("tournament");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [siteSearch, setSiteSearch] = useState("");
 
   const refs = useRef({
     playerName: initialRoute.playerName || "",
@@ -192,7 +191,6 @@ export default function PublicPortal() {
 
   function setPage(nextPage, { replace = false } = {}) {
     setMobileNavOpen(false);
-    setSiteSearch("");
     if (nextPage === PREVIOUS) { window.history.back(); return; }
     setPageState(nextPage);
     if (nextPage === "series-details") {
@@ -341,9 +339,6 @@ export default function PublicPortal() {
     },
   };
 
-  const found = siteSearch.trim().toLowerCase();
-  const foundTeams = found ? (data.teamDatabase || []).filter((team) => team.name.toLowerCase().includes(found)).slice(0, 5) : [];
-  const foundPlayers = found ? (data.playerDatabase || []).filter((player) => player.active !== false && [player.name, player.displayName, player.versionLabel].join(" ").toLowerCase().includes(found)).slice(0, 7) : [];
   const isOpen = ([target, , inside = []]) => page === target || inside.includes(page);
   const navButton = (item) => (
     <button type="button" key={item[0]} className={isOpen(item) ? "active" : ""} aria-current={page === item[0] ? "page" : undefined} onClick={(event) => {
@@ -360,14 +355,9 @@ export default function PublicPortal() {
     <main className="app public-portal-app">
       <nav className="site-nav" aria-label="Main">
         <button className="site-mark" type="button" onClick={() => setPage("home")}>CS <b>Legacy</b></button>
-        <div className="site-search">
-          <input type="search" value={siteSearch} onChange={(event) => setSiteSearch(event.target.value)} placeholder="Find a player or team" aria-label="Find a player or team" />
-          {found && <div className="site-found">
-            {foundTeams.map((team) => <button type="button" key={team.id} onClick={() => { setSelectedTeamName(team.name); setTeamProfileBackPage(PREVIOUS); setPage("team-profile"); }}><TeamTag name={team.name} size="is-small" /><span>{team.name}</span><small>Team</small></button>)}
-            {foundPlayers.map((player) => <button type="button" key={player.id} onClick={() => { setSelectedPlayerName(player.name); setPlayerProfileBackPage(PREVIOUS); setPage("player-profile"); }}><span>{player.displayName || player.name}</span><small>{player.versionLabel || "Player"}</small></button>)}
-            {!foundTeams.length && !foundPlayers.length && <p>No players or teams found.</p>}
-          </div>}
-        </div>
+        <SiteSearch key={page} teams={data.teamDatabase} players={data.playerDatabase}
+          onTeam={(name) => { setSelectedTeamName(name); setTeamProfileBackPage(PREVIOUS); setPage("team-profile"); }}
+          onPlayer={(name) => { setSelectedPlayerName(name); setPlayerProfileBackPage(PREVIOUS); setPage("player-profile"); }} />
         <button className="site-menu" type="button" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen((open) => !open)}>{mobileNavOpen ? "Close" : "Menu"}</button>
         <div className={`site-links ${mobileNavOpen ? "open" : ""}`}>
           {NAV_ITEMS.map(navButton)}

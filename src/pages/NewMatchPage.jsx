@@ -3,7 +3,8 @@ import { AdminHead } from "../site/adminParts.jsx";
 import { useMemo, useState } from "react";
 import TeamOption from "../components/TeamOption.jsx";
 import { shortLineups } from "../utils/rosterCompleteness.js";
-import { buildCsBotConsoleCommandGroups, getPlannedTeamOneSide } from "../utils/csConsoleSetup.js";
+import BotConsoleCommands from "../components/BotConsoleCommands.jsx";
+import { getPlannedTeamOneSide } from "../utils/csConsoleSetup.js";
 
 const csMaps = [
   "Ancient",
@@ -32,20 +33,6 @@ function NewMatchPage({
   const alphabeticalTeams = useMemo(() => [...(teamDatabase || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" })), [teamDatabase]);
 const short = shortLineups(match);
 const [teamOneSide, setTeamOneSide] = useState(() => getPlannedTeamOneSide(match));
-const [copyStatus, setCopyStatus] = useState("");
-const consoleCommandGroups = useMemo(
-  () => buildCsBotConsoleCommandGroups(match, teamOneSide),
-  [match, teamOneSide]
-);
-
-async function copyConsoleCommand(group) {
-  try {
-    await navigator.clipboard.writeText(group.command);
-    setCopyStatus(`copied:${group.id}`);
-  } catch {
-    setCopyStatus(`error:${group.id}`);
-  }
-}
 
 return (
   <section className="new-match-page">
@@ -370,54 +357,7 @@ return (
         <span>CS CONSOLE SETUP</span>
         <h2>Bot Lineup Command</h2>
       </div>
-      <div className="new-match-console-card">
-        <div className="new-match-console-sides">
-          <div>
-            <span>CT</span>
-            <strong>{teamOneSide === "ct" ? match.teams[0].name : match.teams[1].name}</strong>
-          </div>
-          <button type="button" onClick={() => { setTeamOneSide((current) => current === "ct" ? "t" : "ct"); setCopyStatus(""); }}>
-            Swap sides
-          </button>
-          <div>
-            <span>T</span>
-            <strong>{teamOneSide === "t" ? match.teams[0].name : match.teams[1].name}</strong>
-          </div>
-        </div>
-        <p className="new-match-console-instructions">
-          Copy and paste each block separately, in order. This keeps every command within the CS console text limit.
-        </p>
-        <div className="new-match-console-blocks">
-          {consoleCommandGroups.map((group, index) => (
-            <div className="new-match-console-block" key={group.id}>
-              <div className="new-match-console-block-heading">
-                <div>
-                  <span>STEP {index + 1}</span>
-                  <strong>{group.label}</strong>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => copyConsoleCommand(group)}
-                  disabled={!group.command}
-                >
-                  {copyStatus === `copied:${group.id}` ? "✓ Copied" : `Copy ${group.label}`}
-                </button>
-              </div>
-              <textarea
-                value={group.command}
-                readOnly
-                rows={group.id === "settings" ? 2 : 5}
-                aria-label={`${group.label} console command`}
-                onFocus={(event) => event.target.select()}
-              />
-              {copyStatus === `error:${group.id}` && (
-                <p className="new-match-console-status">Select this block and copy it manually.</p>
-              )}
-            </div>
-          ))}
-        </div>
-        <small className="new-match-console-note">Uses the saved internal bot profile names. Do not paste the next block until the previous one runs.</small>
-      </div>
+      <BotConsoleCommands match={match} teamOneSide={teamOneSide} setTeamOneSide={setTeamOneSide} />
     </section>
 
     <button

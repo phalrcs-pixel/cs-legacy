@@ -4,6 +4,12 @@ function quoteBotProfileName(value) {
   return /^[a-z0-9_-]+$/i.test(safeName) ? safeName : `"${safeName}"`;
 }
 
+// History is saved newest first.
+export function lastPlayedSpeed(matchHistory) {
+  const last = (matchHistory || []).find((saved) => Number(saved?.match?.hostTimescale) > 0);
+  return Number(last?.match.hostTimescale) || 1;
+}
+
 export function buildCsBotConsoleCommandGroups(match, teamOneSide = "ct") {
   const firstSide = teamOneSide === "t" ? "t" : "ct";
   const secondSide = firstSide === "ct" ? "t" : "ct";

@@ -20,6 +20,7 @@ import { getPlayerDisplayName } from "../utils/playerIdentity.js";
 import { EventLink, LinkedText, LinkRow, MatchLink, PlayerLink, SiteLinksContext, TeamLink } from "../components/SiteLinks.jsx";
 import { Facts, MapLines, Scoreboard, ScoreHero, SideTabs } from "../site/matchParts.jsx";
 import { LeadChart, MapPhoto, PlayerFace, SectionHead } from "../site/parts.jsx";
+import { buildAutomaticSetup } from "../utils/automaticSeriesSetup.js";
 import { getBotProfileCalibrationMatches } from "../utils/botProfileCenter.js";
 import { calculateMatchSwing, calculatePlayerRoundSwing, summarizePlayerRoundSwingBySide } from "../utils/matchSwing.js";
 import StatGlossary from "../components/StatGlossary.jsx";
@@ -849,41 +850,7 @@ const team2Name =
       setVetoMessage("The veto is locked after Map 1 has been played.");
       return;
     }
-    let nextVeto = buildAutomaticVeto({
-      matchHistory: predictionHistory,
-      team1: selectedSeries.team1,
-      team2: selectedSeries.team2,
-      bestOf: selectedSeries.bestOf || 3,
-      seedKey: selectedSeries.id || `${selectedSeries.team1?.name || "team1"}|${selectedSeries.team2?.name || "team2"}`,
-    });
-    nextVeto = {
-      ...nextVeto,
-      sidePlan: buildVetoSidePlan({
-        veto: nextVeto,
-        team1: selectedSeries.team1,
-        team2: selectedSeries.team2,
-        matchHistory: predictionHistory,
-        previousSidePlan: [],
-      }),
-    };
-    nextVeto.sidePlan.forEach((entry) => {
-      if (entry.method === "opponent-choice") {
-        nextVeto = setOpponentSideChoice(
-          nextVeto,
-          entry.gameNumber,
-          entry.history?.recommendedSide || "CT",
-          selectedSeries.team1,
-          selectedSeries.team2
-        );
-      } else if (entry.method === "coin-flip") {
-        nextVeto = flipDeciderSide(
-          nextVeto,
-          entry.gameNumber,
-          selectedSeries.team1,
-          selectedSeries.team2
-        );
-      }
-    });
+    const nextVeto = buildAutomaticSetup({ series: selectedSeries, matchHistory });
     if (!onUpdateVeto) {
       setVetoMessage("Veto editing is read-only for this series.");
       return;
@@ -1224,7 +1191,7 @@ const adminTools = !onStartSeries && !onUpdateVeto ? null : (
         <div>
           <span>NEXT MAP</span>
           <strong>{predictionMaps[seriesGames.length] || `Map ${seriesGames.length + 1}`}</strong>
-          <small>Choose the starting side below, then prepare the tournament map in New Match to copy the server commands.</small>
+          <small>Starting runs the veto and picks the sides for you, then opens New Match with the server commands. To choose them yourself, set them below first.</small>
         </div>
         <button type="button" onClick={() => onStartSeries(selectedSeries.sourceRef || { matchId: selectedSeries.id })}>Start Map {seriesGames.length + 1}</button>
       </section>

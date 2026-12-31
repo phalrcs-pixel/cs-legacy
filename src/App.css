@@ -13584,6 +13584,11 @@ tbody tr:hover {
   margin: 0;
 }
 
+.test-lab-next-card > .new-match-console-card,
+.test-lab-next-card > .new-match-start {
+  grid-column: 1 / -1;
+}
+
 .test-lab-complete-banner {
   display: flex;
   flex-direction: column;
@@ -15875,6 +15880,7 @@ tbody tr:hover {
 
 /* The admin wears the public site's look (src/site/site.css): same bar, colours, type and corners. */
 .site-mark span { color: var(--soft); font-size: 15px; font-weight: 700; letter-spacing: 0; }
+@media (min-width: 1081px) and (max-width: 1240px) { .admin-app-v24 .site-nav { gap: 16px; } .admin-app-v24 .site-links { gap: 14px; } .site-nav:has(.admin-links) .site-search input { width: 168px; } }
 .admin-links { justify-content: flex-start; } .admin-links > a { color: var(--soft); font: 700 15px/1 var(--body); text-decoration: none; white-space: nowrap; } .admin-links > a:hover { color: var(--paper); }
 .admin-app-v24 .admin-workspace-v24 { box-sizing: border-box; width: min(100%, 1280px); padding: 28px 20px 0; }
 :is(.admin-workspace-v24, .admin-tools) button { min-height: 44px; border-radius: 14px; }

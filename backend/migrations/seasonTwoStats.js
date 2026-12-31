@@ -29,8 +29,9 @@ function decidedKillCount(round, exact) {
   return late < 0 ? feed.length : late;
 }
 
-// Mirrors findTradeKill, KAST and clutch rules in shared/statEngine/csgoLogParser.js.
-export function replaySavedMatch(match, tradeWindow, decidedKills = {}) {
+// Mirrors the trade, KAST and clutch rules in shared/statEngine/csgoLogParser.js.
+// Until v26.12.31 one kill could only trade the latest teammate, not two.
+export function replaySavedMatch(match, tradeWindow, decidedKills = {}, tradeEveryDeath = true) {
   const teamOf = new Map(match.players.map((player) => [player.id, player.teamId]));
   const teams = [...new Set(teamOf.values())];
   const totals = Object.fromEntries(match.players.map((player) => [player.id, {
@@ -47,14 +48,17 @@ export function replaySavedMatch(match, tradeWindow, decidedKills = {}) {
       const time = seconds(kill.time);
       trades[index] = false;
       if (killerTeam && victimTeam && killerTeam !== victimTeam) {
-        const previous = recent.findLast((item) =>
-          item.killerId === kill.victimId && teamOf.get(item.victimId) === killerTeam);
-        if (previous && !(time !== null && previous.time !== null && time - previous.time > tradeWindow)) {
+        const avenged = recent.filter((item) =>
+          item.killerId === kill.victimId && teamOf.get(item.victimId) === killerTeam)
+          .slice(tradeEveryDeath ? 0 : -1)
+          .filter((item) => !(time !== null && item.time !== null && time - item.time > tradeWindow));
+        if (avenged.length) {
           trades[index] = true;
           totals[kill.killerId].tradeKills += 1;
-          if (!traded.has(previous.victimId)) {
-            traded.add(previous.victimId);
-            totals[previous.victimId].tradedDeaths += 1;
+          for (const { victimId } of avenged) {
+            if (traded.has(victimId)) continue;
+            traded.add(victimId);
+            totals[victimId].tradedDeaths += 1;
           }
         }
         recent.push({ killerId: kill.killerId, victimId: kill.victimId, time });
@@ -95,6 +99,13 @@ export function replaySavedMatch(match, tradeWindow, decidedKills = {}) {
   return { totals, rounds };
 }
 
+function matchesStored(match, tradeWindow, tradeEveryDeath) {
+  const { totals } = replaySavedMatch(match, tradeWindow, {}, tradeEveryDeath);
+  return match.players.every(({ id, advancedStats: stats }) =>
+    totals[id].kastRounds === stats.kastRounds && totals[id].tradeKills === stats.tradeKills &&
+    totals[id].tradedDeaths === stats.tradedDeaths);
+}
+
 export function recalculateSavedMatch(savedMatch, decidedKills = SEASON_TWO_DECIDED_KILLS[savedMatch?.id]) {
   const match = savedMatch?.match;
   const storedWindow = Number(match?.logTracking?.tradeWindowSeconds);
@@ -102,10 +113,7 @@ export function recalculateSavedMatch(savedMatch, decidedKills = SEASON_TWO_DECI
   if (match.players.some((player) => player.advancedStats?.source !== "csgo-log")) return { status: "unsupported" };
 
   // Only touch a map whose stored numbers can be reproduced exactly first.
-  const before = replaySavedMatch(match, storedWindow).totals;
-  if (match.players.some(({ id, advancedStats: stats }) =>
-    before[id].kastRounds !== stats.kastRounds || before[id].tradeKills !== stats.tradeKills ||
-    before[id].tradedDeaths !== stats.tradedDeaths)) return { status: "not-reproducible" };
+  if (![false, true].some((everyDeath) => matchesStored(match, storedWindow, everyDeath))) return { status: "not-reproducible" };
 
   const timescale = savedMatchTimescale(savedMatch);
   const tradeWindowSeconds = BASE_TRADE_WINDOW_SECONDS / timescale;
