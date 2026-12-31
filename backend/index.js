@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TrackerDatabase } from "./database.js";
 import { ROSTER_PROFILE_MARKER } from "../src/utils/rosterProfileRelease.js";
+import { LAST_CHANCE_ID, LAST_CHANCE_SWAP_MARKER } from "./migrations/lastChanceTeamSwap.js";
 import { createBackendServer } from "./httpApi.js";
 import { BackupManager } from "./backupManager.js";
 
@@ -113,6 +114,12 @@ if (!database.getMeta(ROSTER_PROFILE_MARKER, null) && database.getCollection('te
   // A failed update rolls back and must not keep the site offline.
   try { console.log('Roster and bot-profile release:', database.applyRosterProfileReleaseOnce()); }
   catch (error) { console.error('Roster and bot-profile release was left unapplied:', error.message); }
+}
+if (!database.getMeta(LAST_CHANCE_SWAP_MARKER, null) && database.getTournaments({ activeOnly: true })[0]?.id === LAST_CHANCE_ID) {
+  const snapshot = backupManager.createBackup('before-last-chance-team-swap');
+  if (!snapshot.ok) throw new Error('Cannot back up before the Last Chance team swap.');
+  try { console.log('Last Chance team swap:', JSON.stringify(database.swapLastChanceTeamOnce())); }
+  catch (error) { console.error('Last Chance team swap was left unapplied:', error.message); }
 }
 if (!database.getMeta('botCalibrationRecovery261213', null) && database.getMeta('extraBackupData', {})?.botProfileStore) {
   const snapshot=backupManager.createBackup('before-calibration-recovery-v26.12.13');

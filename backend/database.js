@@ -25,6 +25,7 @@ import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { calculateTeamElo } from "../src/utils/teamElo.js";
+import { LAST_CHANCE_ID, LAST_CHANCE_SWAP_MARKER, swapLastChanceTeam } from "./migrations/lastChanceTeamSwap.js";
 import { qualificationHistory } from "../src/utils/qualificationEngine.js";
 import { defaultTournamentRewards } from "../src/utils/tournamentRewards.js";
 import {
@@ -1320,6 +1321,26 @@ export class TrackerDatabase {
 
   correctSeasonTwoSidesOnce() {
     return this.updateSeasonTwoMatchesOnce(SEASON_TWO_SIDES_MARKER, correctSidesAndTrades);
+  }
+
+  swapLastChanceTeamOnce() {
+    if (this.getMeta(LAST_CHANCE_SWAP_MARKER, null)) return { applied: false, reason: 'already-applied' };
+    const tournament = this.getTournaments({ activeOnly: true })[0];
+    if (tournament?.id !== LAST_CHANCE_ID || tournament.status === 'Completed') return { applied: false, reason: 'not-running' };
+    const now = new Date().toISOString();
+    const next = swapLastChanceTeam({
+      tournament, activeTournamentMatch: this.getSingleton('activeTournamentMatch'), teamDatabase: this.getCollection('teams'),
+      playerDatabase: this.getCollection('players'), matchHistory: this.getCollection('matches'),
+    }, now);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('UPDATE tournaments SET payload = ?, updated_at = ? WHERE id = ?').run(json(next), now, next.id);
+      this.setMeta(LAST_CHANCE_SWAP_MARKER, { at: now, before: tournament }, now);
+      this.setMeta('lastSyncedAt', now, now);
+      this.bumpStateRevision(now);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+    return { applied: true, team: next.teams.find((team) => team.seed === 28)?.name };
   }
 
   updateSeasonTwoMatchesOnce(marker, recalculate) {
