@@ -3,7 +3,7 @@ import { ROSTER_SIZE, emptySpotReason, emptySpots, isTeamPlayable, lastFullLineu
 import { createFutureTournament, finalizeAutomaticInvites, reserveQualificationSlots } from "../src/utils/qualificationEngine.js";
 import { calculateTeamElo } from "../src/utils/teamElo.js";
 import { calculatePowerRankings } from "../src/utils/competitiveBalance.js";
-import { calculateLineupEdge } from "../src/utils/lineupStrength.js";
+import { compareLineups } from "../src/utils/lineupStrength.js";
 
 const teams = Array.from({ length: 8 }, (_, index) => ({ id: `t${index}`, name: `Team ${index}` }));
 const full = teams.flatMap((team) => Array.from({ length: ROSTER_SIZE }, (_, index) => ({ id: `${team.id}-p${index}`, name: `${team.id}p${index}`, teamId: team.id })));
@@ -58,5 +58,5 @@ assert.deepEqual(shortLineups({ ...setup, players: setup.players.slice(1) }).map
 const ranked = [saved("m1", "10", "cup", event)];
 assert.ok(calculateTeamElo(ranked).some((row) => row.name === short.name));
 assert.ok(calculatePowerRankings(ranked, teams).some((row) => row.name === short.name));
-assert.doesNotThrow(() => calculateLineupEdge({ team1Name: short.name, team2Name: other.name, teamDatabase: teams, playerDatabase: players, profiles: players.map((player) => ({ name: player.name, tier: "Hard" })) }));
+assert.doesNotThrow(() => compareLineups({ team1Name: short.name, team2Name: other.name, teamDatabase: teams, playerDatabase: players, profiles: players.map((player) => ({ name: player.name, tier: "Hard" })) }));
 console.log("Empty roster spots: passed");

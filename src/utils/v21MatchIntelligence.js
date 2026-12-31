@@ -1,7 +1,7 @@
 import { rankingTimestamp } from "./rankingTime.js";
 import { calculateTeamElo, getExpectedWinProbability } from "./teamElo.js";
 import { sortMatchesChronologically } from "./matchOrdering.js";
-import { calculateLineupEdge } from "./lineupStrength.js";
+import { compareLineups } from "./lineupStrength.js";
 
 export const V21_MAP_POOL = [
   "Ancient",
@@ -291,6 +291,20 @@ function likelyScore(bestOf, probabilities, initialWins1 = 0, initialWins2 = 0, 
     };
 }
 
+// Fitted on Season 1 and 2 maps, each forecast only from the maps before it. Rerun
+// scripts/score-forecasts.js before changing them.
+export const FORECAST_WEIGHTS = Object.freeze({
+  lineups: Object.freeze({ teamRating: 0.016, mapRating: 0.01, strength: 0.28, playerRating: 8 }),
+  teamsOnly: Object.freeze({ teamRating: 0.051, mapRating: 0.042 }),
+});
+
+export function forecastProbability({ teamRating: rating, mapRating, lineups }) {
+  const weights = lineups ? FORECAST_WEIGHTS.lineups : FORECAST_WEIGHTS.teamsOnly;
+  const edge = rating * weights.teamRating + mapRating * weights.mapRating
+    + (lineups ? lineups.strengthDifference * weights.strength + lineups.ratingDifference * weights.playerRating : 0);
+  return Math.min(0.95, Math.max(0.05, 1 / (1 + Math.exp(-edge))));
+}
+
 export function buildSeriesPrediction({
   matchHistory = [],
   team1Name,
@@ -303,30 +317,22 @@ export function buildSeriesPrediction({
   teamDatabase = [],
   playerDatabase = [],
   lineupProfiles = [],
-  profileMatchHistory = [],
+  playedMatch = null,
 }) {
-  const overall1 = teamRating(matchHistory, team1Name);
-  const overall2 = teamRating(matchHistory, team2Name);
+  const elo = calculateTeamElo(matchHistory);
+  const ratingOf = (name) => elo.find((team) => normalize(team.name) === normalize(name))?.elo || 50;
+  const overall1 = ratingOf(team1Name);
+  const overall2 = ratingOf(team2Name);
   const mapRatings = calculateMapTeamRatings(matchHistory);
   const selectedMaps = maps.length ? maps.slice(0, bestOf) : Array.from({ length: bestOf }, (_, index) => `Map ${index + 1}`);
-  const baseOverallProbability = getExpectedWinProbability(overall1, overall2);
-  const lineupEdge = calculateLineupEdge({
-    team1Name,
-    team2Name,
-    teamDatabase,
-    playerDatabase,
-    profiles: lineupProfiles,
-    profileMatchHistory,
-  });
-  const applyLineupEdge = (probability) => lineupEdge
-    ? probability * (1 - lineupEdge.weight) + lineupEdge.team1Probability * lineupEdge.weight
-    : probability;
-  const overallProbability = applyLineupEdge(baseOverallProbability);
+  const lineups = compareLineups({ team1Name, team2Name, matchHistory, teamDatabase, playerDatabase, profiles: lineupProfiles, playedMatch });
+  const probabilityFor = (mapDifference) => forecastProbability({ teamRating: overall1 - overall2, mapRating: mapDifference, lineups });
+  const overallProbability = probabilityFor(0);
   const mapPredictions = selectedMaps.map((mapName) => {
     const knownMap = V21_MAP_POOL.includes(normalizeMap(mapName));
-    const probability = knownMap
-      ? applyLineupEdge(getMapWinProbability(matchHistory, team1Name, team2Name, mapName))
-      : overallProbability;
+    const probability = probabilityFor(knownMap
+      ? ratingForMap(mapRatings, team1Name, mapName) - ratingForMap(mapRatings, team2Name, mapName)
+      : 0);
     const team1MapRating = knownMap ? ratingForMap(mapRatings, team1Name, mapName) : MAP_STARTING_RATING;
     const team2MapRating = knownMap ? ratingForMap(mapRatings, team2Name, mapName) : MAP_STARTING_RATING;
     return {
@@ -368,28 +374,21 @@ export function buildSeriesPrediction({
   seriesWalk(predictionStartIndex, initialWins1, initialWins2, 1);
 
   const explanations = [];
-  if (lineupEdge?.edgeTeamName) {
-    explanations.push(`Lineup edge: ${lineupEdge.edgeTeamName} +${lineupEdge.edgeAmount.toFixed(1)} (${lineupEdge.weightPercent.toFixed(1)}% prediction influence with ${lineupEdge.sampleMaps} current-lineup maps).`);
-  } else if (lineupEdge) {
-    explanations.push(`The lineups are evenly matched (${lineupEdge.weightPercent.toFixed(1)}% prediction influence with ${lineupEdge.sampleMaps} current-lineup maps).`);
+  if (lineups && Math.abs(lineups.ratingDifference) >= 0.03) {
+    const [better, worse] = [lineups.team1Rating, lineups.team2Rating].sort((a, b) => b - a);
+    explanations.push(`${lineups.ratingDifference > 0 ? team1Name : team2Name}'s players have the better ratings so far (${better.toFixed(2)} vs ${worse.toFixed(2)}).`);
   }
   const ratingDiff = overall1 - overall2;
   if (Math.abs(ratingDiff) >= 8) {
     explanations.push(`${ratingDiff > 0 ? team1Name : team2Name} has the stronger overall team rating (${Math.max(overall1, overall2)} vs ${Math.min(overall1, overall2)}).`);
   } else {
-    explanations.push(`The overall ratings are close (${overall1} vs ${overall2}), so the map pool matters more than usual.`);
+    explanations.push(`The team ratings are close (${overall1} vs ${overall2}).`);
   }
 
   const knownMaps = mapPredictions.filter((map) => V21_MAP_POOL.includes(normalizeMap(map.map)));
-  const team1Edges = knownMaps.filter((map) => map.team1Probability >= 0.55).map((map) => map.map);
-  const team2Edges = knownMaps.filter((map) => map.team2Probability >= 0.55).map((map) => map.map);
-  if (team1Edges.length) explanations.push(`${team1Name} has the projected map edge on ${team1Edges.join(", ")}.`);
-  if (team2Edges.length) explanations.push(`${team2Name} has the projected map edge on ${team2Edges.join(", ")}.`);
-
-  const form1 = recentForm(matchHistory, team1Name);
-  const form2 = recentForm(matchHistory, team2Name);
-  if (Math.abs(form1 - form2) >= 0.2) {
-    explanations.push(`${form1 > form2 ? team1Name : team2Name} enters with stronger recent map form.`);
+  const strongerOn = (sign) => knownMaps.filter((map) => (map.team1MapRating - map.team2MapRating) * sign >= 4).map((map) => map.map);
+  for (const [name, edges] of [[team1Name, strongerOn(1)], [team2Name, strongerOn(-1)]]) {
+    if (edges.length) explanations.push(`${name} rates higher on ${edges.join(", ")}.`);
   }
 
   return {
@@ -402,7 +401,6 @@ export function buildSeriesPrediction({
     mapPredictions,
     mostLikelyScore: mostLikely.score,
     mostLikelyScoreProbability: mostLikely.probability,
-    lineupEdge,
     explanations: explanations.slice(0, 5),
   };
 }

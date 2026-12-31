@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { applyEraRosterCatalog, catalogPlayers, ERA_ROSTER_CATALOG } from "../src/data/eraRosterCatalog.js";
 import { analyzeBotProfileStore, parseBotProfile } from "../src/utils/botProfileCenter.js";
-import { calculateLineupEdge } from "../src/utils/lineupStrength.js";
+import { compareLineups } from "../src/utils/lineupStrength.js";
 import { buildSeriesPrediction } from "../src/utils/v21MatchIntelligence.js";
 import { calculateMatchSwing, calculatePlayerRoundSwing, calculatePlayerWpa, summarizePlayerRoundSwingBySide } from "../src/utils/matchSwing.js";
 import { buildMatchHistoryEntries } from "../src/utils/seriesHistory.js";
@@ -155,23 +155,37 @@ const lineupProfiles = [
   ...Array.from({ length: 5 }, (_, index) => ({ name: `elite-${index}`, tier: "Elite", role: "Rifler" })),
   ...Array.from({ length: 5 }, (_, index) => ({ name: `hard-${index}`, tier: "Hard", role: "Rifler" })),
 ];
-const freshLineupEdge = calculateLineupEdge({
-  team1Name: "Lineup A",
-  team2Name: "Lineup B",
-  teamDatabase: lineupTeams,
-  playerDatabase: lineupPlayers,
-  profiles: lineupProfiles,
-});
-assert.equal(freshLineupEdge.edgeTeamName, "Lineup A");
-assert.equal(freshLineupEdge.weightPercent, 25, "lineup edge begins at no more than 25% influence");
-const tenLineupMaps = Array.from({ length: 10 }, (_, index) => savedMap({ id: `lineup-${index}`, team1: "Lineup A", team2: "Lineup B", score1: 16, score2: 12, rating1: 50, rating2: 50 }));
-assert.equal(calculateLineupEdge({ team1Name: "Lineup A", team2Name: "Lineup B", teamDatabase: lineupTeams, playerDatabase: lineupPlayers, profiles: lineupProfiles, profileMatchHistory: tenLineupMaps }).weightPercent, 12.5);
-const twentyLineupMaps = [...tenLineupMaps, ...tenLineupMaps.map((match, index) => ({ ...match, id: `lineup-late-${index}` }))];
-assert.equal(calculateLineupEdge({ team1Name: "Lineup A", team2Name: "Lineup B", teamDatabase: lineupTeams, playerDatabase: lineupPlayers, profiles: lineupProfiles, profileMatchHistory: twentyLineupMaps }).weightPercent, 0, "lineup influence expires after 20 maps");
-const lineupPrediction = buildSeriesPrediction({ team1Name: "Lineup A", team2Name: "Lineup B", bestOf: 1, maps: ["Mirage"], teamDatabase: lineupTeams, playerDatabase: lineupPlayers, lineupProfiles });
-assert.ok(lineupPrediction.team1SeriesProbability > 0.5);
-assert.ok(lineupPrediction.explanations.some((reason) => reason.startsWith("Lineup edge:")));
-assert.ok(!lineupPrediction.explanations.join(" ").toLowerCase().includes("bot profile"));
+const lineupBase = { team1Name: "Lineup A", team2Name: "Lineup B", teamDatabase: lineupTeams, playerDatabase: lineupPlayers };
+const lineupForecast = (extra = {}) => buildSeriesPrediction({ ...lineupBase, bestOf: 1, maps: ["Mirage"], lineupProfiles, ...extra });
+const fresh = lineupForecast();
+assert.equal(compareLineups({ ...lineupBase, profiles: lineupProfiles }).strengthDifference, 12);
+assert.ok(fresh.team1SeriesProbability > 0.8, "a much stronger lineup is favoured before it has played");
+assert.equal(lineupForecast({ lineupProfiles: [] }).team1SeriesProbability, 0.5, "without lineups two new teams are even");
+assert.equal(compareLineups({ ...lineupBase, team2Name: "Nobody", profiles: lineupProfiles }), null);
+const swapped = lineupForecast({ team1Name: "Lineup B", team2Name: "Lineup A" });
+assert.ok(Math.abs(swapped.team1SeriesProbability - fresh.team2SeriesProbability) < 1e-9, "the order of the teams does not matter");
+
+// Good results by the players raise their side, and the reason uses ratings only.
+const evenProfiles = lineupPlayers.map(({ name }) => ({ name, tier: "Hard" }));
+const playedMap = (id, ratingA, ratingB, extra = {}) => ({ id, team1Name: "Lineup A", team2Name: "Lineup B", team1Score: 0, team2Score: 0, completedAt: `2026-01-0${id}T10:00:00.000Z`, ...extra,
+  match: { map: "Mirage", rounds: [], teams: [{ id: "team-1", name: "Lineup A" }, { id: "team-2", name: "Lineup B" }],
+    players: lineupPlayers.map(({ name, teamId }) => ({ name, teamId: teamId === "lineup-a" ? "team-1" : "team-2", advancedStats: { rating3: { rating: teamId === "lineup-a" ? ratingA : ratingB } } })) } });
+const hotHistory = [1, 2, 3].map((id) => playedMap(id, 1.4, 0.7));
+const hot = lineupForecast({ lineupProfiles: evenProfiles, matchHistory: hotHistory });
+assert.ok(hot.team1SeriesProbability > 0.6);
+assert.ok(hot.explanations.some((reason) => reason === "Lineup A's players have the better ratings so far (1.09 vs 0.93)."));
+assert.equal(compareLineups({ ...lineupBase, profiles: evenProfiles, matchHistory: hotHistory.map((saved) => ({ ...saved, testMode: true })) }).ratingDifference, 0, "Testing Lab maps do not count");
+for (const forecast of [fresh, hot]) assert.doesNotMatch(forecast.explanations.join(" "), /lineup edge|bot|difficult|elite|expert|hard|influence/i, "difficulty stays off the page");
+
+// A saved match keeps the settings it was played with after a later difficulty change.
+const settled = playedMap(4, 1, 1).match;
+settled.botProfileSnapshot = { profiles: Object.fromEntries(lineupProfiles.map(({ name, tier }) => [name, { tier }])) };
+assert.equal(lineupForecast({ lineupProfiles: evenProfiles, playedMatch: settled }).team1SeriesProbability, fresh.team1SeriesProbability);
+// ... and the players who played, even after they changed teams.
+assert.equal(lineupForecast({ playedMatch: settled, playerDatabase: lineupPlayers.map((player) => ({ ...player, teamId: "" })) }).team1SeriesProbability, fresh.team1SeriesProbability);
+
+// Admin and public pages load different calibration scopes, which no longer reach the forecast.
+for (const page of ["SeriesDetailsPage", "SummaryPage"]) assert.doesNotMatch(fs.readFileSync(new URL(`../src/pages/${page}.jsx`, import.meta.url), "utf8"), /profileMatchHistory|getBotProfileCalibrationMatches|lineupEdge/);
 
 const swingMatch = {
   matchName: "Swing Test",
@@ -357,7 +371,7 @@ assert.ok(publicSource.includes('if (segments[0] === "power-rankings")'));
 assert.ok(publicSource.includes('["power-rankings", "Power rankings"]'));
 assert.ok(publicSource.includes("lineupProfiles"), "public match predictions receive sanitized lineup strengths");
 const seriesSource = fs.readFileSync(new URL("../src/pages/SeriesDetailsPage.jsx", import.meta.url), "utf8");
-assert.ok(seriesSource.includes("LINEUP EDGE"));
+assert.doesNotMatch(seriesSource, /lineup edge/i);
 assert.ok(seriesSource.includes("stableSeriesMatches"), "completed BO1 stats can recover through the stable tournament series id");
 assert.ok(seriesSource.includes("seriesGames.length > 0"), "an unplayed series cannot attach a recycled tournament match id");
 assert.ok(seriesSource.includes("savedTeamsMatchSeries"), "stable-id recovery also requires the same two teams");
@@ -378,4 +392,4 @@ assert.ok(appSource.includes('className="site-nav"') && publicSource.includes('c
 assert.ok(cssSource.includes(".admin-app-v24") && appSource.includes("admin-app-v24"), "admin-only rules are scoped to the admin surface");
 assert.ok(!publicSource.includes("admin-app-v24"), "the public site never uses the admin scope");
 
-console.log("✓ v24 manual draw, schedule strength, power snapshots, calibration, and lineup edge verified");
+console.log("✓ v24 manual draw, schedule strength, power snapshots, calibration, and lineup forecast verified");

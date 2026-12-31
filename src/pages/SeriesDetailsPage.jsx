@@ -21,7 +21,6 @@ import { EventLink, LinkedText, LinkRow, MatchLink, PlayerLink, SiteLinksContext
 import { Facts, MapLines, Scoreboard, ScoreHero, SideTabs } from "../site/matchParts.jsx";
 import { LeadChart, MapPhoto, PlayerFace, SectionHead } from "../site/parts.jsx";
 import { buildAutomaticSetup } from "../utils/automaticSeriesSetup.js";
-import { getBotProfileCalibrationMatches } from "../utils/botProfileCenter.js";
 import { calculateMatchSwing, calculatePlayerRoundSwing, summarizePlayerRoundSwingBySide } from "../utils/matchSwing.js";
 import StatGlossary from "../components/StatGlossary.jsx";
 
@@ -552,8 +551,6 @@ function SeriesDetailsPage({
   teamDatabase = [],
   playerDatabase = [],
   botProfileStore = null,
-  seasonStore = null,
-  tournamentHistory = [],
 }) {
   const publicSite = Boolean(useContext(SiteLinksContext));
   const [detailEntries,setDetailEntries]=useState({});
@@ -747,13 +744,6 @@ const team2Name =
   const vetoRecovery = recoverSeriesVeto({ series: selectedSeries, matchHistory });
   const effectiveVeto = vetoRecovery.veto || selectedSeries.veto || null;
 
-  const profileMatchHistory = getBotProfileCalibrationMatches(
-    botProfileStore,
-    seasonStore,
-    tournamentHistory,
-    matchHistory
-  );
-  const preSeriesProfileHistory = getPredictionHistoryForSeries(selectedSeries, profileMatchHistory);
   const playedSeriesMaps = seriesGames.map((game) => game.map).filter(Boolean);
   const predictionMaps = effectiveVeto?.selectedMaps?.length
     ? effectiveVeto.selectedMaps
@@ -769,7 +759,7 @@ const team2Name =
     teamDatabase,
     playerDatabase,
     lineupProfiles: botProfileStore?.profiles || [],
-    profileMatchHistory: preSeriesProfileHistory,
+    playedMatch: firstMatch,
   });
   const currentTeam1Wins = Number(selectedSeries.team1SeriesWins) || 0;
   const currentTeam2Wins = Number(selectedSeries.team2SeriesWins) || 0;
@@ -787,7 +777,7 @@ const team2Name =
         teamDatabase,
         playerDatabase,
         lineupProfiles: botProfileStore?.profiles || [],
-        profileMatchHistory,
+        playedMatch: firstMatch,
       })
     : null;
   const upsetAnalysis = getSeriesUpsetScore(selectedSeries, matchHistory, seriesPrediction);
@@ -1472,7 +1462,7 @@ if (publicSite) {
             </li>;
           })}</ol>
         </details>}
-        <StatGlossary terms={["Rating", "Lineup Edge", "Round Swing", "BO1 protection"]} />
+        <StatGlossary terms={["Rating", "Forecast", "Round Swing", "BO1 protection"]} />
       </section>
     </div>
   );
@@ -1510,7 +1500,7 @@ return (
           : ""}
       </p>
     </header>
-    <StatGlossary terms={["Lineup Edge", "Round Swing", "BO1 protection"]} />
+    <StatGlossary terms={["Forecast", "Round Swing", "BO1 protection"]} />
 
 
     <section className="match-center-prediction-v21">
@@ -1554,14 +1544,6 @@ return (
               </div>
             </div>
           ))}
-        </div>
-      )}
-
-      {seriesPrediction.lineupEdge && (
-        <div className="match-center-lineup-edge-v24">
-          <span>LINEUP EDGE</span>
-          <strong>{seriesPrediction.lineupEdge.edgeTeamName ? <><TeamLink name={seriesPrediction.lineupEdge.edgeTeamName} /> +{seriesPrediction.lineupEdge.edgeAmount.toFixed(1)}</> : "Even"}</strong>
-          <small>{seriesPrediction.lineupEdge.weightPercent.toFixed(1)}% prediction influence · {seriesPrediction.lineupEdge.sampleMaps} current-lineup maps</small>
         </div>
       )}
 

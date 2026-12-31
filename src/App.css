@@ -14915,20 +14915,6 @@ tbody tr:hover {
 .tournament-draw-group-v24 button { min-width: 32px; min-height: 32px; padding: 4px; border: 1px solid var(--border); background: var(--surface-raised); }
 .tournament-draw-note-v24 { color: var(--accent); font-size: 0.8125rem; }
 
-.match-center-lineup-edge-v24 {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px 16px;
-  margin-top: 14px;
-  padding: 13px 15px;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  border-radius: 14px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--hover) 93.6%, transparent));
-}
-.match-center-lineup-edge-v24 > span { color: var(--accent); font-size: 13px; font-weight: 750; }
-.match-center-lineup-edge-v24 > strong { color: var(--paper); }
-.match-center-lineup-edge-v24 > small { color: var(--soft); text-align: right; }
 
 .match-swing-v24 {
   width: 100%;
@@ -15059,8 +15045,6 @@ tbody tr:hover {
   .v24-power-card { grid-template-columns: 36px minmax(0, 1fr) 58px 42px; gap: 8px; padding: 10px; }
   .v24-power-card small { font-size: 13px; }
   .tournament-draw-groups-v24 { grid-template-columns: 1fr; }
-  .match-center-lineup-edge-v24 { grid-template-columns: 1fr; gap: 4px; }
-  .match-center-lineup-edge-v24 > small { text-align: left; }
 }
 
 /* v25 editorial and competition-desk refresh */

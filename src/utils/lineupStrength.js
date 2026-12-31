@@ -1,5 +1,3 @@
-import { getExpectedWinProbability } from "./teamElo.js";
-
 const TIER_STRENGTH = Object.freeze({
   Elite: 96,
   Expert: 94,
@@ -8,60 +6,64 @@ const TIER_STRENGTH = Object.freeze({
   Tough: 79,
 });
 
+// Ten average maps are added to every player, so a few hot or cold maps do not decide a forecast.
+const SETTLING_MAPS = 10;
+
 const norm = (value) => String(value || "").trim().toLowerCase();
+const average = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
 
-function teamMapCount(matchHistory, teamName) {
-  const key = norm(teamName);
-  return (matchHistory || []).filter((savedMatch) => {
-    const match = savedMatch?.match || savedMatch;
-    return (match?.teams || []).some((team) => norm(team?.name) === key);
-  }).length;
+function playerRatings(matchHistory) {
+  const totals = new Map();
+  for (const savedMatch of matchHistory || []) {
+    if (savedMatch?.testMode) continue;
+    for (const player of (savedMatch?.match || savedMatch)?.players || []) {
+      const rating = player.advancedStats?.rating3?.rating;
+      if (!Number.isFinite(rating)) continue;
+      const entry = totals.get(norm(player.name)) || { sum: 0, maps: 0 };
+      totals.set(norm(player.name), { sum: entry.sum + rating, maps: entry.maps + 1 });
+    }
+  }
+  return totals;
 }
 
-function lineupForTeam(teamName, teamDatabase, playerDatabase, profileByName) {
+// The players who played, for a saved match. Otherwise the team's current roster.
+function lineupFor(teamName, playedMatch, teamDatabase, playerDatabase) {
+  const played = (playedMatch?.teams || []).find((team) => norm(team?.name) === norm(teamName));
+  const players = played ? (playedMatch.players || []).filter((player) => player.teamId === played.id) : [];
+  if (players.length) return players;
   const team = (teamDatabase || []).find((candidate) => norm(candidate?.name) === norm(teamName));
-  if (!team) return { score: 50, covered: 0, total: 0 };
-  const roster = (playerDatabase || []).filter((player) => player.teamId === team.id && player.active !== false);
-  const strengths = roster.map((player) => TIER_STRENGTH[profileByName.get(norm(player.name))?.tier]).filter(Number.isFinite);
-  return {
-    score: strengths.length ? strengths.reduce((sum, value) => sum + value, 0) / strengths.length : 50,
-    covered: strengths.length,
-    total: roster.length,
-  };
+  return team ? (playerDatabase || []).filter((player) => player.teamId === team.id && player.active !== false) : [];
 }
 
-export function calculateLineupEdge({
+// How two lineups compare: the strength each player was set to, and how each has played so far.
+// A saved match uses the settings recorded with it, so later changes do not move old forecasts.
+export function compareLineups({
   team1Name,
   team2Name,
+  matchHistory = [],
   teamDatabase = [],
   playerDatabase = [],
   profiles = [],
-  profileMatchHistory = [],
+  playedMatch = null,
 }) {
-  if (!profiles.length) return null;
-  const profileByName = new Map(profiles.map((profile) => [norm(profile.name), profile]));
-  const team1 = lineupForTeam(team1Name, teamDatabase, playerDatabase, profileByName);
-  const team2 = lineupForTeam(team2Name, teamDatabase, playerDatabase, profileByName);
-  if (!team1.total || !team2.total || !team1.covered || !team2.covered) return null;
-
-  const maps1 = teamMapCount(profileMatchHistory, team1Name);
-  const maps2 = teamMapCount(profileMatchHistory, team2Name);
-  const sampleMaps = Math.min(maps1, maps2);
-  const coverage = Math.min(team1.covered / team1.total, team2.covered / team2.total);
-  const weight = 0.25 * Math.max(0, 1 - Math.min(sampleMaps, 20) / 20) * coverage;
-  const difference = team1.score - team2.score;
-
+  const tiers = new Map(profiles.map((profile) => [norm(profile.name), profile.tier]));
+  const recorded = playedMatch?.botProfileSnapshot?.profiles || {};
+  const ratings = playerRatings(matchHistory);
+  const [team1, team2] = [team1Name, team2Name].map((name) => {
+    const players = lineupFor(name, playedMatch, teamDatabase, playerDatabase);
+    const strengths = players.map((player) =>
+      TIER_STRENGTH[recorded[norm(player.name)]?.tier || player.botTier || tiers.get(norm(player.name))]).filter(Number.isFinite);
+    const results = players.map((player) => {
+      const { sum = 0, maps = 0 } = ratings.get(norm(player.name)) || {};
+      return (sum + SETTLING_MAPS) / (maps + SETTLING_MAPS);
+    });
+    return { strength: strengths.length ? average(strengths) : null, rating: results.length ? average(results) : null };
+  });
+  if (team1.strength === null || team2.strength === null) return null;
   return {
-    team1Score: Number(team1.score.toFixed(1)),
-    team2Score: Number(team2.score.toFixed(1)),
-    difference: Number(difference.toFixed(1)),
-    edgeTeamName: Math.abs(difference) < 0.05 ? null : difference > 0 ? team1Name : team2Name,
-    edgeAmount: Number(Math.abs(difference).toFixed(1)),
-    team1Probability: getExpectedWinProbability(team1.score, team2.score),
-    weight,
-    weightPercent: Number((weight * 100).toFixed(1)),
-    sampleMaps,
-    team1Maps: maps1,
-    team2Maps: maps2,
+    strengthDifference: team1.strength - team2.strength,
+    ratingDifference: team1.rating - team2.rating,
+    team1Rating: team1.rating,
+    team2Rating: team2.rating,
   };
 }

@@ -29,7 +29,6 @@ import {
 import { createMatchPackage } from "../../shared/dataContract.js";
 import { getMatchHighlights } from "../utils/v19Insights.js";
 import { buildSeriesPrediction } from "../utils/v21MatchIntelligence.js";
-import { getBotProfileCalibrationMatches } from "../utils/botProfileCenter.js";
 import { calculateMatchSwing, calculatePlayerRoundSwing, summarizePlayerRoundSwingBySide } from "../utils/matchSwing.js";
 
 function MatchSwingChart({ analysis, match, team1Name, team2Name }) {
@@ -725,8 +724,6 @@ function SummaryPage({
   teamDatabase = [],
   playerDatabase = [],
   botProfileStore = null,
-  seasonStore = null,
-  tournamentHistory = [],
 }) {
   const publicSite = Boolean(useContext(SiteLinksContext));
   const roundRef = useRef(null);
@@ -854,10 +851,6 @@ function SummaryPage({
       return Number.isFinite(cutoff) && Number.isFinite(completedAt) ? completedAt < cutoff : candidate?.matchName !== match?.matchName;
     });
   }, [match, matchHistory]);
-  const profileHistory = useMemo(
-    () => getBotProfileCalibrationMatches(botProfileStore, seasonStore, tournamentHistory, predictionHistory),
-    [botProfileStore, seasonStore, tournamentHistory, predictionHistory]
-  );
   const preMatchPrediction = useMemo(() => buildSeriesPrediction({
     matchHistory: predictionHistory,
     team1Name: match.teams?.[0]?.name || "Team 1",
@@ -867,8 +860,8 @@ function SummaryPage({
     teamDatabase,
     playerDatabase,
     lineupProfiles: botProfileStore?.profiles || [],
-    profileMatchHistory: profileHistory,
-  }), [predictionHistory, match, teamDatabase, playerDatabase, botProfileStore, profileHistory]);
+    playedMatch: match,
+  }), [predictionHistory, match, teamDatabase, playerDatabase, botProfileStore]);
   const swingAnalysis = useMemo(() => calculateMatchSwing({
     match,
     matchHistory: predictionHistory,
