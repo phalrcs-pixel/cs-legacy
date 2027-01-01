@@ -117,10 +117,18 @@ export function formatEventTime(value) {
 
 // Rebuilds the bracket from saved maps, links those maps to the event and, once
 // the championship is decided, closes the event with its awards.
+// Admin can save a finished event a moment before it writes the finish date. Its last map has it.
+export function withFinishDate(tournament, matchHistory = []) {
+  if (tournament?.status !== "Completed" || tournament.completedAt) return tournament;
+  const links = getBracketMapLinks(tournament);
+  const times = matchHistory.filter((savedMatch) => links.has(String(savedMatch?.id || ""))).map((savedMatch) => rankingTimestamp(savedMatch.completedAt)).filter(Number.isFinite);
+  return times.length ? { ...tournament, completedAt: formatEventTime(new Date(Math.max(...times)).toISOString()) } : tournament;
+}
+
 export function reconcileTournamentProgress(tournament, matchHistory) {
   const wasCompleted = tournament.status === "Completed";
   const next = wasCompleted
-    ? tournament
+    ? withFinishDate(tournament, matchHistory)
     : (() => {
         const result = reconcileTournamentFromMatchHistory(tournament, matchHistory);
         return result.repaired ? result.tournament : tournament;

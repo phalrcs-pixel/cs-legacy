@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {TrackerDatabase} from '../backend/database.js';
 import {createPowerRankingSnapshot} from '../src/utils/competitiveBalance.js';
+import {withFinishDate} from '../src/utils/tournamentProgress.js';
 
 // An event that ends at 2:30:03 PM still counts the map saved at 2:30:03.816.
 const teams=['Alpha','Beta'].map(name=>({id:name,name}));
@@ -19,6 +20,31 @@ const history=[
 const matches=(snapshot)=>Object.fromEntries(snapshot.rankings.map(r=>[r.name,r.matches]));
 const fixed=createPowerRankingSnapshot({tournament:worlds,matchHistory:history,teamDatabase:teams});
 assert.equal(matches(fixed).Alpha,3,'the deciding map counts and the next event does not');
+
+// An event saved a moment before its finish date keeps every other team in the rankings.
+{
+  const all=['Alpha','Beta','Gamma','Delta'].map(name=>({id:name,name}));
+  const other={...map('o1','first','2026-12-29T20:00:00.000Z',[16,9]),team1Name:'Gamma',team2Name:'Delta',winnerName:'Gamma'};
+  other.match={...other.match,teams:all.slice(2)};
+  const first=event('first','12/29/2026, 1:00:00 PM');
+  const cup={...event('cup',undefined),rounds:[{name:'Final',matches:[{team1:{name:'Alpha'},team2:{name:'Beta'},games:[{gameNumber:1,completedMatchId:'c1'}]}]}]};
+  const last=map('c1','cup','2027-01-01T11:20:23.000Z',[16,9]),after=map('x1','next','2027-01-02T11:20:23.000Z',[16,9]);
+  const whole=createPowerRankingSnapshot({tournament:cup,matchHistory:[other,last,after],teamDatabase:all});
+  assert.deepEqual(whole.rankings.map(r=>r.name).sort(),['Alpha','Beta','Delta','Gamma']);
+  assert.equal(matches(whole).Alpha,1,'later events still do not count');
+  assert.equal(withFinishDate(cup,[last]).completedAt,'1/1/2027, 3:20:23 AM');assert.equal(withFinishDate(first,[other]),first);
+  const db=new TrackerDatabase(':memory:');
+  const seasonStore={version:22,activeSeasonId:'two',seasons:[{id:'two',name:'Season 2',status:'Active',tournamentIds:['first','cup']}]};
+  db.replaceBackup({kind:'cs-legacy-backup',version:1,data:{matchHistory:[other,last],teamDatabase:all,playerDatabase:[],tournament:null,tournamentHistory:[first,cup],seasonStore,powerRankingSnapshots:[]}});
+  db.repairRankingPolicy();
+  const extras=()=>db.getMeta('extraBackupData',{}),saved=()=>extras().powerRankingSnapshots.find(s=>s.tournamentId==='cup');
+  assert.equal(saved().rankings.length,4);assert.equal(db.getTournaments().find(t=>t.id==='cup').completedAt,'1/1/2027, 3:20:23 AM');
+  assert.equal(db.hasShrunkSnapshots(),false);assert.deepEqual(db.repairShrunkSnapshots(),[]);
+  db.setMeta('extraBackupData',{...extras(),powerRankingSnapshots:extras().powerRankingSnapshots.map(s=>s.tournamentId==='cup'?{...s,rankings:s.rankings.filter(r=>r.name==='Alpha')}:s)});
+  assert.equal(db.hasShrunkSnapshots(),true);
+  assert.deepEqual(db.repairShrunkSnapshots().map(r=>[r.before,r.after]),[[1,4]]);assert.equal(db.hasShrunkSnapshots(),false);
+  db.close();
+}
 
 const directory=mkdtempSync(join(tmpdir(),'csmt-power-'));
 try{

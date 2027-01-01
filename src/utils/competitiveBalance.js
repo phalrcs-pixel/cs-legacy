@@ -298,12 +298,15 @@ export function createPowerRankingSnapshot({
   teamDatabase = [],
   previousSnapshot = null,
 }) {
-  const cutoff = rankingTimestamp(tournament?.completedAt || "");
+  // Without a finish date the event ends with its last map. Every other team's results have to stay in.
+  const dated = rankingTimestamp(tournament?.completedAt || "");
+  const ownTimes = (matchHistory || []).filter((savedMatch) => tournament?.id && savedMatch?.tournamentId === tournament.id).map(matchTimestamp).filter((time) => time !== null);
+  const cutoff = Number.isFinite(dated) ? dated : ownTimes.length ? Math.max(...ownTimes) : Infinity;
   const eligibleMatches = (matchHistory || []).filter((savedMatch) => {
     // The event's own maps always count, whatever their timestamps say.
     if (tournament?.id && savedMatch?.tournamentId === tournament.id) return true;
     const timestamp = matchTimestamp(savedMatch);
-    return Number.isFinite(cutoff) && timestamp !== null && timestamp <= cutoff;
+    return timestamp !== null && timestamp <= cutoff;
   });
 
   return {

@@ -1,6 +1,6 @@
 import {RawLogArchive} from './rawLogArchive.js';
 import {archiveCtRoundRate, buildArchiveSummary, buildArchiveSwing} from '../src/utils/archiveSummary.js';
-import { getMatchMvpName, getUpsetFields, reconcileTournamentProgress } from '../src/utils/tournamentProgress.js';
+import { getMatchMvpName, getUpsetFields, reconcileTournamentProgress, withFinishDate } from '../src/utils/tournamentProgress.js';
 import {recoverBotCalibration, snapshotBotProfileForMatch} from '../src/utils/botCalibration.js';
 import {LEGACY_BOT_CALIBRATION_EVIDENCE} from '../src/data/legacyBotCalibrationEvidence.js';
 import {applyRosterProfileRelease, CURRENT_ROSTER_RELEASE} from '../src/utils/rosterProfileRelease.js';
@@ -1429,11 +1429,52 @@ export class TrackerDatabase {
     return { applied: true, rebuilt };
   }
 
+  hasShrunkSnapshots() {
+    let teams = 0;
+    return [...(this.getMeta('extraBackupData', {})?.powerRankingSnapshots || [])]
+      .sort((a, b) => rankingTimestamp(a.completedAt || '') - rankingTimestamp(b.completedAt || ''))
+      .some(snapshot => { const count = (snapshot.rankings || []).length, shrunk = count < teams; teams = Math.max(teams, count); return shrunk; });
+  }
+
+  // Teams never leave the rankings, so a saved ranking with fewer teams than an earlier one missed most results.
+  repairShrunkSnapshots() {
+    const extras = this.getMeta('extraBackupData', {}) || {};
+    const locked = lockedSeasonTournaments(extras.seasonStore);
+    const snapshots = [...(extras.powerRankingSnapshots || [])];
+    const history = this.getCollection('matches'), repaired = [];
+    const completed = this.getTournaments().filter(t => t.status === 'Completed')
+      .sort((a, b) => rankingTimestamp(a.completedAt || '') - rankingTimestamp(b.completedAt || ''));
+    let previousSnapshot = null, teams = 0;
+    for (const tournament of completed) {
+      const index = snapshots.findIndex(s => s.tournamentId === tournament.id);
+      if (index < 0) continue;
+      if (!locked.has(tournament.id) && (snapshots[index].rankings || []).length < teams) {
+        const next = createPowerRankingSnapshot({ tournament, matchHistory: history, teamDatabase: this.getCollection('teams'), previousSnapshot });
+        if (next.rankings.length > snapshots[index].rankings.length) {
+          repaired.push({ tournament: tournament.name, before: snapshots[index].rankings.length, after: next.rankings.length });
+          snapshots[index] = next;
+        }
+      }
+      previousSnapshot = snapshots[index];
+      teams = Math.max(teams, (previousSnapshot.rankings || []).length);
+    }
+    if (!repaired.length) return [];
+    const now = new Date().toISOString();
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.setMeta('extraBackupData', { ...extras, powerRankingSnapshots: snapshots }, now);
+      this.setMeta('lastSyncedAt', now, now);
+      this.bumpStateRevision(now);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+    return repaired;
+  }
+
   repairRankingPolicy({ bump = true } = {}) {
     const history=this.getCollection('matches'),tournaments=this.getTournaments();
     const extras=this.getMeta('extraBackupData',{}) || {};
     const locked=lockedSeasonTournaments(extras.seasonStore);
-    const prepared=prepareRankingPolicy(history,tournaments,this.getCollection('teams'),extras.seasonStore);
+    const prepared=prepareRankingPolicy(history,tournaments.map(t=>withFinishDate(t,history)),this.getCollection('teams'),extras.seasonStore);
     const changedMatches=prepared.matchHistory.filter((m,i)=>m!==history[i]);
     const changedTournaments=prepared.tournaments.filter((t,i)=>t!==tournaments[i]);
     const signature=JSON.stringify(prepared.matchHistory.map(m=>[m.id,m.team1Score,m.team2Score,m.completedAt,m.tournamentId,m.tournamentMatch,m.rankingPolicy,m.dataQuality?.status]));

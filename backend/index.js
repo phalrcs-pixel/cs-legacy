@@ -96,6 +96,12 @@ if (!database.getMeta('seasonTwoSidesAndTrades261231', null) && database.getColl
 }
 const rankingRepair=database.repairRankingPolicy();
 console.log("Ranking policy migration:", rankingRepair);
+if (database.hasShrunkSnapshots()) {
+  const snapshot = backupManager.createBackup('before-shrunk-rankings-repair');
+  if (!snapshot.ok) throw new Error('Cannot back up before the Power Rankings repair.');
+  try { console.log('Power Rankings with missing teams repaired:', JSON.stringify(database.repairShrunkSnapshots())); }
+  catch (error) { console.error('Power Rankings with missing teams were left as they are:', error.message); }
+}
 if (!database.getMeta('powerSnapshotLastMap261225', null) && database.getCollection('teams').length) {
   const snapshot = backupManager.createBackup('before-power-rankings-v26.12.25');
   if (!snapshot.ok) throw new Error('Cannot back up before the Power Rankings repair.');
