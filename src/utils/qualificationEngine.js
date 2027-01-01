@@ -442,7 +442,9 @@ export function finalizeAutomaticInvites(event, { ratingRows = [], powerRows = [
       .filter((team) => team?.name && isPlayable(team) && !qualified.has(teamKey(team)) && !excluded.some(qualified=>sameTeam(qualified,team)))
       .map((team) => ({ team, maps: mapCountFor(team, mapCounts) }))
       .sort((a, b) => a.maps - b.maps || String(a.team.name).localeCompare(String(b.team.name)));
-    const pool = eligible.slice(0, Math.min(8, eligible.length));
+    // Teams that have not played this season wait for the next one, unless too few others are left to draw from.
+    const played = eligible.filter((row) => row.maps > 0);
+    const pool = (played.length >= wildcardSlots.length ? played : eligible).slice(0, 8);
     if (pool.length < wildcardSlots.length) throw new Error(`Only ${pool.length} eligible team${pool.length === 1 ? " is" : "s are"} available for ${wildcardSlots.length} wildcard slots.`);
     const winners = drawWithoutReplacement(pool, wildcardSlots.length, randomFn);
     wildcardSlots.forEach((slot, index) => {

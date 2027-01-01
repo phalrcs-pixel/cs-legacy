@@ -7,7 +7,7 @@ const WAYS = [
   ["Season Standings invite", "Season standings", "The best teams this season"],
   ["Power Ranking invite", "Power Rankings", "The best in the latest Power Rankings"],
   ["Team Rating invite", "Team rating", "The highest rated teams"],
-  ["Wildcard", "Wild cards", "Drawn from the 8 teams with the fewest maps"],
+  ["Wildcard", "Wild cards", "Drawn from the 8 teams with the fewest maps this season, not counting teams that have not played"],
 ];
 
 function Mix({ event, onSave }) {

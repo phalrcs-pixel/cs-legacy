@@ -56,8 +56,12 @@ assert.equal(draw.winners.length, 2);
 assert.equal(new Set(draw.winners.map((row) => row.id)).size, 2);
 const qualifiedBeforeWildcards = new Set(finalized.slots.filter((slot) => slot.method !== "Wildcard").map((slot) => slot.team.id));
 assert.equal(draw.pool.some((row) => qualifiedBeforeWildcards.has(row.id)), false, "wildcard pool must exclude teams already qualified through higher-priority routes");
-const eligibleAfterRankings = teams.filter((team) => !qualifiedBeforeWildcards.has(team.id)).sort((a, b) => mapCounts[a.id] - mapCounts[b.id] || a.name.localeCompare(b.name)).slice(0, 8).map((team) => team.id);
-assert.deepEqual(draw.pool.map((row) => row.id), eligibleAfterRankings, "wildcard pool must be the eight eligible teams with the fewest season maps");
+const eligibleAfterRankings = teams.filter((team) => !qualifiedBeforeWildcards.has(team.id) && mapCounts[team.id] > 0).sort((a, b) => mapCounts[a.id] - mapCounts[b.id] || a.name.localeCompare(b.name)).slice(0, 8).map((team) => team.id);
+assert.deepEqual(draw.pool.map((row) => row.id), eligibleAfterRankings, "wildcard pool must be the eight eligible teams that played this season and have the fewest maps");
+assert.equal(draw.pool.some((row) => row.id === "team-33"), false, "a team with no maps this season stays out of the draw");
+// At the start of a season nobody has played yet, so the draw still works with everyone.
+const seasonOpener = finalizeAutomaticInvites(masters, { ratingRows: ranked(), powerRows: ranked(), seasonRows: ranked(), teamDatabase: teams, mapCounts: {}, randomFn: () => 0 });
+assert.equal(seasonOpener.audit.findLast((entry) => entry.action === "Automatic wildcard draw").pool.length, 8);
 
 let nineWildcards = createFutureTournament({ name: "Too Many Wildcards", tier: "A", fieldSize: 16 });
 nineWildcards = reserveQualificationSlots(nineWildcards, "Wildcard", 9, "Automatic bottom-8 least-maps draw");
