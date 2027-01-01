@@ -133,7 +133,7 @@ const repairedSnapshots = ensurePowerRankingSnapshots([{
 assert.equal(repairedSnapshots[0].version, POWER_SNAPSHOT_VERSION, "legacy snapshots are automatically rebuilt");
 assert.ok(repairedSnapshots[0].rankings.every((row) => row.opponentAverage <= 100 && row.powerScore <= 100));
 
-const profileText = fs.readFileSync(new URL("../public/botprofile-v64-era-2026-form.db", import.meta.url), "utf8");
+const profileText = fs.readFileSync(new URL("../public/private/botprofile-v64-era-2026-form.db", import.meta.url), "utf8");
 const profileStore = parseBotProfile(profileText, "botprofile-v64-era-2026-form.db");
 const roster = applyEraRosterCatalog([], []);
 const botAnalysis = analyzeBotProfileStore(profileStore, roster.players, []);
@@ -369,7 +369,7 @@ assert.equal(analyzeSeasonReadiness({ seasonStore: { activeSeasonId: liveSeason.
 const publicSource = fs.readFileSync(new URL("../src/pages/PublicPortal.jsx", import.meta.url), "utf8");
 assert.ok(publicSource.includes('if (segments[0] === "power-rankings")'));
 assert.ok(publicSource.includes('["power-rankings", "Power rankings"]'));
-assert.ok(publicSource.includes("lineupProfiles"), "public match predictions receive sanitized lineup strengths");
+assert.ok(publicSource.includes("teamStrengths"), "public match predictions receive team strengths, never bot tiers");
 const seriesSource = fs.readFileSync(new URL("../src/pages/SeriesDetailsPage.jsx", import.meta.url), "utf8");
 assert.doesNotMatch(seriesSource, /lineup edge/i);
 assert.ok(seriesSource.includes("stableSeriesMatches"), "completed BO1 stats can recover through the stable tournament series id");

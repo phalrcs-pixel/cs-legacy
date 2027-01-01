@@ -27,7 +27,7 @@ const db=new TrackerDatabase(':memory:');try{
  assert.equal(after.teamDatabase.length,64);const active=after.playerDatabase.filter(p=>p.active!==false&&p.teamId);assert.equal(active.length,320);
  for(const c of ROSTER_CHANGES_261212){const team=after.teamDatabase.find(t=>t.name===c.team);const old=after.playerDatabase.find(p=>p.name===c.outgoingInternalName);if(old){assert.equal(old.active,false);assert.equal(old.teamId,'');assert.equal(old.statsTeamId,team.id);assert.equal(old.id,before.playerDatabase.find(p=>p.name===old.name).id);}assert.equal(active.filter(p=>p.teamId===team.id).length,5);const incoming=active.find(p=>p.name===c.incomingInternalName);assert.equal(incoming.teamId,team.id);assert.equal(incoming.rosterStatus,c.status);}
  for(const p of before.playerDatabase.filter(p=>p.era&&p.era!=='2026')){const q=after.playerDatabase.find(q=>q.id===p.id);for(const key of ['name','teamId','displayName','canonicalName','era','statsTeamId','active'])assert.deepEqual(q[key],p[key],p.name+' '+key);}
- assert.equal(db.createPublicData().data.lineupProfiles.length,320);
+ assert.equal(db.createPublicData().data.teamStrengths.length,64);
  console.log('✓ one-time SQL roster/profile migration; all match, tournament, Worlds, ranking and season data unchanged; 64 teams / 320 active bots; seven archived stints retain IDs and stats attribution; idempotent replay');
 }finally{db.close();}
 const busy=new TrackerDatabase(':memory:');try{busy.replaceBackup({data:{...input,currentMatch:{id:'busy'}}});const saved=busy.createBackup().data.currentMatch;assert.equal(busy.applyRosterProfileReleaseOnce(release).applied,true);assert.deepEqual(busy.createBackup().data.currentMatch,saved,'loaded match lineup remains untouched');}finally{busy.close();}

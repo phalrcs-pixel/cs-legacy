@@ -116,7 +116,7 @@ export default function PublicPortal() {
     tournamentHistory: [],
     seasonStore: { version: 22, activeSeasonId: null, seasons: [] },
     powerRankingSnapshots: [],
-    lineupProfiles: [],
+    teamStrengths: [],
   });
   const [liveMatch, setLiveMatch] = useState(null);
   const [selectedPlayerName, setSelectedPlayerNameState] = useState(initialRoute.playerName || "");
@@ -419,7 +419,7 @@ export default function PublicPortal() {
   if (state === "loading") return commonShell(<div className="public-portal-state">Loading CS Legacy statistics…</div>);
   if (state === "offline") return commonShell(<div className="public-portal-state warning">Public statistics are temporarily unavailable.</div>);
 
-  const { matchHistory, teamDatabase, playerDatabase, tournament, tournamentHistory, seasonStore, powerRankingSnapshots, lineupProfiles } = data;
+  const { matchHistory, teamDatabase, playerDatabase, tournament, tournamentHistory, seasonStore, powerRankingSnapshots, teamStrengths } = data;
 
   if (page === "home") return commonShell(
     <PublicHomePage
@@ -497,7 +497,6 @@ export default function PublicPortal() {
       seasonStore={seasonStore}
       teamDatabase={teamDatabase}
       playerDatabase={playerDatabase}
-      lineupProfiles={lineupProfiles}
       selectedTeamName={teamName}
       setPage={setPage}
       backPage={teamProfileBackPage}
@@ -601,7 +600,7 @@ export default function PublicPortal() {
       matchHistory={matchHistory}
       teamDatabase={teamDatabase}
       playerDatabase={playerDatabase}
-      botProfileStore={{ profiles: lineupProfiles, calibrationScope: seasonStore.activeSeasonId ? `season:${seasonStore.activeSeasonId}` : "all" }}
+      teamStrengths={teamStrengths}
       seasonStore={seasonStore}
       tournamentHistory={tournamentHistory}
     />
@@ -630,10 +629,7 @@ export default function PublicPortal() {
       matchHistory={matchHistory}
       teamDatabase={teamDatabase}
       playerDatabase={playerDatabase}
-      botProfileStore={{
-        profiles: lineupProfiles,
-        calibrationScope: seasonStore.activeSeasonId ? `season:${seasonStore.activeSeasonId}` : "all",
-      }}
+      teamStrengths={teamStrengths}
       seasonStore={seasonStore}
       tournamentHistory={tournamentHistory}
       setPage={setPage}

@@ -103,7 +103,7 @@ for (const name of ["Rkzinho", "Tatu", "HObbit", "adamb", "asap"]) {
   assert.ok(active.some((player) => player.displayName === name), `${name} is now an active roster player`);
 }
 
-const profileText = fs.readFileSync(new URL("../public/botprofile-v64-era-2026-form.db", import.meta.url), "utf8");
+const profileText = fs.readFileSync(new URL("../public/private/botprofile-v64-era-2026-form.db", import.meta.url), "utf8");
 const profileStore = parseBotProfile(profileText, "botprofile-v64-era-2026-form.db");
 const fresh = applyEraRosterCatalog([], []);
 const botAnalysis = analyzeBotProfileStore(profileStore, fresh.players, []);

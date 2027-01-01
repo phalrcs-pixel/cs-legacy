@@ -7,7 +7,7 @@ import { buildSeriesPrediction } from "../src/utils/v21MatchIntelligence.js";
 
 const WARM_UP = 60;
 const raw = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const { matchHistory, teamDatabase, playerDatabase, lineupProfiles } = raw.data || raw;
+const { matchHistory, teamDatabase, playerDatabase, teamStrengths } = raw.data || raw;
 const history = sortMatchesChronologically(matchHistory).filter((saved) => !saved.testMode)
   .map((saved) => ({ ...saved, match: { ...saved.match, rounds: [] } }));
 
@@ -15,10 +15,10 @@ const rows = history.flatMap((saved, index) => {
   if (index < WARM_UP || saved.team1Score === saved.team2Score) return [];
   const [team1Name, team2Name] = saved.match.teams.map((team) => team.name);
   const shared = { matchHistory: history.slice(0, index), team1Name, team2Name, teamDatabase, playerDatabase, playedMatch: saved.match };
-  const forecast = buildSeriesPrediction({ ...shared, bestOf: 1, maps: [saved.match.map], lineupProfiles });
-  const lineups = compareLineups({ ...shared, profiles: lineupProfiles });
+  const forecast = buildSeriesPrediction({ ...shared, bestOf: 1, maps: [saved.match.map], teamStrengths });
+  const lineups = compareLineups({ ...shared, teamStrengths });
   const [map] = forecast.mapPredictions;
-  return [{ won: Number(saved.team1Score > saved.team2Score), chance: forecast.team1SeriesProbability, recorded: Boolean(saved.match.botProfileSnapshot),
+  return [{ won: Number(saved.team1Score > saved.team2Score), chance: forecast.team1SeriesProbability, recorded: Number.isFinite(saved.match.lineupStrength),
     team: forecast.team1Rating - forecast.team2Rating, map: map.team1MapRating - map.team2MapRating,
     strength: lineups?.strengthDifference ?? null, players: lineups?.ratingDifference ?? null }];
 });

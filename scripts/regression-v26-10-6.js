@@ -5,7 +5,7 @@ import { createPlayerTeamVersion, playerVersionMatchesMatch } from '../src/utils
 import { parseBotProfile, analyzeBotProfileStore } from '../src/utils/botProfileCenter.js';
 import { analyzeDataIntegrity } from '../src/utils/dataPortability.js';
 
-const text = fs.readFileSync(new URL('../public/botprofile-v64-era-2026-form.db', import.meta.url), 'utf8');
+const text = fs.readFileSync(new URL('../public/private/botprofile-v64-era-2026-form.db', import.meta.url), 'utf8');
 const bots = parseBotProfile(text);
 const teamCount = ERA_ROSTER_CATALOG.length;
 const playerCount = ERA_ROSTER_CATALOG.flatMap(catalogPlayers).length;

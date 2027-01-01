@@ -35,7 +35,7 @@ const unknown=structuredClone(legacyMap);unknown.id='unknown';unknown.botProfile
 const recovered=recoverBotCalibration(legacy,[prior],[legacyMap,unknown]);
 assert.equal(isCalibrationPlayerMatch(recovered,legacyMap.match.players[1],legacyMap),true);assert.equal(isCalibrationPlayerMatch(recovered,legacyMap.match.players[0],legacyMap),false);assert.equal(isCalibrationPlayerMatch(recovered,unknown.match.players[1],unknown),false,'unknown revisions never guessed');assert(recovered.calibration.recovery.unknownPlayerMaps>=2);
 assert.equal(new Set(parseBotProfile(source()).profiles.map(p=>p.configSignature)).size,1);
-const allTime=parsed(fs.readFileSync(new URL('../public/botprofile-v64-era-2026-form.db',import.meta.url),'utf8'), '2026-12-08T20:42:54Z','botprofile-v26.12.12.db');
+const allTime=parsed(fs.readFileSync(new URL('../public/private/botprofile-v64-era-2026-form.db',import.meta.url),'utf8'), '2026-12-08T20:42:54Z','botprofile-v26.12.12.db');
 import {LEGACY_BOT_CALIBRATION_EVIDENCE} from '../src/data/legacyBotCalibrationEvidence.js';
 const oldRelease=parsed(LEGACY_BOT_CALIBRATION_EVIDENCE.find(s=>s.fileName==='botprofile-v26.10.7.db').sourceText,'2026-10-26T01:27:19.643Z','botprofile-v26.10.7.db');
 // Real data is an optional local-only input; no tracker data is embedded in the repository.

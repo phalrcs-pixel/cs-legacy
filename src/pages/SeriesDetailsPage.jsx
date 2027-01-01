@@ -551,6 +551,7 @@ function SeriesDetailsPage({
   teamDatabase = [],
   playerDatabase = [],
   botProfileStore = null,
+  teamStrengths = null,
 }) {
   const publicSite = Boolean(useContext(SiteLinksContext));
   const [detailEntries,setDetailEntries]=useState({});
@@ -759,6 +760,7 @@ const team2Name =
     teamDatabase,
     playerDatabase,
     lineupProfiles: botProfileStore?.profiles || [],
+    teamStrengths,
     playedMatch: firstMatch,
   });
   const currentTeam1Wins = Number(selectedSeries.team1SeriesWins) || 0;
@@ -777,6 +779,7 @@ const team2Name =
         teamDatabase,
         playerDatabase,
         lineupProfiles: botProfileStore?.profiles || [],
+    teamStrengths,
         playedMatch: firstMatch,
       })
     : null;

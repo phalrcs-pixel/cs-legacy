@@ -1,5 +1,4 @@
-import { Component, useEffect, useState } from "react";
-import App from "../App.jsx";
+import { Component, lazy, useEffect, useState } from "react";
 import { reopenableMatch } from "../utils/reopenableMatch.js";
 import {
   getAdminSession,
@@ -8,6 +7,9 @@ import {
   loginAdmin,
   logoutAdmin,
 } from "../services/backendClient.js";
+
+// The server only sends this after login.
+const App = lazy(() => import("../App.jsx"));
 
 const TRACKER_KEYS = [
   "savedCounterStrikeMatch",

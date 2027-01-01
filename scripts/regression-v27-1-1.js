@@ -194,7 +194,7 @@ if (process.env.REVIEW_PUBLIC_FILE) {
   }
 }
 
-const included = fs.readFileSync(new URL('../public/botprofile-v64-era-2026-form.db', import.meta.url), 'utf8');
+const included = fs.readFileSync(new URL('../public/private/botprofile-v64-era-2026-form.db', import.meta.url), 'utf8');
 assert.equal(included.replace(/\r/g, ''), CURRENT_ROSTER_RELEASE.botProfile.replace(/\r/g, ''), 'the included bot profile is out of date: run "npm run sync:bot-profile"');
 if (CURRENT_ROSTER_RELEASE.botProfile.includes('PLACEHOLDER')) {
   assert(process.env.ALLOW_PLACEHOLDER, 'src/data/botProfile270103.js still holds placeholder values');

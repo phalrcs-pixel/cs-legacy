@@ -284,7 +284,12 @@ function compressedAsset(filePath, encoding) {
   return compressedAssets.get(key);
 }
 
-function sendStaticFile(request, response, filePath) {
+// Files in a folder named "private" hold bot settings, so they need an Admin login.
+function isPrivateFile(staticDir, filePath) {
+  return path.relative(staticDir, path.dirname(filePath)).toLowerCase().split(path.sep).includes("private");
+}
+
+function sendStaticFile(request, response, filePath, isPrivate = false) {
   const extension = path.extname(filePath).toLowerCase();
   const contentType = CONTENT_TYPES[extension] || "application/octet-stream";
   const isAsset = filePath.includes(`${path.sep}assets${path.sep}`);
@@ -295,7 +300,7 @@ function sendStaticFile(request, response, filePath) {
   response.setHeader("Content-Type", contentType);
   response.setHeader(
     "Cache-Control",
-    isAsset ? "public, max-age=31536000, immutable" : isPicture ? "public, max-age=86400" : "no-cache"
+    isPrivate ? "private, no-cache" : isAsset ? "public, max-age=31536000, immutable" : isPicture ? "public, max-age=86400" : "no-cache"
   );
 
   if (request.method === "HEAD") {
@@ -316,7 +321,7 @@ function sendStaticFile(request, response, filePath) {
   }, sendPlain);
 }
 
-function serveFrontend(request, response, staticDir, pathname) {
+function serveFrontend(request, response, staticDir, pathname, allowPrivate) {
   if (!staticDir || !fs.existsSync(staticDir)) return false;
   if (request.method !== "GET" && request.method !== "HEAD") return false;
 
@@ -335,7 +340,13 @@ function serveFrontend(request, response, staticDir, pathname) {
   if (isInsideDirectory(staticDir, requestedFile)) {
     try {
       if (fs.statSync(requestedFile).isFile()) {
-        sendStaticFile(request, response, requestedFile);
+        const isPrivate = isPrivateFile(staticDir, requestedFile);
+        if (isPrivate && !allowPrivate()) {
+          response.setHeader("Cache-Control", "no-store");
+          sendJson(response, 401, { error: "Admin login required." });
+          return true;
+        }
+        sendStaticFile(request, response, requestedFile, isPrivate);
         return true;
       }
     } catch {
@@ -1480,7 +1491,8 @@ export function createBackendServer({
         return;
       }
 
-      if (serveFrontend(request, response, normalizedStaticDir, pathname)) return;
+      if (serveFrontend(request, response, normalizedStaticDir, pathname,
+        () => openLocal || hasSyncAuthorization(request) || adminAuth.isAuthenticated(request))) return;
 
       sendJson(response, 404, { error: "Not found." });
     } catch (error) {

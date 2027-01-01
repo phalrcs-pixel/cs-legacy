@@ -3498,7 +3498,6 @@ tournamentHistory={tournamentHistory}
 {page === "team-profile" && (
 <TeamProfilePage
   matchHistory={matchHistory}
-  lineupProfiles={botProfileStore?.profiles}
   tournamentHistory={tournamentHistory}
   seasonStore={seasonStore}
   teamDatabase={teamDatabase}

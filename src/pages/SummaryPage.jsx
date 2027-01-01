@@ -724,6 +724,7 @@ function SummaryPage({
   teamDatabase = [],
   playerDatabase = [],
   botProfileStore = null,
+  teamStrengths = null,
 }) {
   const publicSite = Boolean(useContext(SiteLinksContext));
   const roundRef = useRef(null);
@@ -860,8 +861,9 @@ function SummaryPage({
     teamDatabase,
     playerDatabase,
     lineupProfiles: botProfileStore?.profiles || [],
+    teamStrengths,
     playedMatch: match,
-  }), [predictionHistory, match, teamDatabase, playerDatabase, botProfileStore]);
+  }), [predictionHistory, match, teamDatabase, playerDatabase, botProfileStore, teamStrengths]);
   const swingAnalysis = useMemo(() => calculateMatchSwing({
     match,
     matchHistory: predictionHistory,

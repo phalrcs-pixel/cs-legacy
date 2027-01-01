@@ -1,4 +1,5 @@
 import {RawLogArchive} from './rawLogArchive.js';
+import { publicMatchStrength, publicTeamStrengths } from "../src/utils/lineupStrength.js";
 import {archiveCtRoundRate, buildArchiveSummary, buildArchiveSwing} from '../src/utils/archiveSummary.js';
 import { getBracketMapLinks, getMatchMvpName, getUpsetFields, reconcileTournamentProgress, withFinishDate } from '../src/utils/tournamentProgress.js';
 import {recoverBotCalibration, snapshotBotProfileForMatch} from '../src/utils/botCalibration.js';
@@ -44,18 +45,19 @@ function json(value) {
   return JSON.stringify(value ?? null);
 }
 
-// Log file names contain the owner's network address, and stored bot settings
-// are Admin data. Visitors need neither.
-export function withoutPrivateMatchData(match) {
+// Log file names contain the owner's network address, and a bot's difficulty and
+// settings are Admin data. Visitors need neither.
+export function withoutPrivateMatchData(match, botProfiles = []) {
   if (!match || typeof match !== "object") return match;
   const { botProfileSnapshot, logTracking, ...rest } = match;
-  if (botProfileSnapshot) {
-    rest.botProfileSnapshot = {
-      revisionId: botProfileSnapshot.revisionId || null,
-      recordedAt: botProfileSnapshot.recordedAt || null,
-      profiles: Object.fromEntries(Object.entries(botProfileSnapshot.profiles || {}).map(([key, profile]) =>
-        [key, { tier: profile?.tier, role: profile?.role, configSignature: profile?.configSignature }])),
-    };
+  const strength = publicMatchStrength(match, botProfiles);
+  if (strength !== null) rest.lineupStrength = strength;
+  if (Array.isArray(rest.players)) {
+    rest.players = rest.players.map((player) => {
+      if (!player || typeof player !== "object") return player;
+      const { botTier, botConfigSignature, ...shown } = player;
+      return shown;
+    });
   }
   if (logTracking) {
     const { fileName, ...tracking } = logTracking;
@@ -1148,11 +1150,12 @@ export class TrackerDatabase {
 
   createPublicData() {
     const backup = this.createBackup({includeRawLogs:false});
+    const botProfiles = backup.data.botProfileStore?.profiles || [];
     const sanitizeMatch = (item) => {
       if (!item || typeof item !== "object") return item;
       const { notes, favorite, ...rest } = item;
       if (rest.dataQuality?.fileName) rest.dataQuality = { ...rest.dataQuality, fileName: undefined };
-      return rest.match ? { ...rest, match: withoutPrivateMatchData(rest.match) } : rest;
+      return rest.match ? { ...rest, match: withoutPrivateMatchData(rest.match, botProfiles) } : rest;
     };
     // Event recaps embed whole match records, but pages only show their scores.
     const recapMap = (item) => {
@@ -1183,11 +1186,7 @@ export class TrackerDatabase {
         seasonStore: { ...seasonStore, seasons: (seasonStore.seasons || []).map(sanitizeSeason) },
         powerRankingSnapshots: backup.data.powerRankingSnapshots || [],
         calibrationRecovery: this.getMeta('botCalibrationRecovery261213', null),
-        lineupProfiles: (backup.data.botProfileStore?.profiles || []).map((profile) => ({
-          name: profile.name,
-          tier: profile.tier,
-          role: profile.role,
-        })),
+        teamStrengths: publicTeamStrengths(backup.data.teamDatabase, backup.data.playerDatabase, botProfiles),
       },
     };
   }

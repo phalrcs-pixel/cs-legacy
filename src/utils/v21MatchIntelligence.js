@@ -317,6 +317,7 @@ export function buildSeriesPrediction({
   teamDatabase = [],
   playerDatabase = [],
   lineupProfiles = [],
+  teamStrengths = null,
   playedMatch = null,
 }) {
   const elo = calculateTeamElo(matchHistory);
@@ -325,7 +326,7 @@ export function buildSeriesPrediction({
   const overall2 = ratingOf(team2Name);
   const mapRatings = calculateMapTeamRatings(matchHistory);
   const selectedMaps = maps.length ? maps.slice(0, bestOf) : Array.from({ length: bestOf }, (_, index) => `Map ${index + 1}`);
-  const lineups = compareLineups({ team1Name, team2Name, matchHistory, teamDatabase, playerDatabase, profiles: lineupProfiles, playedMatch });
+  const lineups = compareLineups({ team1Name, team2Name, matchHistory, teamDatabase, playerDatabase, profiles: lineupProfiles, teamStrengths, playedMatch });
   const probabilityFor = (mapDifference) => forecastProbability({ teamRating: overall1 - overall2, mapRating: mapDifference, lineups });
   const overallProbability = probabilityFor(0);
   const mapPredictions = selectedMaps.map((mapName) => {

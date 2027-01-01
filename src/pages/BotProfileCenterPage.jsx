@@ -74,7 +74,7 @@ function BotProfileCenterPage({
 
   async function loadIncludedProfile() {
     try {
-      const response = await fetch("/botprofile-v64-era-2026-form.db");
+      const response = await fetch("/private/botprofile-v64-era-2026-form.db");
       if (!response.ok) throw new Error("The included profile could not be loaded.");
       const parsed = parseBotProfile(
         await response.text(),

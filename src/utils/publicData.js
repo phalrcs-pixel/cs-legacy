@@ -27,8 +27,6 @@ export function normalizePublicTrackerData(payload) {
     powerRankingSnapshots: Array.isArray(data.powerRankingSnapshots)
       ? structuredClone(data.powerRankingSnapshots)
       : [],
-    lineupProfiles: Array.isArray(data.lineupProfiles)
-      ? data.lineupProfiles.map(({ name, tier, role }) => ({ name, tier, role }))
-      : [],
+    teamStrengths: Array.isArray(data.teamStrengths) ? data.teamStrengths : [],
   };
 }

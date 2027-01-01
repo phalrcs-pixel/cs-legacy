@@ -18,8 +18,6 @@ import ProfileWrapped from "../wrapped/ProfileWrapped.jsx";
 import { getSavedMatchTeamOutcome } from "../utils/matchOutcome.js";
 
 // Players without a map yet are ordered by the difficulty of their bot, which the page never shows.
-const TIERS = ["Elite", "Expert", "Very Hard", "Hard", "Tough", "Normal", "Fair", "Easy"];
-const tierKey = (tier) => String(tier || "").replace(/\s/g, "").toLowerCase();
 
 function TeamProfilePage({
   matchHistory,
@@ -27,7 +25,6 @@ function TeamProfilePage({
   seasonStore,
   teamDatabase = [],
   playerDatabase = [],
-  lineupProfiles = [],
   selectedTeamName,
   setPage,
   backPage,
@@ -251,8 +248,6 @@ teamMatches.push({
   const databaseRoster = databaseTeam
     ? playerDatabase.filter((player) => player.teamId === databaseTeam.id && player.active !== false)
     : [];
-  const tierByName = new Map((lineupProfiles || []).map((profile) => [String(profile.name).trim().toLowerCase(), profile.tier]));
-  const tierRank = (player) => (player.tier ? TIERS.indexOf(player.tier) : TIERS.length);
   const rosterPlayers = (databaseRoster.length
     ? databaseRoster.map((player) => ({
         ...player,
@@ -262,10 +257,9 @@ teamMatches.push({
     : Object.values(roster)
   ).map(({ ratings = [], ...player }) => ({
     ...player,
-    tier: TIERS.find((tier) => tierKey(tier) === tierKey(tierByName.get(player.name.trim().toLowerCase()))) || "",
     rating: ratings.length ? ratings.reduce((sum, value) => sum + value, 0) / ratings.length : null,
   })).sort((playerA, playerB) =>
-    (playerB.rating ?? -1) - (playerA.rating ?? -1) || playerB.matches - playerA.matches || tierRank(playerA) - tierRank(playerB));
+    (playerB.rating ?? -1) - (playerA.rating ?? -1) || playerB.matches - playerA.matches);
 
 function calculateMatchStreaks() {
   const chronologicalMatches =

@@ -68,7 +68,7 @@ assert.equal(reconcileTournamentFromMatchHistory(once.tournament,maps.map(m=>db.
 
 // Visitors get neither the log name (it holds a network address) nor raw bot settings.
 const publicText=JSON.stringify(db.createPublicData());
-assert(!publicText.includes('192_168'));assert(!publicText.includes('"skill":99'));assert(publicText.includes('configSignature'));
+assert(!publicText.includes('192_168'));assert(!publicText.includes('"skill":99'));assert(!publicText.includes('configSignature'));
 assert.equal(db.getItem('matches','m1').match.logTracking.fileName,'L192_168_0_9_m1.log','the stored record keeps it');
 db.setLiveMatch(maps[0]);
 const http=createBackendServer({database:db,host:'127.0.0.1',port:0,syncToken:'t',adminPassword:'local-test'});

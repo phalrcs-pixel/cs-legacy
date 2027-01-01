@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { applyEraRosterCatalog, isEraRosterCatalogCurrent, ERA_ROSTER_CATALOG } from '../src/data/eraRosterCatalog.js';
 import { parseBotProfile, analyzeBotProfileStore } from '../src/utils/botProfileCenter.js';
 
-const profile = parseBotProfile(fs.readFileSync(new URL('../public/botprofile-v64-era-2026-form.db', import.meta.url), 'utf8'));
+const profile = parseBotProfile(fs.readFileSync(new URL('../public/private/botprofile-v64-era-2026-form.db', import.meta.url), 'utf8'));
 const fresh = applyEraRosterCatalog();
 assert.equal(fresh.teams.length, 64);
 assert.equal(fresh.players.filter(p => p.active !== false).length, 320);
