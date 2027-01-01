@@ -33,6 +33,7 @@ function LiveMatchPage({
   finishMatch,
   openStats,
   applyCsgoLogSnapshot,
+  matchHistory,
   onLaunchInGame,
   backendSync,
 }) {
@@ -45,6 +46,7 @@ function LiveMatchPage({
   const logTracker = useCsgoLogTracker({
     match,
     applySnapshot: applyCsgoLogSnapshot,
+    matchHistory,
   });
 
   const automaticTracking =

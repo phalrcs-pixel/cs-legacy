@@ -16,6 +16,7 @@ import {
 } from "../shared/csgoProtocol.js";
 import { sameLiveMatchIdentity } from "../shared/statEngine/liveMatchIdentity.js";
 import { packData } from "../src/utils/packedData.js";
+import { savedMatchLog } from "../src/utils/matchDataQuality.js";
 import {
   bindCompanionLiveMatchToActiveSession,
   canonicalizeLivePayload,
@@ -753,7 +754,12 @@ export function createBackendServer({
         // raw log/status so the Admin browser can safely reparse it instead.
         const activeLive = database.getLiveMatch()?.liveMatch || null;
         const incomingParsedLive = payload?.parsedLiveMatch || null;
-        const binding = bindCompanionLiveMatchToActiveSession(activeLive, incomingParsedLive);
+        let binding = bindCompanionLiveMatchToActiveSession(activeLive, incomingParsedLive);
+        // Right after a series map is saved, the newest log is still that map. It is not an error.
+        const finishedLog = binding.accepted && binding.liveMatch?.match?.logTracking;
+        if (finishedLog?.gameOver && savedMatchLog(finishedLog, finishedLog.fileName, database.getCollection("matches"), binding.liveMatch.sessionId)) {
+          binding = { ...binding, accepted: false, reason: "log-of-saved-match" };
+        }
         const boundParsedLive = binding.liveMatch;
 
         const storedPayload = binding.accepted

@@ -283,5 +283,44 @@ fs.rmSync(root, { recursive: true, force: true });
   assert.equal(reopenableMatch(null, []), null);
 }
 
+// Maps of one series share a roster: the finished log of map 1 must not become map 2.
+{
+  const { createBackendServer } = await import("../backend/httpApi.js");
+  const { savedMatchLog } = await import("../src/utils/matchDataQuality.js");
+  const teams = [{ id: "team-1", name: "A" }, { id: "team-2", name: "B" }];
+  const players = Array.from({ length: 10 }, (_, index) => ({ id: `p${index}`, name: `Player${index}`, teamId: index < 5 ? "team-1" : "team-2" }));
+  const rounds = [{ number: 1, winnerTeamId: "team-1", killFeed: [{ killerName: "Player0", victimName: "Player5" }] }];
+  const finished = { source: "csgo-log", fileName: "map1.log", gameOver: true, gameOverDetails: { mode: "competitive", map: "de_nuke", score1: 1, score2: 0, minutes: 9, time: "12:00:00" } };
+  const mapOne = { liveSessionToken: "map-1", matchName: "Final - Map 1", map: "Nuke", teams, players, rounds, logTracking: finished };
+  const mapTwo = { liveSessionToken: "map-2", matchName: "Final - Map 2", map: "Inferno", teams, players, rounds: [], gameLaunch: { id: "launch-2", requestedAt: "now" } };
+  const history = [{ id: "map-1", match: mapOne }];
+  assert.equal(savedMatchLog(finished, "map1.log", history, "map-2")?.id, "map-1", "map 2 does not read the log of map 1");
+  assert.equal(savedMatchLog(finished, "map1.log", history, "map-1"), null, "map 1 still reads its own log");
+  assert.equal(savedMatchLog({ gameOver: false }, "map1.log", history, "map-2"), null);
+  assert.equal(savedMatchLog({ ...finished, gameOverDetails: { ...finished.gameOverDetails, time: "12:40:00" } }, "map1.log", history, "map-2"), null, "a later match in a shared file is new");
+
+  const db = new TrackerDatabase(":memory:");
+  const server = createBackendServer({ database: db, host: "127.0.0.1", port: 0, syncToken: "series-test-token", backupManager: { createBackup: () => ({ ok: true }), requestBackup: () => {} } });
+  await server.listen();
+  const send = (match, status) => fetch(`http://127.0.0.1:${server.server.address().port}/api/v1/companion/snapshot`, {
+    method: "PUT",
+    headers: { Authorization: "Bearer series-test-token", "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "cs-match-tracker-companion-snapshot", status: { hasLog: true, fileName: match.logTracking.fileName }, parsedSnapshot: {}, parsedLiveMatch: { kind: "cs-match-tracker-live-match", sessionId: "map-2", status, score: {}, match } }),
+  });
+  db.applyStateDelta({ collections: { matches: { upsert: [{ id: "map-1", team1Name: "A", team2Name: "B", team1Score: 1, team2Score: 0, map: "Nuke", completedAt: "2027-01-01T08:00:00.000Z", match: mapOne }] } } });
+  db.setLiveMatch({ kind: "cs-match-tracker-live-match", sessionId: "map-2", status: "live", match: mapTwo });
+  const old = await send({ ...mapTwo, rounds, logTracking: finished }, "completed");
+  assert.equal(old.status, 200, "the old log is not an error that disconnects the companion");
+  assert.equal(db.getLiveMatch().liveMatch.status, "live");
+  assert.equal(db.getLiveMatch().liveMatch.match.rounds.length, 0, "map 2 stays at 0-0");
+  assert.equal(db.getLiveMatch().liveMatch.match.gameLaunch.id, "launch-2", "the request to load map 2 is still there");
+  assert.equal(db.getCollection("matches").length, 1);
+  const fresh = await send({ ...mapTwo, rounds, logTracking: { source: "csgo-log", fileName: "map2.log", gameOver: false } }, "live");
+  assert.equal(fresh.status, 200);
+  assert.equal(db.getLiveMatch().liveMatch.match.rounds.length, 1, "the new log of map 2 is read");
+  await server.close(); await new Promise((resolve) => setTimeout(resolve, 200));
+  db.close();
+}
+
 console.log("✓ automatic matches: settings, game control, safety checks and next match verified");
 process.exit(0);

@@ -3364,6 +3364,7 @@ function viewTournamentStats(savedTournament) {
     }}
     deleteCurrentRound={deleteCurrentRound}
     applyCsgoLogSnapshot={applyCsgoLogSnapshot}
+    matchHistory={matchHistory}
     onLaunchInGame={() => setMatch((previous) => ({ ...previous, gameLaunch: createGameLaunch(previous.gameLaunch?.teamOneSide) }))}
     backendSync={backendSync}
   />

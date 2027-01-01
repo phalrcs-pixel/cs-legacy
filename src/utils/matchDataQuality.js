@@ -61,6 +61,15 @@ export function completedLogIdentity(match) {
   if(!log?.gameOver || !log.fileName || !log.gameOverDetails?.time)return null;
   return JSON.stringify([String(log.fileName).toLowerCase().replace(/\(\d+\)(?=\.log$)/,''),log.gameOverDetails,log.diagnostics?.eventCounters || null]);
 }
+// Maps of one series share a roster, so the next map must not read the log of a map that is already saved.
+export function savedMatchLog(snapshot, fileName, history, sessionId) {
+  if(!snapshot?.gameOver || !fileName || !snapshot.gameOverDetails?.time)return null;
+  const key=(name,details)=>JSON.stringify([String(name || '').toLowerCase().replace(/\(\d+\)(?=\.log$)/,''),details?.time,details?.map]);
+  const wanted=key(fileName,snapshot.gameOverDetails);
+  return (history || []).find(saved=>saved?.match?.logTracking?.gameOver &&
+    ![saved.id,saved.match.liveSessionToken].map(String).includes(String(sessionId || '')) &&
+    key(saved.match.logTracking.fileName,saved.match.logTracking.gameOverDetails)===wanted) || null;
+}
 export function reusedCompletedLog(match, history, sessionId) {
   const key=completedLogIdentity(match);
   return key && history.find(saved=>String(saved.id)!==String(sessionId) &&

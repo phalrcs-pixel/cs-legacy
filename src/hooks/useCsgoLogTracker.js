@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseCsgoLog } from "../utils/csgoLogParser";
+import { savedMatchLog } from "../utils/matchDataQuality.js";
 import { sameLiveMatchIdentity } from "../../shared/statEngine/liveMatchIdentity.js";
 import {
   getCsgoLogSnapshot,
@@ -13,6 +14,7 @@ import {
 export default function useCsgoLogTracker({
   match,
   applySnapshot,
+  matchHistory = [],
 }) {
   const [status, setStatus] = useState("connecting");
   const [error, setError] = useState("");
@@ -42,6 +44,7 @@ export default function useCsgoLogTracker({
 
   const matchRef = useRef(match);
   const applySnapshotRef = useRef(applySnapshot);
+  const matchHistoryRef = useRef(matchHistory);
   const pausedRef = useRef(paused);
   const applyingRef = useRef(false);
   const pendingRefreshRef = useRef(false);
@@ -61,6 +64,10 @@ export default function useCsgoLogTracker({
   useEffect(() => {
     applySnapshotRef.current = applySnapshot;
   }, [applySnapshot]);
+
+  useEffect(() => {
+    matchHistoryRef.current = matchHistory;
+  }, [matchHistory]);
 
   useEffect(() => {
     pausedRef.current = paused;
@@ -147,6 +154,13 @@ export default function useCsgoLogTracker({
             },
           };
         }
+      }
+
+      if (savedMatchLog(snapshot, payload.fileName, matchHistoryRef.current, matchRef.current.liveSessionToken)) {
+        setStatus("waiting");
+        setError("The newest log is from a match that is already saved. Waiting for this map to load.");
+        fileFingerprintRef.current = fingerprint;
+        return;
       }
 
       if (payload.fileName !== trackedGameOverFileRef.current) {
