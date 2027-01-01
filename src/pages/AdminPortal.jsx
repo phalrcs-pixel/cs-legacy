@@ -1,5 +1,6 @@
 import { Component, useEffect, useState } from "react";
 import App from "../App.jsx";
+import { reopenableMatch } from "../utils/reopenableMatch.js";
 import {
   getAdminSession,
   getBackendBootstrap,
@@ -37,17 +38,7 @@ function clearBrowserTrackerData() {
 
 function makeHostedBootstrap(backup, liveSnapshot) {
   const data = backup?.data || {};
-  const live = liveSnapshot?.liveMatch || null;
-  const liveCurrentMatch =
-    (live?.status === "live" ||
-      (live?.status === "completed" && !live?.match?.testMode && !live?.match?.ratingProtected)) &&
-    live?.match
-      ? {
-          match: live.match,
-          currentRoundIndex: Number(live.currentRoundIndex) || 0,
-          savedAt: liveSnapshot?.updatedAt || live.updatedAt || "",
-        }
-      : null;
+  const liveCurrentMatch = reopenableMatch(liveSnapshot, data.matchHistory);
 
   return {
     serverRevision: Number(backup?.serverRevision || 0) || 0,

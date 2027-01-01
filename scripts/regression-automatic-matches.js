@@ -241,5 +241,16 @@ assert.match(gameControlProblem({ serviceAvailable: true, gameControl: { enabled
 assert.equal(gameControlProblem({ serviceAvailable: true, gameControl: { enabled: true } }), "");
 
 fs.rmSync(root, { recursive: true, force: true });
+// A refresh must not reopen a match that is already saved: that kept the countdown from starting.
+{
+  const { reopenableMatch } = await import("../src/utils/reopenableMatch.js");
+  const feed = (status, match = {}) => ({ updatedAt: "now", liveMatch: { status, sessionId: "s1", currentRoundIndex: 3, match: { liveSessionToken: "s1", ...match } } });
+  assert.equal(reopenableMatch(feed("completed"), [{ id: "s1" }]), null, "a saved match stays closed");
+  assert.equal(reopenableMatch(feed("completed"), [{ id: "other" }])?.currentRoundIndex, 3, "a finished match that was not saved reopens");
+  assert.equal(reopenableMatch(feed("live"), [])?.savedAt, "now", "a running match reopens");
+  assert.equal(reopenableMatch(feed("completed", { testMode: true }), []), null, "a finished test match stays closed");
+  assert.equal(reopenableMatch(null, []), null);
+}
+
 console.log("✓ automatic matches: settings, game control, safety checks and next match verified");
 process.exit(0);
