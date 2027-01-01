@@ -6,6 +6,7 @@ import {
 import { SiteLinksContext } from "../components/SiteLinks.jsx";
 import { buildSiteDirectory } from "../utils/siteLinks.js";
 import { newerLive } from "../utils/liveOrder.js";
+import { openSteadyEvents } from "../utils/steadyEvents.js";
 import LiveBoard from "../site/LiveBoard.jsx";
 import { MapPhoto } from "../site/parts.jsx";
 
@@ -67,10 +68,7 @@ export default function SpectatorPage({ sessionId }) {
 
     function connectEvents() {
       sourceRef.current?.close();
-      const source = new EventSource(getBackendLiveEventsUrl(sessionId || null));
-      sourceRef.current = source;
-
-      source.addEventListener("live-match", (event) => {
+      const onLiveMatch = (event) => {
         if (cancelled) return;
         try {
           const payload = JSON.parse(event.data);
@@ -80,18 +78,17 @@ export default function SpectatorPage({ sessionId }) {
         } catch {
           setError("Received an unreadable live update.");
         }
+      };
+
+      // A small polling fallback also keeps the scoreboard current through
+      // proxies that interrupt the connection.
+      sourceRef.current = openSteadyEvents(getBackendLiveEventsUrl(sessionId || null), {
+        onSource: (source) => {
+          source.addEventListener("live-match", onLiveMatch);
+          source.onopen = () => { if (!cancelled) setConnection("connected"); };
+        },
+        onError: () => { if (!cancelled) setConnection("reconnecting"); },
       });
-
-      source.onopen = () => {
-        if (!cancelled) setConnection("connected");
-      };
-
-      source.onerror = () => {
-        if (cancelled) return;
-        setConnection("reconnecting");
-        // EventSource retries by itself. A small polling fallback also keeps
-        // the scoreboard current through proxies that interrupt SSE.
-      };
     }
 
     loadSnapshot();

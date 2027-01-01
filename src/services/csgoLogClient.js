@@ -3,6 +3,8 @@ import {
   CSGO_STATUS_EVENT,
 } from "../../shared/csgoProtocol.js";
 
+import { openSteadyEvents } from "../utils/steadyEvents.js";
+
 const configuredCompanionUrl = String(
   import.meta.env.VITE_CSGO_COMPANION_URL || ""
 ).trim();
@@ -106,22 +108,16 @@ export function subscribeToCsgoLogChanges({ onChange, onError }) {
     return null;
   }
 
-  const source = new EventSource(endpoint(CSGO_ENDPOINTS.events), {
+  return openSteadyEvents(endpoint(CSGO_ENDPOINTS.events), {
     withCredentials: true,
+    onSource: (source) => source.addEventListener(CSGO_STATUS_EVENT, (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        onChange?.(payload);
+      } catch (error) {
+        onError?.(error);
+      }
+    }),
+    onError: () => onError?.(new Error("Lost connection to the CS:GO companion relay.")),
   });
-
-  source.addEventListener(CSGO_STATUS_EVENT, (event) => {
-    try {
-      const payload = JSON.parse(event.data);
-      onChange?.(payload);
-    } catch (error) {
-      onError?.(error);
-    }
-  });
-
-  source.onerror = () => {
-    onError?.(new Error("Lost connection to the CS:GO companion relay."));
-  };
-
-  return source;
 }

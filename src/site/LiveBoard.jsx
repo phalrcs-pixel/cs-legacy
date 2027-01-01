@@ -10,6 +10,7 @@ import { getWinReasonLabel } from "../utils/matchInsights.js";
 import { buildRoundTimeline, getMatchDuels, getMatchHighlights, getRoundAliveState } from "../utils/v19Insights.js";
 import { clockText, feedForMatch, gunName, isLower, radarKey, radarPoint, roundClock, spotAt } from "../utils/gameState.js";
 import { LivePlayback } from "../utils/livePlayback.js";
+import { openSteadyEvents } from "../utils/steadyEvents.js";
 import { halfScores, liveChances, seriesPlayerKey } from "../utils/liveSeries.js";
 import { Facts, Scoreboard, sideName } from "./matchParts.jsx";
 import { MapPhoto, PlayerFace, SectionHead, TeamTag } from "./parts.jsx";
@@ -55,13 +56,12 @@ function useGameFeed(on) {
   const [feed, setFeed] = useState(null);
   useEffect(() => {
     if (!on || !("EventSource" in window)) return undefined;
-    const source = new EventSource(getBackendGameStateUrl());
     let quiet = 0;
-    source.onmessage = (event) => {
+    const source = openSteadyEvents(getBackendGameStateUrl(), { onSource: (opened) => { opened.onmessage = (event) => {
       window.clearTimeout(quiet);
       quiet = window.setTimeout(() => setFeed(null), 12000);
       try { const state = JSON.parse(event.data); setFeed(state && { ...state, receivedAt: performance.now() }); } catch { /* The next one comes in half a second. */ }
-    };
+    }; } });
     return () => { window.clearTimeout(quiet); source.close(); setFeed(null); };
   }, [on]);
   return on ? feed : null;
