@@ -17,6 +17,7 @@ import {
 import { sameLiveMatchIdentity } from "../shared/statEngine/liveMatchIdentity.js";
 import { Worker } from "node:worker_threads";
 import { packData } from "../src/utils/packedData.js";
+import { isOlderLiveCopy } from "../src/utils/liveOrder.js";
 import { repeatsSavedMap, savedMatchLog } from "../src/utils/matchDataQuality.js";
 import { buildLiveSeries, liveTournament } from "../src/utils/liveSeries.js";
 import {
@@ -1408,6 +1409,12 @@ export function createBackendServer({
           return;
         }
         const payload = canonicalizeLivePayload(rawPayload);
+        // An open Admin page repeats what the companion sent, a moment later. An older copy must not take a kill back.
+        const known = database.getLiveMatch();
+        if (isOlderLiveCopy(payload, known)) {
+          sendJson(response, 200, { ok: true, ignored: true, ...known });
+          return;
+        }
         const result = database.setLiveMatch(payload);
 
         // Keep the durable current-match singleton in lockstep with the live

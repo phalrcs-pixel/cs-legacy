@@ -1,6 +1,6 @@
 // The live match on one screen: score, series and odds on top, a team on each side and the round between them.
 // The public live page and admin both show this.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LinkedText, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 import { getBackendGameStateUrl, getBackendLiveSeries } from "../services/backendClient.js";
 import { getCorrectedSideSplits, getCorrectedTeamSide, getCorrectedWinnerSide } from "../utils/sideStats.js";
@@ -8,7 +8,7 @@ import { calculatePlayerStats, finalizePlayerStats } from "../utils/playerStats.
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
 import { getWinReasonLabel } from "../utils/matchInsights.js";
 import { buildRoundTimeline, getMatchDuels, getMatchHighlights, getRoundAliveState } from "../utils/v19Insights.js";
-import { clockText, feedForMatch, gunName, isLower, radarKey, radarPoint, roundClock } from "../utils/gameState.js";
+import { addSteps, clockText, feedForMatch, feedSteps, gunName, isLower, playbackDelay, playOn, radarKey, radarPoint, roundClock, spotAt } from "../utils/gameState.js";
 import { halfScores, liveChances, seriesPlayerKey } from "../utils/liveSeries.js";
 import { Facts, Scoreboard, sideName } from "./matchParts.jsx";
 import { MapPhoto, PlayerFace, SectionHead, TeamTag } from "./parts.jsx";
@@ -78,7 +78,45 @@ function Clock({ feed, speed }) {
   return <p className={`lv-clock ${clock.urgent ? "is-urgent" : ""}`} role="timer" aria-live="off"><span>{clock.planting ? "Planting" : clock.label}</span><b>{clockText(clock.seconds)}</b></p>;
 }
 
+// Moves the circles on every frame, a moment behind the game, without drawing the page again.
+function usePlayback(feed, map) {
+  const dots = useRef(new Map()), play = useRef({ steps: [], waits: [], shift: Infinity, heard: 0, time: 0 });
+  useEffect(() => {
+    const now = play.current, steps = feedSteps(feed);
+    if (!steps.length || feed.receivedAt === now.heard) return;
+    const quiet = feed.receivedAt - now.heard > 5000;
+    if (!quiet) now.waits = [...now.waits, feed.receivedAt - now.heard].slice(-20);
+    now.heard = feed.receivedAt;
+    now.steps = addSteps(quiet ? [] : now.steps, steps);
+    // The quickest message shows how the sender's clock compares with this one.
+    now.shift = Math.min(quiet ? Infinity : now.shift, feed.receivedAt - steps.at(-1).at);
+  }, [feed]);
+  useEffect(() => {
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let frame = 0, before = performance.now();
+    const draw = (time) => {
+      frame = window.requestAnimationFrame(draw);
+      const now = play.current;
+      if (!now.steps.length) { before = time; return; }
+      now.time = playOn(now.time, time - now.shift - playbackDelay(now.waits), time - before, now.steps.at(-1).at);
+      before = time;
+      const shown = still ? now.steps.findLast((step) => step.at <= now.time)?.at ?? now.time : now.time;
+      for (const [name, dot] of dots.current) {
+        const spot = spotAt(now.steps, shown, name), at = spot && radarPoint(map, spot.at);
+        dot.style.visibility = at ? "" : "hidden";
+        if (!at) continue;
+        dot.style.left = `${at.left}%`; dot.style.top = `${at.top}%`;
+        if (spot.turn !== null) dot.firstChild.style.rotate = `${spot.turn.toFixed(1)}deg`;
+      }
+    };
+    frame = window.requestAnimationFrame(draw);
+    return () => window.cancelAnimationFrame(frame);
+  }, [map]);
+  return useCallback((name) => (dot) => { if (dot) dots.current.set(name, dot); else dots.current.delete(name); }, []);
+}
+
 function Radar({ match, feed }) {
+  const dot = usePlayback(feed, match.map);
   const alive = feed.players.filter((player) => player.hp > 0 && player.at);
   const lower = alive.filter((player) => isLower(match.map, player.at)).length > alive.length / 2;
   const bomb = feed.bomb?.at && !["carried", "exploded"].includes(feed.bomb.state) ? radarPoint(match.map, feed.bomb.at) : null;
@@ -87,10 +125,10 @@ function Radar({ match, feed }) {
   return (
     <div className="lv-radar" role="img" aria-label={`Map of ${match.map} with ${alive.length} players alive`}>
       <img src={`/art/radars/${key}${lower ? "-lower" : ""}.webp`} alt="" />
-      {alive.map((player) => {
-        const at = radarPoint(match.map, player.at), name = getPlayerDisplayName(player.player);
-        return <span key={player.player.id} title={name} className={`${sideClass(player.side)} ${isLower(match.map, player.at) === lower ? "" : "is-other-floor"} ${player.bomb ? "has-bomb" : ""}`} style={{ left: `${at.left}%`, top: `${at.top}%` }}>
-          {player.to && <i style={{ rotate: `${Math.round(Math.atan2(-player.to[1], player.to[0]) * 180 / Math.PI)}deg` }} />}<b>{name.slice(0, 1)}</b>
+      {feed.players.map((player) => {
+        const name = getPlayerDisplayName(player.player);
+        return <span key={player.player.id} ref={dot(player.name)} title={name} className={`${sideClass(player.side)} ${!player.at || isLower(match.map, player.at) === lower ? "" : "is-other-floor"} ${player.bomb ? "has-bomb" : ""}`}>
+          <i /><b>{name.slice(0, 1)}</b>
         </span>;
       })}
       {bomb && <em className={feed.bomb.state === "dropped" ? "" : "is-planted"} title="Bomb" style={{ left: `${bomb.left}%`, top: `${bomb.top}%` }} />}

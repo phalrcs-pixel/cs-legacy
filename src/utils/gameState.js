@@ -37,7 +37,7 @@ export const isLower = (map, at) => Boolean(at) && LOWER_BELOW[radarKey(map)] !=
 export function radarPoint(map, at) {
   const radar = RADARS[radarKey(map)];
   if (!radar || !at || !at.every(Number.isFinite)) return null;
-  const clamp = (value) => Math.round(Math.min(100, Math.max(0, value)) * 10) / 10;
+  const clamp = (value) => Math.round(Math.min(100, Math.max(0, value)) * 100) / 100;
   return { left: clamp(((at[0] - radar[0]) / radar[2]) * 100), top: clamp(((radar[1] - at[1]) / radar[3]) * 100) };
 }
 
@@ -53,3 +53,47 @@ export function roundClock(feed, elapsedSeconds = 0, speed = 1) {
 }
 
 export const clockText = (seconds) => `${Math.floor(Math.ceil(seconds) / 60)}:${String(Math.ceil(seconds) % 60).padStart(2, "0")}`;
+
+// Movement on the map. Messages come unevenly, so the page plays them back a moment later, at an even pace.
+const KEEP_STEPS = 40, JUMP_UNITS = 2500;
+const turnOf = (to) => (to ? Math.atan2(-to[1], to[0]) * 180 / Math.PI : null);
+
+// The steps in one message, oldest first. Times are the sender's, so a slow connection does not bend them.
+export function feedSteps(feed) {
+  const sent = Number(feed?.sentAt) || Number(feed?.at) || 0;
+  if (!sent || !feed.players) return [];
+  const names = feed.players.map((player) => nameKey(player.name));
+  const older = (Array.isArray(feed.trail) ? feed.trail : []).map(([ago, spots]) => ({
+    at: sent - ago, map: feed.map, spots: new Map(names.map((name, index) => [name, spots?.[index] ? { at: spots[index].slice(0, 3), turn: spots[index].length > 3 ? turnOf(spots[index].slice(3)) : null } : null])),
+  }));
+  return [...older, { at: sent - (Number(feed.age) || 0), map: feed.map, spots: new Map(feed.players.map((player, index) => [names[index], player.hp > 0 && player.at ? { at: player.at, turn: turnOf(player.to) } : null])) }];
+}
+
+export function addSteps(steps, next) {
+  const fresh = next.filter((step) => !steps.length || step.at > steps.at(-1).at);
+  return fresh.length && steps.length && steps.at(-1).map !== fresh[0].map ? fresh : [...steps, ...fresh].slice(-KEEP_STEPS);
+}
+
+// How far behind to play, in milliseconds: a little more than the longest recent wait between messages.
+export function playbackDelay(waits) {
+  const longest = [...waits].sort((a, b) => b - a)[Math.floor(waits.length / 10)] || 800;
+  return Math.round(Math.min(1800, Math.max(500, longest * 1.15)));
+}
+
+// The next moment to show. Small differences are caught up by playing slightly faster or slower,
+// and it never runs past the newest step: that would make everyone leap once the next one comes.
+export function playOn(time, wanted, passed, newest = Infinity) {
+  const behind = wanted - time;
+  return Math.min(newest, Math.abs(behind) > 3000 ? wanted : time + passed * (1 + Math.max(-.2, Math.min(.2, behind / 2000))));
+}
+
+// Where a player is at this moment: between two steps, or on the last one when nothing newer has come.
+export function spotAt(steps, time, player) {
+  const name = nameKey(player), last = steps.findLastIndex((step) => step.at <= time);
+  const from = steps[Math.max(0, last)]?.spots.get(name) || null, next = last >= 0 ? steps[last + 1] : null, to = next?.spots.get(name);
+  // A new round puts everyone back at the start: that is a jump, not a run across the map.
+  if (!from || !to || Math.hypot(to.at[0] - from.at[0], to.at[1] - from.at[1]) > JUMP_UNITS) return from;
+  const part = (time - steps[last].at) / (next.at - steps[last].at), between = (a, b) => a + (b - a) * part;
+  const swing = from.turn === null || to.turn === null ? null : ((to.turn - from.turn + 540) % 360) - 180;
+  return { at: from.at.map((value, index) => between(value, to.at[index])), turn: swing === null ? to.turn : from.turn + swing * part };
+}

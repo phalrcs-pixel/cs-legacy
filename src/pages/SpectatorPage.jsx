@@ -5,6 +5,7 @@ import {
 } from "../services/backendClient";
 import { SiteLinksContext } from "../components/SiteLinks.jsx";
 import { buildSiteDirectory } from "../utils/siteLinks.js";
+import { newerLive } from "../utils/liveOrder.js";
 import LiveBoard from "../site/LiveBoard.jsx";
 import { MapPhoto } from "../site/parts.jsx";
 
@@ -54,7 +55,7 @@ export default function SpectatorPage({ sessionId }) {
       try {
         const result = await getBackendLiveMatch(sessionId || null);
         if (cancelled) return;
-        setSnapshot(result);
+        setSnapshot((shown) => newerLive(shown, result));
         setConnection("connected");
         setError("");
       } catch (loadError) {
@@ -73,7 +74,7 @@ export default function SpectatorPage({ sessionId }) {
         if (cancelled) return;
         try {
           const payload = JSON.parse(event.data);
-          setSnapshot(payload);
+          setSnapshot((shown) => newerLive(shown, payload));
           setConnection("connected");
           setError("");
         } catch {

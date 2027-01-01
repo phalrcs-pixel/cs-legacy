@@ -5,8 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { createBackendServer } from "../backend/httpApi.js";
 import { TrackerDatabase } from "../backend/database.js";
+import { isOlderLiveCopy, newerLive } from "../src/utils/liveOrder.js";
 import { compactGameState, FEED_FILE, GameStateFeed } from "../companion/GameStateFeed.js";
-import { clockText, feedForMatch, gunName, isLower, radarKey, RADARS, radarPoint, roundClock } from "../src/utils/gameState.js";
+import { addSteps, clockText, feedForMatch, feedSteps, gunName, isLower, playbackDelay, playOn, radarKey, RADARS, radarPoint, roundClock, spotAt } from "../src/utils/gameState.js";
 
 const person = (name, team, health, more = {}) => ({ name, team, position: "-100.4, 200.0, 5.0", forward: "0.00, 1.00, 0.00", state: { health, armor: 100, helmet: true, money: 2400 }, weapons: {
   weapon_0: { name: "weapon_knife_t", type: "Knife", state: "holstered" }, weapon_1: { name: "weapon_ak47", type: "Rifle", state: "active" },
@@ -45,6 +46,12 @@ clock += 600; feed.accept(payload(token)); await settle(); assert.equal(sent.len
 clock += 5000; feed.accept(payload(token)); await settle(); assert.equal(sent.length, 2);
 clock += 600; feed.accept(payload(token)); await settle(); assert.equal(sent.length, 3, "somebody is watching");
 assert.ok(!sent.some(([, body]) => body.includes(token)));
+// What came in between two messages travels along with the next one.
+const moved = (x) => { const next = payload(token); for (const player of Object.values(next.allplayers)) if (player.position) player.position = `${x}, 0, 0`; return next; };
+for (const x of [10, 20, 30]) { clock += 200; feed.accept(moved(x)); await settle(); }
+const body = JSON.parse(sent.at(-1)[1]), withSpot = body.players.findIndex((player) => player.hp > 0 && player.at);
+assert.equal(sent.length, 4); assert.deepEqual(body.trail.map(([ago]) => ago), [400, 200]);
+assert.deepEqual([...body.trail.map(([, spots]) => spots[withSpot][0]), body.players[withSpot].at[0]], [10, 20, 30]);
 fs.rmSync(game, { recursive: true, force: true });
 
 // --- The page ----------------------------------------------------------------
@@ -62,6 +69,37 @@ assert.deepEqual([roundClock(state, 2, 3).label, roundClock(state, 2, 3).seconds
 assert.equal(roundClock(state, 99, 3).seconds, 0); assert.equal(roundClock({ phase: "live", endsIn: null }), null); assert.equal(roundClock({ phase: "paused", endsIn: 20 }, 9).seconds, 20);
 assert.equal(clockText(114.2), "1:55"); assert.equal(clockText(9), "0:09"); assert.equal(clockText(60), "1:00"); assert.equal(clockText(0), "0:00");
 assert.equal(gunName("m4a1_silencer"), "M4A1-S"); assert.equal(gunName("knife_t"), "Knife"); assert.equal(gunName(""), "");
+
+// --- Movement between two messages -------------------------------------------
+const stepFeed = (at, x, more = {}) => ({ at, map: "de_nuke", players: [{ name: "Ann", hp: 100, at: [x, 0, 0], to: [100, 0, 0] }], ...more });
+let steps = addSteps([], feedSteps(stepFeed(1000, 0))); steps = addSteps(steps, feedSteps(stepFeed(2000, 100)));
+assert.deepEqual([900, 1000, 1250, 1900, 2000, 5000].map((time) => Math.round(spotAt(steps, time, "ann").at[0])), [0, 0, 25, 90, 100, 100], "an even pace, and no guessing past the last message");
+assert.equal(addSteps(steps, feedSteps(stepFeed(1500, 50))).length, 2, "a late message is not played backwards");
+assert.equal(addSteps(steps, feedSteps({ ...stepFeed(3000, 0), map: "de_mirage" })).length, 1, "a new map starts over");
+assert.equal(spotAt(addSteps(steps, feedSteps(stepFeed(3000, 9000))), 2500, "ann").at[0], 100, "a new round is a jump");
+assert.deepEqual(feedSteps(stepFeed(2000, 100, { sentAt: 1900, age: 0, trail: [[400, [[20, 5, 0, 0, 100]]], [200, [0]]] })).map((step) => [step.at, step.spots.get("ann")?.at[0] ?? null]), [[1500, 20], [1700, null], [1900, 100]]);
+const turning = [{ at: 0, spots: new Map([["a", { at: [0, 0, 0], turn: 170 }]]) }, { at: 100, spots: new Map([["a", { at: [0, 0, 0], turn: -170 }]]) }];
+assert.equal(spotAt(turning, 50, "a").turn, 180, "turns the short way round");
+assert.equal(playbackDelay([]), 920); assert.equal(playbackDelay([500, 800, 1000]), 1150); assert.equal(playbackDelay([9000]), 1800);
+
+// A player who runs without stopping, with the waits of a real match at triple speed: the circle never stands still.
+{
+  const waits = [952, 553, 512, 978, 504, 1000, 1012, 542, 534, 945, 1327, 599, 783, 784, 824, 719, 788, 772, 941, 781, 733, 911, 739, 723, 791, 283, 930, 503, 766, 820, 504, 989, 962, 919, 510, 978, 1000, 512, 510, 984, 1004];
+  let sentAt = 0, run = [], heard = [], shownAt = 0, still = 0, frames = 0, last = null, next = 0, fastest = 0;
+  const arrivals = waits.map((wait, index) => { sentAt += wait; return { at: sentAt, heard: sentAt + 60 + (index % 4) * 25 }; });
+  for (let time = 0; time < sentAt; time += 16) {
+    while (next < arrivals.length && arrivals[next].heard <= time) { if (next) heard = [...heard, arrivals[next].heard - arrivals[next - 1].heard].slice(-20); run = addSteps(run, feedSteps(stepFeed(arrivals[next].at, arrivals[next].at / 2))); next += 1; }
+    if (!run.length) continue;
+    shownAt = playOn(shownAt, time - 60 - playbackDelay(heard), 16, run.at(-1).at);
+    const x = spotAt(run, shownAt, "ann").at[0];
+    if (time > 5000) { frames += 1; if (last !== null) { if (x - last < 1) still += 1; fastest = Math.max(fastest, x - last); } }
+    last = x;
+  }
+  assert.ok(still / frames < .02, `stands still in ${still} of ${frames} frames`); assert.ok(fastest < 12, `never leaps (${fastest})`);
+  // The glide of half a second it replaces, with the same waits.
+  const before = waits.slice(5).reduce((sum, wait) => sum + Math.max(0, wait - 500), 0) / waits.slice(5).reduce((sum, wait) => sum + wait, 0);
+  assert.ok(before > .3); if (process.env.SHOW) console.log("still before", before, "after", still / frames, "fastest", fastest);
+}
 
 // --- The server -------------------------------------------------------------
 const db = new TrackerDatabase(":memory:");
@@ -83,6 +121,18 @@ assert.equal((await put(state)).status, 200);
 assert.equal(await first(), null, "nothing is shown while no match is live");
 db.setLiveMatch(live()); await wait(2100);
 assert.equal((await first()).players.length, 3, "a live match shows its feed");
+// The companion is ahead of an open Admin page, whose older copy may not take a kill back.
+const fight = (kills, more = {}) => ({ ...live({ rounds: [{ number: 1, killFeed: Array.from({ length: kills }, (_, id) => ({ id })) }] }), currentRoundIndex: 0, ...more });
+const admin = async (body) => { const answer = await fetch(`${base}/live-match`, { method: "PUT", headers, body: JSON.stringify(body) }); assert.equal(answer.status, 200); return answer.json(); };
+const kills = () => db.getLiveMatch().liveMatch.match.rounds[0].killFeed.length;
+db.setLiveMatch(fight(3, { source: "desktop-companion" }));
+assert.equal((await admin(fight(2))).ignored, true); assert.equal(kills(), 3);
+assert.equal((await admin(fight(4))).ignored, undefined); assert.equal(kills(), 4, "a newer copy counts");
+const known = (status, ago) => ({ updatedAt: new Date(1e12 - ago).toISOString(), liveMatch: fight(3, { source: "desktop-companion", status }) });
+assert.equal(isOlderLiveCopy(fight(2), known("live", 1000), 1e12), true);
+assert.equal(isOlderLiveCopy(fight(2), known("live", 9000), 1e12), false, "without the companion a correction counts");
+assert.equal(isOlderLiveCopy(fight(2, { status: "completed" }), known("live", 1000), 1e12), false); assert.equal(isOlderLiveCopy(fight(2, { sessionId: "next" }), known("live", 1000), 1e12), false);
+assert.equal(newerLive(known("live", 0), known("live", 500)).updatedAt, known("live", 0).updatedAt); assert.equal(newerLive(known("live", 500), known("live", 0)).updatedAt, known("live", 0).updatedAt); assert.deepEqual(newerLive(known("live", 0), { liveMatch: null }), { liveMatch: null });
 db.setLiveMatch({ ...live({ testMode: true }), sessionId: "test" }); await wait(2100);
 assert.equal(await first(), null, "a test match stays private");
 await server.close(); await wait(200); db.close();

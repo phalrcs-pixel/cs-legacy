@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const FEED_FILE = "gamestate_integration_cslegacy.cfg";
-const PUSH_MS = 500, IDLE_PUSH_MS = 5000;
+const PUSH_MS = 500, IDLE_PUSH_MS = 5000, TRAIL_STEPS = 6;
 const PARTS = ["provider", "map", "round", "player_id", "allplayers_id", "allplayers_state", "allplayers_weapons", "allplayers_position", "bomb", "phase_countdowns"];
 
 const number = (value) => (Number.isFinite(Number(value)) ? Math.round(Number(value)) : 0);
@@ -52,7 +52,7 @@ export function compactGameState(payload) {
 export class GameStateFeed {
   constructor({ url, service, relay = () => null, now = () => Date.now(), fetcher = (...args) => fetch(...args) }) {
     Object.assign(this, { url, service, relay, now, fetcher });
-    this.token = ""; this.state = null; this.receivedAt = 0; this.viewers = 0; this.pushedAt = 0; this.pushing = false; this.problem = "";
+    this.token = ""; this.state = null; this.receivedAt = 0; this.viewers = 0; this.pushedAt = 0; this.pushing = false; this.problem = ""; this.trail = [];
   }
 
   get file() {
@@ -86,8 +86,17 @@ export class GameStateFeed {
     if (!this.allowed(payload)) return false;
     this.state = compactGameState(payload);
     this.receivedAt = this.now();
+    if (this.state) this.trail = [...this.trail, { at: this.receivedAt, map: this.state.map, players: this.state.players }].slice(-TRAIL_STEPS);
     void this.push();
     return true;
+  }
+
+  // Where everyone stood at each message since the last one that was sent, in the order of the players, so nobody cuts a corner.
+  withTrail() {
+    const { players, map } = this.state, sentAt = this.now();
+    const same = (step) => step.at < this.receivedAt && step.map === map && step.players.length === players.length && step.players.every((player, index) => player.name === players[index].name);
+    const trail = this.trail.filter(same).map((step) => [sentAt - step.at, step.players.map((player) => (player.hp > 0 && player.at ? [...player.at, ...(player.to || []).slice(0, 2)] : 0))]);
+    return { ...this.state, sentAt, age: sentAt - this.receivedAt, trail };
   }
 
   async push() {
@@ -95,8 +104,10 @@ export class GameStateFeed {
     if (!relay?.enabled || this.pushing || !this.state) return;
     if (this.now() - this.pushedAt < (this.viewers > 0 ? PUSH_MS : IDLE_PUSH_MS)) return;
     this.pushing = true; this.pushedAt = this.now();
+    const body = JSON.stringify(this.withTrail());
+    this.trail = [];
     try {
-      const response = await this.fetcher(`${relay.backendOrigin}/api/v1/companion/game-state`, { method: "PUT", headers: relay.headers(), body: JSON.stringify(this.state), signal: AbortSignal.timeout(4000) });
+      const response = await this.fetcher(`${relay.backendOrigin}/api/v1/companion/game-state`, { method: "PUT", headers: relay.headers(), body, signal: AbortSignal.timeout(4000) });
       this.viewers = response.ok ? Number((await response.json()).viewers) || 0 : 0;
     } catch {
       // The live page does without the feed until the next one gets through.
