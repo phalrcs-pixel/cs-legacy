@@ -8,6 +8,7 @@ import { CloudRelay } from "../companion/CloudRelay.js";
 import { CsgoLogService } from "../companion/CsgoLogService.js";
 import { buildCsBotConsoleCommandGroups } from "../shared/csConsoleSetup.js";
 import { applyCompletedMapToTournament, createTournamentStructure, getTournamentSeries } from "../src/utils/tournamentEngine.js";
+import { TrackerDatabase } from "../backend/database.js";
 import { createGameLaunch, gameControlProblem, nextPlayableSeries } from "../src/utils/automaticMatches.js";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "csmt-auto-"));
@@ -26,7 +27,7 @@ assert.equal(gameMapName("Nowhere"), "");
 // --- A stand-in for CS:GO: a console port that writes logs like the game ---
 class FakeGame {
   constructor(password) {
-    this.password = password; this.commands = []; this.logging = false; this.files = 0; this.ids = 10; this.bots = new Map(); this.breakLineup = false; this.sockets = new Set();
+    this.password = password; this.commands = []; this.logging = false; this.files = 0; this.ids = 10; this.bots = new Map(); this.breakLineup = false; this.offline = true; this.sockets = new Set();
     this.server = net.createServer((socket) => {
       this.sockets.add(socket); socket.on("error", () => {});
       let allowed = false, rest = "";
@@ -54,13 +55,15 @@ class FakeGame {
       this.log("Log file closed"); this.file = path.join(logDir, `game_${String(this.files += 1).padStart(3, "0")}.log`);
       if (this.logging) fs.writeFileSync(this.file, "");
       this.log(`Loading map "${value}"`); this.bots.clear();
-      setTimeout(() => { this.log(`Started map "${value}" (CRC "1")`); this.log('"Jer<9><STEAM_1:0:1><>" entered the game'); this.human = "Unassigned"; this.botMode = "competitive"; }, 20);
+      setTimeout(() => { this.log(`Started map "${value}" (CRC "1")`); this.log('"Jer<9><STEAM_1:0:1><>" entered the game'); this.human = "Unassigned"; this.botMode = this.offline ? "fill" : "competitive"; }, 20);
     } else if (line === "jointeam 1") {
       if (this.human === "Spectator" || this.ignoreTeam) return;
       this.log(`"Jer<9><STEAM_1:0:1>" switched from team <${this.human}> to <Spectator>`); this.human = "Spectator"; this.log(`MatchStatus: Score: 0:0 on map "x" RoundsPlayed: -1`); this.join("filler one", "CT"); this.join("filler two", "TERRORIST");
     } else if (line === "mp_warmup_end") {
       if (!this.stuckWarmup) this.log('MatchStatus: Score: 0:0 on map "x" RoundsPlayed: 0');
       if (this.botMode === "fill" && !this.frozen) this.log('"Ace<31><BOT><CT>" purchased "item_kevlar"');
+      if (!this.frozen) for (const gun of this.guns || ["ak47", "sg556", "awp"]) this.log(`"Ace<31><BOT><CT>" purchased "${gun}"`);
+    } else if (line === "bot_quota_mode") { socket.write(`"bot_quota_mode" = "${this.botMode}" ( def. "normal" ) game replicated\n`);
     } else if (command === "bot_quota_mode") { this.botMode = value;
     } else if (line === "bot_kick") for (const id of [...this.bots.keys()]) this.leave(id);
     else if (command === "bot_add_ct" || command === "bot_add_t") this.join(this.breakLineup && value === "Ace" ? "Random" : value, command.endsWith("ct") ? "CT" : "TERRORIST");
@@ -74,7 +77,7 @@ const matchFor = (map, extra = {}) => ({
   players: names.flatMap((team, index) => team.map((name) => ({ id: name, name, teamId: `team-${index + 1}` }))), ...extra,
 });
 const service = new CsgoLogService({ configPath: path.join(root, "companion.json") });
-const timing = { poll: 5, mapLoad: 1500, settle: 30, spectate: 200, lineup: 120, firstAction: 100, answer: 200 };
+const timing = { poll: 5, mapLoad: 1500, settle: 30, spectate: 200, lineup: 120, firstAction: 100, answer: 200, watch: 60 };
 const settingsPath = path.join(root, "game-control.json");
 const control = new GameControl({ service, settingsPath, timing });
 const game = new FakeGame(control.settings.password);
@@ -142,6 +145,22 @@ game.frozen = true;
 assert.match((await play(matchFor("Anubis"))).message, /did not start playing/);
 assert.equal(game.bots.size, 0);
 game.frozen = false;
+
+// Without a normal start from the menu, no bots are added at all.
+game.offline = false;
+mark = game.commands.length;
+assert.match((await play(matchFor("Anubis"))).message, /Start any map with bots from the CS:GO menu once/);
+assert.ok(!since(mark).some((command) => command.startsWith("bot_add")));
+game.offline = true;
+// One odd gun is not proof; two stop the match before it can be saved.
+game.guns = ["ak47", "nova"];
+assert.equal((await play(matchFor("Anubis"))).state, "playing");
+game.guns = ["nova", "scar20"];
+const oddGuns = await play(matchFor("Mirage"));
+assert.equal(oddGuns.state, "stopped");
+assert.match(oddGuns.message, /random guns.*Match Tools/);
+assert.equal(game.bots.size, 0);
+game.guns = null;
 
 // The bots wait until the player is on Spectator.
 game.ignoreTeam = true;
@@ -241,6 +260,18 @@ assert.match(gameControlProblem({ serviceAvailable: true, gameControl: { enabled
 assert.equal(gameControlProblem({ serviceAvailable: true, gameControl: { enabled: true } }), "");
 
 fs.rmSync(root, { recursive: true, force: true });
+// A deleted match is gone from the server too, so a refresh does not bring it back.
+{
+  const db = new TrackerDatabase(":memory:");
+  const match = { liveSessionToken: "gone", matchName: "x", teams: [], players: [], rounds: [] };
+  db.setCurrentMatch({ match });
+  assert.ok(db.getSingleton("currentMatch")?.match);
+  db.clearLiveMatch();
+  assert.equal(db.getSingleton("currentMatch"), null);
+  assert.equal(db.getLiveMatch().liveMatch, null);
+  db.close();
+}
+
 // A refresh must not reopen a match that is already saved: that kept the countdown from starting.
 {
   const { reopenableMatch } = await import("../src/utils/reopenableMatch.js");

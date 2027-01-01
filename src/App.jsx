@@ -63,7 +63,7 @@ import { lastPlayedSpeed } from "./utils/csConsoleSetup.js";
 import { createGameLaunch, nextPlayableSeries } from "./utils/automaticMatches.js";
 import { AutomaticMatchesControl, NextMatchCountdown } from "./components/AutomaticMatches.jsx";
 import { useBackendSync } from "./hooks/useBackendSync";
-import { getBackendItem } from "./services/backendClient.js";
+import { clearBackendLiveMatch, getBackendItem } from "./services/backendClient.js";
 import { calculateTeamElo, getUpsetLevelFromRatings } from "./utils/teamElo.js";
 import { getBracketMapLinks, getMatchMvpName } from "./utils/tournamentProgress.js";
 import SyncWarning from "./components/SyncWarning.jsx";
@@ -1907,12 +1907,15 @@ function loadMatch() {
   setPage("live-match");
 }
 
-function deleteSavedMatch() {
+async function deleteSavedMatch() {
   const confirmed = window.confirm(
     "Delete your saved match and reset the current match?"
   );
 
   if (confirmed) {
+    // The same match would start again 15 seconds later.
+    changeAutoMatches(false, autoMatches ? "Paused because you deleted the match." : "");
+    clearActiveTournamentLink();
     localStorage.removeItem(
       "savedCounterStrikeMatch"
     );
@@ -1924,7 +1927,12 @@ function deleteSavedMatch() {
     setIsFollowingLiveRound(true);
     setPage("home");
 
-    window.alert("Saved match deleted.");
+    try {
+      await clearBackendLiveMatch();
+      window.alert("Saved match deleted.");
+    } catch {
+      window.alert("The match is closed here, but the server could not be reached. It may open again after a refresh.");
+    }
   }
 }
 

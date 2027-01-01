@@ -5,12 +5,18 @@ import path from "node:path";
 import { buildCsBotConsoleCommandGroups, getPlannedTeamOneSide } from "../shared/csConsoleSetup.js";
 
 const DEFAULT_PORT = 2121;
-// What the CS:GO menu sets for an offline competitive match with expert bots. Without the
-// bot difficulty, bots buy random guns and the results do not compare with earlier matches.
+// What the CS:GO menu sets for an offline competitive match with expert bots.
 const MENU_SETTINGS = ["game_type 0", "game_mode 1", "sv_game_mode_flags 16", "custom_bot_difficulty 5"];
 // A request the companion only sees much later (the PC was off) must not start a match.
 const REQUEST_MAX_AGE_MS = 10 * 60_000;
 const LIVE_LOG_MS = 60_000;
+// Only the CS:GO menu can open the offline session that bots need. It lasts until the game is
+// closed. Without it bots buy random guns, and the result does not compare with other matches.
+const NORMAL_START = "Start any map with bots from the CS:GO menu once, then load this match again. CS:GO needs that each time it is opened, or the bots buy random guns.";
+// No player profile asks for these, so seeing them means the bots ignore their profiles.
+const ODD_GUNS = /<BOT><[^>]*>" purchased "(?:nova|xm1014|mag7|sawedoff|scar20|g3sg1|m249|negev|p90|bizon|ump45)"/;
+const ODD_GUN_LIMIT = 2;
+const WATCHED_ROUNDS = 8;
 
 const GAME_MAPS = {
   ancient: "de_ancient", anubis: "de_anubis", cache: "de_cache", cobblestone: "de_cbble", dustii: "de_dust2",
@@ -23,7 +29,7 @@ export function gameMapName(map) {
 
 // What the newest log says about the map that is loaded now.
 export function inspectGameLog(text) {
-  const fresh = () => ({ map: "", started: false, humanJoined: false, humanTeam: "", botsActive: false, bots: new Map(), roundsPlayed: 0, gameOver: false, finished: false, closed: false });
+  const fresh = () => ({ map: "", started: false, humanJoined: false, humanTeam: "", botsActive: false, oddGuns: 0, bots: new Map(), roundsPlayed: 0, gameOver: false, finished: false, closed: false });
   const state = fresh();
   for (const line of String(text || "").split(/\r?\n/)) {
     const loading = line.match(/: Loading map "([^"]+)"/);
@@ -43,6 +49,7 @@ export function inspectGameLog(text) {
         if (state.roundsPlayed === 0) state.gameOver = false;
         continue;
       }
+      if (ODD_GUNS.test(line)) state.oddGuns += 1;
       if (/<BOT><[^>]*>" (?:\[[^\]]*\] killed|purchased) /.test(line)) { state.botsActive = true; continue; }
       const human = line.match(/<STEAM_[^>]*>" switched from team <[^>]*> to <([^>]*)>/);
       if (human) { state.humanTeam = human[1]; continue; }
@@ -129,7 +136,7 @@ export class GameControl {
     this.service = service;
     this.settingsPath = settingsPath;
     this.now = now;
-    this.timing = { poll: 500, mapLoad: 120_000, spectate: 60_000, settle: 2000, lineup: 15_000, firstAction: 45_000, answer: 4000, ...timing };
+    this.timing = { poll: 500, mapLoad: 120_000, spectate: 60_000, settle: 2000, lineup: 15_000, firstAction: 45_000, answer: 4000, watch: 15 * 60_000, ...timing };
     const saved = readSettings(settingsPath);
     this.settings = {
       enabled: saved.enabled === true,
@@ -218,6 +225,14 @@ export class GameControl {
     throw new Error("CS:GO did not accept the connection. Copy the launch options from the companion app again and restart the game.");
   }
 
+  // In an offline session the game loads its offline settings, which use "fill" bots.
+  async isOfflineMatch() {
+    this.console.output = "";
+    this.console.send(["bot_quota_mode"]);
+    const mode = await this.until(() => this.console.output.match(/"bot_quota_mode" = "([^"]*)"/)?.[1], this.timing.answer);
+    return mode === "fill";
+  }
+
   async launch(match, request) {
     const map = gameMapName(match.map);
     if (!map) throw new Error(`The companion does not know the map "${match.map || "none"}".`);
@@ -241,7 +256,7 @@ export class GameControl {
       this.console.prepared = true;
       await this.wait(this.timing.settle / 2);
     }
-    this.console.send(["host_timescale 1", ...MENU_SETTINGS, `mapgroup mg_${map}`, `map ${map}`]);
+    this.console.send(["host_timescale 1", "bot_quota_mode normal", ...MENU_SETTINGS, `mapgroup mg_${map}`, `map ${map}`]);
     const loaded = await this.until(() => {
       const log = this.readLog();
       return log.fileName !== before.fileName && log.map === map && log.started && log.humanJoined ? log : null;
@@ -249,6 +264,7 @@ export class GameControl {
     if (!loaded) throw new Error(`${match.map} did not finish loading, or the game did not write a log for it.`);
     this.launchedLog = loaded.fileName;
     await this.wait(this.timing.settle);
+    if (!await this.isOfflineMatch()) throw new Error(NORMAL_START);
 
     // Bots only join after the player picks a team, and only Spectator leaves ten places free.
     this.setStatus("starting", "Joining Spectator. If the game asks for a team, choose Spectator.");
@@ -292,12 +308,25 @@ export class GameControl {
           throw new Error("The bots did not start playing, so the match was stopped.");
         }
         this.setStatus("playing", "The match is running in CS:GO.");
+        await this.watchGuns(loaded.fileName);
         return;
       }
     }
     // Nobody is left to play, so a wrong lineup never becomes a result.
     this.console.send(["bot_kick"]);
     throw new Error(`The lineup was wrong twice, so the match was stopped. ${problem}`);
+  }
+
+  // The first rounds show whether the bots follow their profiles.
+  async watchGuns(fileName) {
+    const odd = await this.until(() => {
+      const log = this.readLog();
+      if (log.oddGuns >= ODD_GUN_LIMIT && log.fileName === fileName) return "odd";
+      return log.fileName !== fileName || log.gameOver || log.closed || log.roundsPlayed >= WATCHED_ROUNDS || !this.console.open ? "done" : "";
+    }, this.timing.watch);
+    if (odd !== "odd") return;
+    this.console.send(["bot_kick"]);
+    throw new Error(`The bots bought random guns, so the match was stopped. Delete this match under Match Tools. ${NORMAL_START}`);
   }
 
   stop() {

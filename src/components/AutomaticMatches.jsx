@@ -56,14 +56,16 @@ export function AutomaticMatchesControl({ on, message, onChange }) {
 // What the companion is doing with the match on the Live Match page.
 export function GameLaunchStatus({ launch, control, started, onLaunch }) {
   const mine = control?.requestId && control.requestId === launch?.id;
-  if (started || !control?.enabled) return null;
+  // After the first round only a problem is worth showing.
+  const stopped = mine && control.state === "stopped";
+  if (!control?.enabled || (started && !stopped)) return null;
   return (
     <section className="auto-match-control">
       <div>
         <strong>CS:GO</strong>
         <p role="status">{mine ? control.message : launch ? "Waiting for the companion app." : "The companion app can load this match in the game for you."}</p>
       </div>
-      {(!launch || (mine && control.state !== "starting")) && <button type="button" onClick={onLaunch}>{launch ? "Load again" : "Load in the game"}</button>}
+      {!started && (!launch || (mine && control.state !== "starting")) && <button type="button" onClick={onLaunch}>{launch ? "Load again" : "Load in the game"}</button>}
     </section>
   );
 }

@@ -2928,6 +2928,8 @@ export class TrackerDatabase {
 
   clearLiveMatch() {
     this.db.prepare("DELETE FROM singletons WHERE key = ?").run("liveMatch");
+    // Otherwise the deleted match opens again when Admin is refreshed.
+    this.setCurrentMatch(null);
     const now = new Date().toISOString();
     this.setMeta("liveMatchUpdatedAt", now, now);
     return { liveMatch: null, updatedAt: now };
