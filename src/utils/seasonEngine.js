@@ -653,7 +653,8 @@ function buildMostImprovedRace(eligible = [], previousPlayers = []) {
       kdGain: num(player.kd) - num(previous.kd),
       kastGain: num(player.kast) - num(previous.kast),
     };
-  }).filter((player) => player && player.ratingGain > 0);
+  // Less bad is not most improved: it also takes an average season or better.
+  }).filter((player) => player && player.ratingGain > 0 && num(player.rating) >= 1);
 
   return candidates.map((player) => {
     const ratingImprovement = percentileScore(candidates, player, (row) => row.ratingGain);
@@ -680,7 +681,8 @@ export function calculateSeasonAwards(players = [], tournaments = [], matchHisto
   const roleRequirements = (player) => ({
     awper: player.role === "AWPer" && player.awpKills / Math.max(1, player.roundsPlayed) >= 0.12,
     rifler: player.role === "Rifler" && player.awpKills / Math.max(1, player.roundsPlayed) < 0.12,
-    entry: player.openingAttempts >= Math.max(8, player.roundsPlayed * 0.08),
+    // AWPers win most opening duels from range. They have their own award.
+    entry: player.role !== "AWPer" && player.openingAttempts >= Math.max(8, player.roundsPlayed * 0.08),
     clutcher: player.clutchAttempts >= Math.max(3, Math.ceil(player.maps * 0.3)),
   });
   const awpPool = eligible.filter((player) => roleRequirements(player).awper);
@@ -722,8 +724,10 @@ export function calculateSeasonAwards(players = [], tournaments = [], matchHisto
   addLineupPlayer("Entry", entries);
   addLineupPlayer("Rifler", riflers);
   addLineupPlayer("Rifler", riflers);
-  addLineupPlayer("Flex / Impact", [...impact, ...overallRanked]);
-  while (lineup.length < Math.min(5, eligible.length)) addLineupPlayer("Flex", overallRanked);
+  // One AWPer is enough, unless there is nobody else left.
+  const others = (pool) => pool.filter((player) => player.role !== "AWPer");
+  addLineupPlayer("Flex / Impact", [...others(impact), ...others(overallRanked), ...overallRanked]);
+  while (lineup.length < Math.min(5, eligible.length)) addLineupPlayer("Flex", [...others(overallRanked), ...overallRanked]);
 
   const eligibility = enriched.map((player) => {
     const requirements = roleRequirements(player);

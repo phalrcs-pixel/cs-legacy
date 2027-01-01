@@ -498,7 +498,7 @@ export default function SeasonsPage({
           <ol className="ev-awards">{awardRows.map(([type, , , player, race, scoreLabel]) => <PublicAward key={type} label={AWARD_NAMES[type]} player={player} race={race} scoreLabel={scoreLabel} awardType={type} {...awardProps(type, player, race)} />)}</ol>
           <details className="ev-how"><summary>Who can win, and how</summary>
             <p>{displayedAwards.eligibleCount} players qualify with {displayedAwards.minimumMaps} maps or more. That is half of the most maps anyone played, and never under 5.</p>
-            <p>Role awards look at the role first and need enough play in it. Impact player is 80% average round swing rank and 20% rating rank. Breakthrough player must not have qualified in the last finished season. Most improved compares a player with their previous season.</p>
+            <p>Role awards look at the role first and need enough play in it. Best entry leaves out AWPers, and the lineup has one AWPer. Most improved takes a rating of at least 1.00 this season. Impact player is 80% average round swing rank and 20% rating rank. Breakthrough player must not have qualified in the last finished season. Most improved compares a player with their previous season.</p>
             <ol className="ev-rows is-wide">{(displayedAwards.eligibility || []).map((row) => <li key={row.id || row.name}><LinkRow className={`ev-row ${row.eligible ? "" : "is-out"}`} label={`Open ${getPlayerDisplayName(row)}'s profile`} onOpen={() => openPlayer(row)}><TeamTag name={row.teamName} size="is-small" /><span><strong>{getPlayerDisplayName(row)}</strong><small><TeamLink name={row.teamName} />, {row.maps} maps. {row.reason}</small></span></LinkRow></li>)}</ol>
           </details>
         </section>
@@ -646,7 +646,7 @@ export default function SeasonsPage({
                 />
               ))}
             </div>
-            <small className="season-formula">Role awards prioritize actual role impact and require meaningful role activity. Impact Player is 80% average Round Swing rank and 20% Rating rank. Breakthrough requires a qualified season without a qualified appearance in the previous completed season. Most Improved compares the same player across consecutive seasons. Eligibility requires at least 50% of the map leader's total, with a 5-map minimum.</small>
+            <small className="season-formula">Role awards prioritize actual role impact and require meaningful role activity. Best Entry leaves out AWPers, and the lineup has one AWPer. Most Improved takes a rating of at least 1.00 this season. Impact Player is 80% average Round Swing rank and 20% Rating rank. Breakthrough requires a qualified season without a qualified appearance in the previous completed season. Most Improved compares the same player across consecutive seasons. Eligibility requires at least 50% of the map leader's total, with a 5-map minimum.</small>
             <details className="season-eligibility-v25">
               <summary>View individual eligibility</summary>
               <div>{(displayedAwards.eligibility || []).map((row) => <LinkRow className="season-eligibility-row" label={`Open ${getPlayerDisplayName(row)}'s profile`} key={row.id || row.name} onOpen={() => { setSelectedPlayerName(row.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}><span><strong>{getPlayerDisplayName(row)}</strong><small><TeamLink name={row.teamName} /> · {row.maps} maps</small></span><b className={row.eligible ? "qualified" : "excluded"}>{row.reason}</b></LinkRow>)}</div>

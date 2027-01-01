@@ -1,6 +1,7 @@
 // Tournament awards from 2027 on: who can be picked, what a deep run is worth, and that older events keep theirs.
 import assert from "node:assert/strict";
 import { lastEight, selectTournamentAwards, tournamentAwardVersion } from "../src/utils/tournamentAwardRules.js";
+import { calculateSeasonAwards, getSeasonAwardsArchive } from "../src/utils/seasonEngine.js";
 import { TrackerDatabase } from "../backend/database.js";
 
 const match = (team1, team2, more = {}) => ({ team1: { name: team1 }, team2: { name: team2 }, ...more });
@@ -52,4 +53,16 @@ const oldAwards = { mvp: { name: "kept" }, allStarTeam: [{ name: "kept" }], evps
 db.replaceBackup({ version: 1, data: { matchHistory: [], teamDatabase: [], playerDatabase: [], tournament: null, tournamentHistory: [{ id: "old", name: "Old", status: "Completed", completedAt: "12/29/2026, 2:30:03 PM", rounds: [], ...oldAwards }] } });
 assert.equal(db.repairTournamentAwards().tournaments, 0, "a start of the server leaves older awards alone");
 db.close();
+// --- The season --------------------------------------------------------------------
+const seasonPlayer = (id, rating, role, more = {}) => ({ id, name: id, teamName: "T", role, maps: 20, rating, classicRating: rating, adr: rating * 75, kd: rating, kast: 70, kills: 400, roundsPlayed: 500, awpKills: role === "AWPer" ? 200 : 0, rifleKills: role === "AWPer" ? 100 : 300,
+  openingAttempts: 90, openingKills: role === "AWPer" ? 70 : 50, openingDeaths: 20, openingSuccess: role === "AWPer" ? 78 : 70, clutchAttempts: 20, clutchesWon: 5, clutchSuccess: 25, clutchDifficultyPoints: 8, roundSwingRounds: 500, roundSwing: rating - 1, ratingSamples: [rating], ...more });
+const nowSeason = [seasonPlayer("awp1", 1.5, "AWPer"), seasonPlayer("awp2", 1.4, "AWPer"), seasonPlayer("awp3", 1.38, "AWPer"), ...[1.3, 1.25, 1.2, 1.15].map((rating, index) => seasonPlayer(`rifle${index}`, rating, "Rifler")), seasonPlayer("struggler", 0.75, "Rifler")];
+const before = nowSeason.map((item) => ({ ...item, rating: item.id === "struggler" ? 0.4 : item.rating - 0.05, classicRating: item.id === "struggler" ? 0.4 : item.rating - 0.05, adr: 30 }));
+const season = calculateSeasonAwards(nowSeason, [], [], { players: before });
+assert.equal(season.bestEntry.id, "rifle0", "an AWPer does not win best entry"); assert.ok(season.races.entry.every((item) => item.role !== "AWPer"));
+assert.ok(season.races.improved.length > 0 && season.races.improved.every((item) => item.rating >= 1), "a weak season is never the most improved");
+assert.equal(season.seasonLineup.length, 5); assert.equal(season.seasonLineup.filter((slot) => slot.player.role === "AWPer").length, 1);
+assert.equal(calculateSeasonAwards(nowSeason.slice(0, 5), [], []).seasonLineup.length, 5, "AWPers fill places nobody else can");
+const frozen = { playerOfSeason: { name: "kept" }, bestEntry: { name: "kept" } };
+assert.equal(getSeasonAwardsArchive({ id: "s", status: "Completed", finalAwards: frozen }).bestEntry.name, "kept", "a finished season keeps its awards");
 console.log("✓ awards 2027: eligibility, deep runs, roles, MVP and older events verified");
