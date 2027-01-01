@@ -220,6 +220,9 @@ export function getBackendLiveSeries() {
   return requestJson("/live-series");
 }
 
+// Clocks, health, guns and positions from the game itself, while a match is live.
+export const getBackendGameStateUrl = () => endpoint("/game-state-events");
+
 export function getBackendLiveEventsUrl(sessionId = null) {
   const suffix = sessionId
     ? `/live-events/${encodeURIComponent(sessionId)}`

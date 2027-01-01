@@ -51,6 +51,7 @@ export function createCsgoApiHandler({
   service,
   serviceMode,
   allowedOrigin = "*",
+  gameState = null,
 }) {
   return async function handleCsgoApi(req, res, next) {
     const requestUrl = new URL(req.url || "/", "http://127.0.0.1");
@@ -73,6 +74,14 @@ export function createCsgoApiHandler({
     }
 
     try {
+      // The game itself posts here. Web pages on this computer do not know the secret in its settings file.
+      if (requestUrl.pathname === "/api/csgo/game-state" && req.method === "POST" && gameState) {
+        const accepted = gameState.accept(await readJsonBody(req));
+        res.statusCode = accepted ? 200 : 403;
+        res.end();
+        return;
+      }
+
       if (requestUrl.pathname === CSGO_ENDPOINTS.status && req.method === "GET") {
         sendJson(res, 200, service.getStatus(), serviceMode);
         return;

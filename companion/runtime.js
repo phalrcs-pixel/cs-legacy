@@ -6,6 +6,7 @@ import { CsgoLogService } from "./CsgoLogService.js";
 import { createCsgoApiHandler } from "./httpApi.js";
 import { CloudRelay } from "./CloudRelay.js";
 import { GameControl } from "./GameControl.js";
+import { GameStateFeed } from "./GameStateFeed.js";
 import { CSGO_SERVICE_MODES } from "../shared/csgoProtocol.js";
 
 export function getCompanionPaths() {
@@ -55,8 +56,11 @@ export async function startCompanionRuntime({
   fs.mkdirSync(paths.settingsDir, { recursive: true });
 
   const service = new CsgoLogService({ configPath });
+  // CS:GO reads the settings file when it starts, so a new one works from the next start of the game.
+  const gameState = new GameStateFeed({ url: `http://127.0.0.1:${port}/api/csgo/game-state`, service, relay: () => cloudRelay });
   const apiHandler = createCsgoApiHandler({
     service,
+    gameState,
     serviceMode: CSGO_SERVICE_MODES.standalone,
   });
   const server = http.createServer((req, res) => apiHandler(req, res));
@@ -64,6 +68,7 @@ export async function startCompanionRuntime({
   const gameControl = new GameControl({ service, settingsPath: paths.gameControlPath });
   let cloudRelay = new CloudRelay({ service, backendUrl, syncToken, queuePath: paths.pendingSnapshotPath, gameControl });
   service.start();
+  gameState.install();
   cloudRelay.start();
 
   await new Promise((resolve, reject) => {
@@ -88,6 +93,7 @@ export async function startCompanionRuntime({
     paths,
     service,
     gameControl,
+    gameState,
     get cloudRelay() {
       return cloudRelay;
     },
@@ -97,6 +103,7 @@ export async function startCompanionRuntime({
         log: service.getStatus(),
         cloud: cloudRelay.getStatus(),
         game: gameControl.getStatus(),
+        feed: gameState.getStatus(),
       };
     },
     updateCloud({ backendUrl: nextBackendUrl, syncToken: nextSyncToken }) {

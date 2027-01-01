@@ -538,6 +538,18 @@ export function createBackendServer({
 
   // The series around the live map. Reading every saved match takes a moment, so it is worked out once
   // per map and again only when something is saved.
+  // The game's own feed: clocks, health, guns and positions. It is only worth something for seconds, so it is never stored.
+  let gameState = null;
+  const gameStateClients = new Set();
+  let gameStateAllowed = { at: 0, live: false };
+  const publicGameState = () => {
+    // The feed arrives twice a second, and whether a public match is live is only worth asking every other second.
+    if (Date.now() - gameStateAllowed.at > 2000) {
+      gameStateAllowed = { at: Date.now(), live: withoutPrivateLiveData(database.getLiveMatch())?.liveMatch?.status === "live" };
+    }
+    return gameState && gameStateAllowed.live && Date.now() - gameState.at < 15000 ? gameState : null;
+  };
+
   let liveSeries = { key: "", value: null };
   function getLiveSeries() {
     const live = withoutPrivateLiveData(database.getLiveMatch())?.liveMatch;
@@ -598,6 +610,7 @@ export function createBackendServer({
 
   const heartbeat = setInterval(() => {
     for (const client of liveClients) client.write(": keep-alive\n\n");
+    for (const client of gameStateClients) client.write(": keep-alive\n\n");
     for (const clients of sessionClients.values()) {
       for (const client of clients) client.write(": keep-alive\n\n");
     }
@@ -759,6 +772,30 @@ export function createBackendServer({
           activeTournamentMatch: database.getSingleton("activeTournamentMatch"),
           serverTime: new Date().toISOString(),
         });
+        return;
+      }
+
+      if (request.method === "PUT" && pathname === `${API_PREFIX}/companion/game-state`) {
+        if (!requireSyncAuthorization(request, response)) return;
+        const state = await readJsonBody(request);
+        if (!state?.map || !Array.isArray(state.players) || state.players.length > 20) {
+          sendJson(response, 400, { error: "Expected a game state." });
+          return;
+        }
+        gameState = { ...state, at: Date.now() };
+        if (gameStateClients.size) {
+          const message = `data: ${JSON.stringify(publicGameState())}\n\n`;
+          for (const client of gameStateClients) client.write(message);
+        }
+        sendJson(response, 200, { viewers: gameStateClients.size });
+        return;
+      }
+
+      if (request.method === "GET" && pathname === `${API_PREFIX}/game-state-events`) {
+        writeSseHeaders(response);
+        gameStateClients.add(response);
+        response.write(`data: ${JSON.stringify(publicGameState())}\n\n`);
+        request.on("close", () => gameStateClients.delete(response));
         return;
       }
 
@@ -1438,6 +1475,8 @@ export function createBackendServer({
       clearInterval(heartbeat);
       for (const client of liveClients) client.end();
       liveClients.clear();
+      for (const client of gameStateClients) client.end();
+      gameStateClients.clear();
       for (const clients of sessionClients.values()) {
         for (const client of clients) client.end();
       }
