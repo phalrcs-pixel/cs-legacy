@@ -1060,6 +1060,11 @@ End
 // Falcons 2026 | Team tier A
 
 
+ExpertRifle+RifleT kyousuke
+	Aggression = 96
+	Teamwork = 72
+End
+
 EliteAwp+Sniper m0NESY
 	Aggression = 88
 	Teamwork = 80
@@ -1078,6 +1083,11 @@ End
 ExpertRifle+RifleT NiKo
 	Aggression = 82
 	Teamwork = 82
+End
+
+Tough+RifleT karrigan
+	Aggression = 76
+	Teamwork = 100
 End
 
 
@@ -3251,18 +3261,6 @@ End
 HardAwp+Sniper Jee_2026
 	Aggression = 58
 	Teamwork = 88
-End
-
-// karrigan | Falcons 2026 | Benched; previous stint retained.
-Tough+RifleT karrigan
-	Aggression = 76
-	Teamwork = 100
-End
-
-// kyousuke | Falcons 2026 | Benched; previous stint retained.
-ExpertRifle+RifleT kyousuke
-	Aggression = 96
-	Teamwork = 72
 End
 
 // Staehr_2026 | Astralis 2026 | Left; previous stint retained.

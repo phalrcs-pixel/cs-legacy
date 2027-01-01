@@ -1639,7 +1639,7 @@ export class TrackerDatabase {
     const extras=this.getMeta('extraBackupData', {}) || {};
     if (!extras.botProfileStore) return {applied:false,reason:'no-profile'};
     const history=this.getCollection('matches');
-    const prior=[this.getMeta('beforeRosterProfile261212', null), this.getMeta('beforeRosterProfile270101', null), this.getMeta('beforeRosterProfile270102', null), ...backups.map(b=>(b.payload || b)?.data?.botProfileStore), ...LEGACY_BOT_CALIBRATION_EVIDENCE].filter(Boolean);
+    const prior=[this.getMeta('beforeRosterProfile261212', null), this.getMeta('beforeRosterProfile270101', null), this.getMeta('beforeRosterProfile270102', null), this.getMeta('beforeRosterProfile270103', null), ...backups.map(b=>(b.payload || b)?.data?.botProfileStore), ...LEGACY_BOT_CALIBRATION_EVIDENCE].filter(Boolean);
     const store=recoverBotCalibration(extras.botProfileStore,prior,history);
     const historical=this.getCollection('players').filter(p=>p.era && p.era!=='2026' && p.active!==false);
     const historicalCounts=historical.map(player=>{const e=store.calibration.players[String(player.name).toLowerCase()];return e?.periods.find(p=>p.id===e.currentPeriodId)?.recoveredMatchIds.length || 0;});

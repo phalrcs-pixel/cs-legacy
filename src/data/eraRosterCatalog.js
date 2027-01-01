@@ -1,6 +1,6 @@
 import { makeUniqueInternalPlayerName, versionLabelFor } from "../utils/playerIdentity.js";
 
-export const ROSTER_CATALOG_VERSION = 2217;
+export const ROSTER_CATALOG_VERSION = 2218;
 
 // A place nobody has filled yet. Every team lists five entries, so a missing
 // player must be written down as EMPTY_SPOT and can never slip in by accident.
@@ -50,7 +50,7 @@ export const ERA_ROSTER_CATALOG = [
   current("NiP 2014", 2014, ["friberg", "Fifflaren", "Xizt", "GeT_RiGhT", "f0rest"]),
   current("Spirit", 2026, ["donk", { displayName: "syph0", internalName: "syph0_2026_spirit" }, "tN1R", "magixx", "sh1ro"], ["Spirit"]),
   current("Vitality", 2026, ["mezii", "flameZ", "ZywOo", "ropz", "apEX"], ["Vitality"]),
-  current("Falcons", 2026, [EMPTY_SPOT, "m0NESY", "TeSeS", "NiKo", EMPTY_SPOT], ["Falcons"]),
+  current("Falcons", 2026, ["kyousuke", "m0NESY", "TeSeS", "NiKo", "karrigan"], ["Falcons"]),
   current("FURIA", 2026, ["YEKINDAR", "molodoy", "FalleN", "KSCERATO", "yuurih"], ["FURIA"]),
   current("NAVI 2021", 2021, ["b1t", "Boombl4", "Perfecto", "electronic", "s1mple"]),
   current("Astralis 2018", 2018, ["Magisk", "gla1ve", "Xyp9x", "dupreeh", "device"], ["Astralis Prime"]),

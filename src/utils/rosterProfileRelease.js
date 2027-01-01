@@ -1,15 +1,15 @@
 import {activateBotProfile} from './botCalibration.js';
 import {applyEraRosterCatalog, catalogPlayers, ERA_ROSTER_CATALOG, renameCatalogTeamName, ROSTER_CATALOG_VERSION} from '../data/eraRosterCatalog.js';
-import {BOT_PROFILE_270102, ROSTER_CHANGES_270102} from '../data/botProfile270102.js';
+import {BOT_PROFILE_270103, ROSTER_CHANGES_270103} from '../data/botProfile270103.js';
 import {parseBotProfile} from './botProfileFormat.js';
 
-export const ROSTER_PROFILE_RELEASE = 270102;
-export const ROSTER_PROFILE_MARKER = 'rosterProfile270102';
+export const ROSTER_PROFILE_RELEASE = 270103;
+export const ROSTER_PROFILE_MARKER = 'rosterProfile270103';
 
 // Everything one roster release needs. Tests replay older releases by passing theirs.
 export const CURRENT_ROSTER_RELEASE = Object.freeze({
-  version: ROSTER_PROFILE_RELEASE, fileName: 'botprofile-v27.1.2.db', asOf: '2026-12-31',
-  botProfile: BOT_PROFILE_270102, changes: ROSTER_CHANGES_270102,
+  version: ROSTER_PROFILE_RELEASE, fileName: 'botprofile-v27.1.3.db', asOf: '2026-12-31',
+  botProfile: BOT_PROFILE_270103, changes: ROSTER_CHANGES_270103,
   catalog: ERA_ROSTER_CATALOG, catalogVersion: ROSTER_CATALOG_VERSION,
 });
 
@@ -51,7 +51,7 @@ export function applyRosterProfileRelease(data, now = new Date().toISOString(), 
       const bot = byName.get(norm(player.name));
       if ((change.tier && bot.tier !== change.tier) || (change.role && bot.role !== change.role)) throw new Error(`Roster change and bot file disagree on ${player.name}`);
       player.rosterStatus = change.status;
-      player.rosterStatusAsOf = release.asOf;
+      player.rosterStatusAsOf = change.asOf || release.asOf;
       player.rosterSource = change.source;
     }
     const outgoing = roster.players.find(p => change.outgoingInternalName && norm(p.name) === norm(change.outgoingInternalName));
