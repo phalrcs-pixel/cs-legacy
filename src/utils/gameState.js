@@ -54,6 +54,20 @@ export function roundClock(feed, elapsedSeconds = 0, speed = 1) {
 
 export const clockText = (seconds) => `${Math.floor(Math.ceil(seconds) / 60)}:${String(Math.ceil(seconds) % 60).padStart(2, "0")}`;
 
+// True when the game itself already reports everything in this update: its round, who went down in it, and that it is over.
+export function feedShows(feed, update) {
+  const { round } = update || {};
+  if (!feed?.players?.length || !round?.number || update.isFinal) return false;
+  const over = Boolean(round.winnerTeamId), ended = feed.round === round.number + 1 && feed.phase === "over";
+  // While a round is over, the game already counts to the next one.
+  if (over ? !ended : feed.round !== round.number || !["live", "bomb", "defuse"].includes(feed.phase)) return false;
+  const down = new Set(feed.players.filter((player) => player.hp <= 0).map((player) => nameKey(player.name)));
+  return (round.killFeed || []).every((kill) => down.has(nameKey(kill.victimName)));
+}
+
+// The next round is being played, and the log has not said so yet.
+export const isNextRound = (feed, round) => Boolean(round?.winnerTeamId) && feed?.round > round.number && ["live", "bomb", "defuse"].includes(feed.phase);
+
 // Movement on the map. Messages come unevenly, so the page plays them back a moment later, at an even pace.
 const KEEP_STEPS = 40, JUMP_UNITS = 2500;
 const turnOf = (to) => (to ? Math.atan2(-to[1], to[0]) * 180 / Math.PI : null);
@@ -76,15 +90,14 @@ export function addSteps(steps, next) {
 
 // How far behind to play, in milliseconds: a little more than the longest recent wait between messages.
 export function playbackDelay(waits) {
-  const longest = [...waits].sort((a, b) => b - a)[Math.floor(waits.length / 10)] || 800;
-  return Math.round(Math.min(1800, Math.max(500, longest * 1.15)));
+  return Math.round(Math.min(3500, Math.max(1500, Math.max(0, ...waits) * 1.15)));
 }
 
-// The next moment to show. Small differences are caught up by playing slightly faster or slower,
-// and it never runs past the newest step: that would make everyone leap once the next one comes.
+// The next moment to show. Small differences are caught up by playing slightly faster or slower, and a pause by playing
+// up to twice as fast, so nobody leaps. It never runs past the newest step: that would make everyone leap once the next one comes.
 export function playOn(time, wanted, passed, newest = Infinity) {
   const behind = wanted - time;
-  return Math.min(newest, Math.abs(behind) > 3000 ? wanted : time + passed * (1 + Math.max(-.2, Math.min(.2, behind / 2000))));
+  return Math.min(newest, Math.abs(behind) > 8000 ? wanted : time + passed * (1 + Math.max(-.2, Math.min(behind > 800 ? 1 : .2, behind / 2000))));
 }
 
 // Where a player is at this moment: between two steps, or on the last one when nothing newer has come.

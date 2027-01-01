@@ -8,7 +8,7 @@ import { calculatePlayerStats, finalizePlayerStats } from "../utils/playerStats.
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
 import { getWinReasonLabel } from "../utils/matchInsights.js";
 import { buildRoundTimeline, getMatchDuels, getMatchHighlights, getRoundAliveState } from "../utils/v19Insights.js";
-import { clockText, feedForMatch, gunName, isLower, radarKey, radarPoint, roundClock, spotAt } from "../utils/gameState.js";
+import { clockText, feedForMatch, gunName, isLower, isNextRound, radarKey, radarPoint, roundClock, spotAt } from "../utils/gameState.js";
 import { LivePlayback } from "../utils/livePlayback.js";
 import { openSteadyEvents } from "../utils/steadyEvents.js";
 import { halfScores, liveChances, seriesPlayerKey } from "../utils/liveSeries.js";
@@ -67,14 +67,14 @@ function useGameFeed(on) {
   return on ? feed : null;
 }
 
-// Counts on between two messages, as fast as the game runs.
-function Clock({ feed, speed }) {
-  const [now, setNow] = useState(0);
+// Counts on between two messages, as fast as the game runs. It stands still when the map does, so it never jumps back.
+function Clock({ feed, speed, passed }) {
+  const [, setNow] = useState(0);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(performance.now()), 200);
     return () => window.clearInterval(timer);
   }, []);
-  const clock = roundClock(feed, Math.max(0, now - feed.receivedAt) / 1000, speed);
+  const clock = roundClock(feed, passed() / 1000, speed);
   if (!clock) return null;
   return <p className={`lv-clock ${clock.urgent ? "is-urgent" : ""}`} role="timer" aria-live="off"><span>{clock.planting ? "Planting" : clock.label}</span><b>{clockText(clock.seconds)}</b></p>;
 }
@@ -122,7 +122,8 @@ function useInStep(latest) {
   }, [play, show, fits]);
   const dot = useCallback((name) => (element) => { if (element) dots.current.set(name, element); else dots.current.delete(name); }, []);
   const feed = useMemo(() => feedForMatch(shown.feed, shown.update.match), [shown]);
-  return { ...shown.update, feed, dot };
+  const passed = useCallback(() => Math.max(0, play.time - play.feedAt), [play]);
+  return { ...shown.update, feed, dot, passed };
 }
 
 function Radar({ match, feed, dot }) {
@@ -223,18 +224,20 @@ export function roundCallout(match, round, state) {
   return null;
 }
 
-// The feed is a second ahead of the log, so its count is used while the round is being played.
+// The feed is a second ahead of the log, so its count is used until everyone is back for the next round.
 function aliveNow(state, feed) {
-  if (!feed || !["live", "bomb", "defuse"].includes(feed.phase)) return state;
+  if (!feed || !["live", "bomb", "defuse", "over"].includes(feed.phase)) return state;
   return { ...state, teams: state.teams.map((team, index) => {
     const own = feed.players.filter((player) => player.player.teamId === `team-${index + 1}`), up = own.filter((player) => player.hp > 0);
     return { ...team, alive: up.length, total: own.length, alivePlayers: up.map((player) => player.player.name) };
   }) };
 }
 
-function Centre({ match, round, live, onLive, feed, dot }) {
+function Centre({ match, round: logged, live, onLive, feed, dot, passed }) {
+  const round = isNextRound(feed, logged) ? { number: logged.number + 1, killFeed: [] } : logged;
   const state = aliveNow(getRoundAliveState(match, round), feed);
-  const callout = roundCallout(match, round, state);
+  // Between the last kill and the log's word on who won, nobody is in a clutch any more.
+  const callout = feed?.phase === "over" && !round?.winnerTeamId ? null : roundCallout(match, round, state);
   const kills = [...(round?.killFeed || [])].reverse();
   const teamSide = (playerId) => sideClass(getCorrectedTeamSide(match, round, match.players.find((player) => player.id === playerId)?.teamId));
   const bomb = state.bombStatus;
@@ -245,7 +248,7 @@ function Centre({ match, round, live, onLive, feed, dot }) {
         <div><b className={sideClass(state.teams[0]?.side)}>{state.teams[0]?.alive}</b><i>v</i><b className={sideClass(state.teams[1]?.side)}>{state.teams[1]?.alive}</b></div>
         <p className={bomb === "Planted" && !round?.winnerTeamId ? "lv-planted" : undefined}>{bomb === "Not planted" ? "Bomb not planted" : `Bomb ${bomb.toLowerCase()}`}</p>
       </div>
-      {feed && <Clock feed={feed} speed={match.logTracking?.hostTimescale || match.hostTimescale} />}
+      {feed && <Clock feed={feed} speed={match.logTracking?.hostTimescale || match.hostTimescale} passed={passed} />}
       {callout && <p className={`lv-callout ${sideClass(callout.side)} ${callout.hot ? "is-hot" : ""}`}><strong>{callout.title}</strong><span>{callout.detail}</span></p>}
       {!live && <button type="button" className="lv-back" onClick={onLive}>Back to the live round</button>}
       {feed && <Radar match={match} feed={feed} dot={dot} />}
@@ -321,7 +324,7 @@ const playerFacts = (match, player) => {
 };
 
 export default function LiveBoard({ sessionId = "", links = null, ...latest }) {
-  const { match, round, scores, isFinal, status, feed: gameFeed, dot } = useInStep({
+  const { match, round, scores, isFinal, status, feed: gameFeed, dot, passed } = useInStep({
     key: [sessionId, latest.match.map, ...latest.match.teams.map((team) => team.name)].join("~"), match: latest.match, round: latest.round,
     scores: latest.scores || scoreOf(latest.match), isFinal: Boolean(latest.isFinal), status: latest.status || "",
   });
@@ -381,7 +384,7 @@ export default function LiveBoard({ sessionId = "", links = null, ...latest }) {
       {played.length > 0 && <History match={match} picked={view?.number} onPick={(number) => setPicked(number === liveNumber ? null : number)} />}
       <div className="lv-main">
         {boards.map(({ team, rows }, index) => <TeamBoard key={team.id} team={team} rows={rows} side={state.teams[index]?.side} alive={new Set(state.teams[index]?.alivePlayers)} over={isFinal || Boolean(view?.winnerTeamId && live)} place={index ? "right" : "left"} feed={feed} />)}
-        <Centre match={match} round={view} live={live} feed={feed} dot={dot} onLive={() => setPicked(null)} />
+        <Centre match={match} round={view} live={live} feed={feed} dot={dot} passed={passed} onLive={() => setPicked(null)} />
         {series && Object.keys(series.players).length > 0 && <div className="lv-scope site-tabs" role="group" aria-label="Player stats from">
           {[["map", "This map"], ["series", "Whole series"]].map(([id, text]) => <button type="button" key={id} aria-pressed={scope === id} onClick={() => setScope(id)}>{text}</button>)}
         </div>}

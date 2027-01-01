@@ -8,7 +8,7 @@ import { TrackerDatabase } from "../backend/database.js";
 import { isOlderLiveCopy, newerLive } from "../src/utils/liveOrder.js";
 import { compactGameState, FEED_FILE, GameStateFeed } from "../companion/GameStateFeed.js";
 import { LivePlayback } from "../src/utils/livePlayback.js";
-import { addSteps, clockText, feedForMatch, feedSteps, gunName, isLower, playbackDelay, playOn, radarKey, RADARS, radarPoint, roundClock, spotAt } from "../src/utils/gameState.js";
+import { addSteps, clockText, feedForMatch, feedShows, feedSteps, gunName, isLower, isNextRound, playbackDelay, playOn, radarKey, RADARS, radarPoint, roundClock, spotAt } from "../src/utils/gameState.js";
 
 const person = (name, team, health, more = {}) => ({ name, team, position: "-100.4, 200.0, 5.0", forward: "0.00, 1.00, 0.00", state: { health, armor: 100, helmet: true, money: 2400 }, weapons: {
   weapon_0: { name: "weapon_knife_t", type: "Knife", state: "holstered" }, weapon_1: { name: "weapon_ak47", type: "Rifle", state: "active" },
@@ -81,7 +81,7 @@ assert.equal(spotAt(addSteps(steps, feedSteps(stepFeed(3000, 9000))), 2500, "ann
 assert.deepEqual(feedSteps(stepFeed(2000, 100, { sentAt: 1900, age: 0, trail: [[400, [[20, 5, 0, 0, 100]]], [200, [0]]] })).map((step) => [step.at, step.spots.get("ann")?.at[0] ?? null]), [[1500, 20], [1700, null], [1900, 100]]);
 const turning = [{ at: 0, spots: new Map([["a", { at: [0, 0, 0], turn: 170 }]]) }, { at: 100, spots: new Map([["a", { at: [0, 0, 0], turn: -170 }]]) }];
 assert.equal(spotAt(turning, 50, "a").turn, 180, "turns the short way round");
-assert.equal(playbackDelay([]), 920); assert.equal(playbackDelay([500, 800, 1000]), 1150); assert.equal(playbackDelay([9000]), 1800);
+assert.equal(playbackDelay([]), 1500); assert.equal(playbackDelay([500, 800, 2000, 700]), 2300, "one long wait counts"); assert.equal(playbackDelay([9000]), 3500);
 
 // A player who runs without stopping, with the waits of a real match at triple speed: the circle never stands still.
 {
@@ -130,13 +130,38 @@ const put = (body, given = headers) => fetch(`${base}/companion/game-state`, { m
     while (dead.length < (play.feed?.number || 0)) { dead.push(now); assert(play.time >= play.feed.sentAt, "health follows the map as well"); }
   }
   assert.equal(seen.length, kills.length, "every kill shows"); assert.equal(dead.length, kills.length);
-  const slow = [...seen].sort((a, b) => a - b).at(-2); assert(slow < 3800, `no kill takes long: ${Math.round(slow)} ms`);
+  const slow = [...seen].sort((a, b) => a - b).at(-2); assert(slow < 4500, `no kill takes long: ${Math.round(slow)} ms`);
   play.hearUpdate({ key: "m", number: 99, isFinal: true }, 1e7); play.tick(1e7 + 100); assert.equal(play.update.number, kills.length, "nor does the final score");
-  play.tick(1e7 + 4001); assert.equal(play.update.number, 99, "a stalled feed does not hold it for long");
+  play.tick(1e7 + 6001); assert.equal(play.update.number, 99, "a stalled feed does not hold it for long");
   play.hearUpdate({ key: "m", number: 100 }, 1e7 + 5000); play.stop(); assert.equal(play.update.number, 100); assert.equal(play.feed, null);
   play.hearUpdate({ key: "m", number: 101 }, 1e7 + 5100); assert.equal(play.update.number, 101, "without the feed nothing waits");
   play.hearFeed({ map: "de_nuke", sentAt: 5, age: 0, players: player(100), receivedAt: 2e7 }); play.hearUpdate({ key: "next", number: 0 }, 2e7 + 10); assert.equal(play.update.key, "next", "another match shows at once");
   console.log(`  kills show ${Math.round(Math.min(...seen))}-${Math.round(Math.max(...seen))} ms after they happen, never before the map`);
+}
+// From a recording: the map froze and leapt, the clock went back, "1 v 2" became "2 v 4", and a won round stayed into the next one.
+{
+  const five = (down = []) => ["a", "b", "c", "d"].map((name) => ({ name, hp: down.includes(name) ? 0 : 100, at: [0, 0, 0], to: null }));
+  const round = (number, victims = [], winnerTeamId = "") => ({ round: { number, winnerTeamId, killFeed: victims.map((victimName) => ({ victimName })) } });
+  const game = (number, phase, down) => ({ round: number, phase, players: five(down) });
+  assert.equal(feedShows(game(5, "live", ["a"]), round(5, ["A"])), true); assert.equal(feedShows(game(5, "live", []), round(5, ["a"])), false, "the kill waits for the map");
+  assert.equal(feedShows(game(5, "live", ["a"]), round(6, ["a"])), false, "down last round is not down in this one"); assert.equal(feedShows(game(5, "over", ["a"]), round(5, ["a"])), false);
+  assert.equal(feedShows(game(5, "live", ["a"]), round(5, ["a"], "team-1")), false, "nor is the round over before the game says so"); assert.equal(feedShows(game(6, "over", ["a"]), round(5, ["a"], "team-1")), true);
+  assert.equal(feedShows(game(5, "live", []), { ...round(5), isFinal: true }), false); assert.equal(feedShows(null, round(5)), false);
+  assert.equal(isNextRound(game(6, "live"), round(5, [], "team-1").round), true); assert.equal(isNextRound(game(6, "over"), round(5, [], "team-1").round), false); assert.equal(isNextRound(game(5, "live"), round(5, [], "team-1").round), false); assert.equal(isNextRound(game(6, "live"), round(5).round), false);
+
+  const play = new LivePlayback(), waits = [700, 800, 2800, 750, 700, 3000, 700, 720]; let sent = 1e6, now = 1e6, still = 0, longest = 0, fastest = 0, before = 0;
+  const hear = () => play.hearFeed({ map: "de_nuke", sentAt: sent, age: 0, endsIn: 100 - (sent - 1e6) / 1000, trail: Array.from({ length: 12 }, (_, index) => [(12 - index) * 250, [[0, 0, 0]]]), players: five().slice(0, 1), receivedAt: now });
+  hear();
+  for (let index = 0; index < 60; index += 1) { const until = now + waits[index % waits.length]; for (; now < until; now += 16) { play.tick(now);
+    if (index < 12) { before = play.time; continue; }
+    const moved = play.time - before; before = play.time; still = moved ? 0 : still + 16; longest = Math.max(longest, still); fastest = Math.max(fastest, moved / 16);
+    assert(moved >= 0, "time never runs back"); } sent = now; hear(); }
+  assert(longest < 100, `pauses of three seconds do not freeze the map: ${longest} ms`); assert(fastest <= 2.01, "and nobody leaps");
+
+  let working = true; const bodies = [], feed = new GameStateFeed({ url: "", relay: () => ({ enabled: true, backendOrigin: "", headers: () => ({}) }), now: () => now, fetcher: async (_, { body }) => { bodies.push(JSON.parse(body)); if (!working) throw new Error("slow"); return { ok: true, json: async () => ({ viewers: 1 }) }; } });
+  feed.token = "x"; const say = async () => { now += 600; feed.accept({ auth: { token: "x" }, map: { name: "de_nuke" }, allplayers: { 1: { name: "a", team: "CT", state: { health: 100 }, position: "1, 2, 3" } } }); await new Promise((resolve) => setImmediate(resolve)); await new Promise((resolve) => setImmediate(resolve)); };
+  await say(); await say(); working = false; await say(); working = true; await say();
+  assert.equal(bodies.length, 4, "after a failed message the next one follows at once"); assert.equal(bodies[3].trail.length, 1, "with the places that were lost");
 }
 const first = async () => {
   const stop = new AbortController(), response = await fetch(`${base}/game-state-events`, { signal: stop.signal });

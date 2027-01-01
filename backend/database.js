@@ -25,6 +25,7 @@ import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
 import { calculateTeamElo } from "../src/utils/teamElo.js";
 import { LAST_CHANCE_ID, LAST_CHANCE_SWAP_MARKER, swapLastChanceTeam } from "./migrations/lastChanceTeamSwap.js";
 import { hasYearTeams, renameStoredTeams } from "./migrations/currentTeamNames.js";
@@ -618,6 +619,8 @@ function matchIdentity(saved, rowId) {
   };
 }
 
+const COMPANION_STORE_MS = 30000;
+
 export class TrackerDatabase {
   constructor(databasePath = makeDatabasePath()) {
     this.databasePath = databasePath;
@@ -697,6 +700,9 @@ export class TrackerDatabase {
       CREATE INDEX IF NOT EXISTS idx_tournaments_active
         ON tournaments(is_active);
 
+      -- Every visit asks when a match last changed. Without this, that reads all of them from the disk.
+      CREATE INDEX IF NOT EXISTS idx_matches_updated ON matches(updated_at);
+
       CREATE INDEX IF NOT EXISTS idx_live_sessions_updated
         ON live_sessions(updated_at DESC);
     `);
@@ -706,12 +712,27 @@ export class TrackerDatabase {
   static openReadOnly(databasePath) {
     const database = Object.create(TrackerDatabase.prototype);
     database.databasePath = databasePath;
+    database.readOnly = true;
     database.db = new DatabaseSync(databasePath, { readOnly: true });
     database.db.exec("PRAGMA busy_timeout = 5000;");
     return database;
   }
 
+  // Once this runs, no request waits for the disk to finish. Without it, or if it stops, the server does it itself as before.
+  checkpointInBackground(everyMs = 2000) {
+    const worker = new Worker(new URL("./checkpointWorker.js", import.meta.url), { workerData: { databasePath: this.databasePath, everyMs } });
+    worker.unref();
+    worker.once("online", () => { if (this.db.isOpen) this.db.exec("PRAGMA wal_autocheckpoint = 4000;"); });
+    worker.once("error", (error) => console.error("Background checkpoints stopped:", error?.message || error));
+    const ended = new Promise((resolve) => worker.once("exit", () => {
+      if (this.db.isOpen) this.db.exec("PRAGMA wal_autocheckpoint = 250;");
+      resolve();
+    }));
+    return () => { worker.ref(); worker.postMessage("stop"); return ended; };
+  }
+
   close() {
+    this.storeCompanionSnapshot();
     this.db.close();
   }
 
@@ -1742,8 +1763,13 @@ export class TrackerDatabase {
   }
 
   getDataQualityIssues() {
-    return this.getCollection('matches').filter(isQuarantinedMatch).map(m=>({id:m.id,matchName:m.matchName,
-      tournamentId:m.tournamentId,tournamentName:m.tournamentName,map:m.map,...m.dataQuality}));
+    const issue=m=>isQuarantinedMatch(m) ? {id:m.id,matchName:m.matchName,
+      tournamentId:m.tournamentId,tournamentName:m.tournamentName,map:m.map,...m.dataQuality} : null;
+    // A read-only copy does not note changes, and is only asked once.
+    if(this.readOnly)return this.getCollection('matches').map(issue).filter(Boolean);
+    const read=cache=>this.readMatches(cache,issue);
+    const found=this.db.isTransaction ? read(null) : this.qualityCache=read(this.qualityCache);
+    return found.list.filter(Boolean);
   }
 
   restoreOriginalSeasonOne(backupSnapshots = [], expectedDigest) {
@@ -3118,9 +3144,11 @@ export class TrackerDatabase {
     return {added,...this.rawLogs.stats()};
   }
 
+  // The companion sends the whole log several times a second. Only the newest one counts, so it is kept in memory
+  // and written now and then: after a restart the companion sends it again.
   setCompanionSnapshot(payload) {
     const now = new Date().toISOString();
-    const previous = this.getSingleton("companionSnapshot") || {};
+    const previous = this.getCompanionSnapshot().snapshot || {};
     const next = {
       ...previous,
       ...payload,
@@ -3131,17 +3159,24 @@ export class TrackerDatabase {
 
     // Archive raw evidence before parsed snapshots can be rejected or replaced.
     if(next.text!==previous.text)this.rawLogs.archive(next.text,next.status?.fileName);
+    this.companion = { snapshot: next, updatedAt: now };
+    if (Date.now() - (this.companionStoredAt || 0) >= COMPANION_STORE_MS) this.storeCompanionSnapshot();
+    return this.companion;
+  }
+
+  storeCompanionSnapshot() {
+    if (!this.companion) return;
+    const { snapshot, updatedAt } = this.companion;
+    this.companionStoredAt = Date.now();
     this.db.prepare(`
       INSERT INTO singletons(key, payload, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
-    `).run("companionSnapshot", json(next), now);
-
-    this.setMeta("companionUpdatedAt", now, now);
-    return { snapshot: next, updatedAt: now };
+    `).run("companionSnapshot", json(snapshot), updatedAt);
+    this.setMeta("companionUpdatedAt", updatedAt, updatedAt);
   }
 
   getCompanionSnapshot() {
-    return {
+    return this.companion || {
       snapshot: this.getSingleton("companionSnapshot"),
       updatedAt: this.getMeta("companionUpdatedAt", null),
     };
@@ -3599,8 +3634,8 @@ export class TrackerDatabase {
       hasCurrentMatch: Boolean(this.getSingleton("currentMatch")),
       hasLiveMatch: Boolean(this.getSingleton("liveMatch")),
       liveSessions: count("live_sessions"),
-      hasCompanionRelay: Boolean(this.getSingleton("companionSnapshot")),
-      companionUpdatedAt: this.getMeta("companionUpdatedAt", null),
+      hasCompanionRelay: Boolean(this.getCompanionSnapshot().snapshot),
+      companionUpdatedAt: this.getCompanionSnapshot().updatedAt,
       stateRevision: this.getStateRevision(),
       lastSyncedAt: this.getMeta("lastSyncedAt", null),
       liveMatchUpdatedAt: this.getMeta("liveMatchUpdatedAt", null),

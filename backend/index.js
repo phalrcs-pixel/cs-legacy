@@ -201,9 +201,12 @@ if (staticDir) console.log(`Website:  ${staticDir}`);
 if (publicSiteUrl) console.log(`Public:   ${publicSiteUrl}`);
 console.log("Press Ctrl+C to stop.\n");
 
+const stopCheckpoints = database.checkpointInBackground();
+
 async function shutdown() {
   await api.close();
   backupManager.stop();
+  await stopCheckpoints();
   database.close();
   process.exit(0);
 }
