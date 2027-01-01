@@ -11,7 +11,7 @@
   /* Score. */
   & .lv-top { --ct: #6bb1ee; --t: #e8b64a; margin-top: 6px; padding: 18px 28px 12px; border-radius: 22px; }
   & .lv-top::before { background: linear-gradient(0deg, rgb(12 13 16 / .9), rgb(12 13 16 / .62)); }
-  & .lv-top h1 { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0 28px; position: relative; font: inherit; }
+  & .lv-top h1 { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0 28px; position: relative; width: 100%; max-width: none; font: inherit; }
   & .lv-side { display: flex; align-items: center; gap: 16px; min-width: 0; grid-row: 1; } & .lv-side:nth-child(2) { grid-column: 3; flex-direction: row-reverse; text-align: right; } & .lv-middle { grid-area: 1 / 2; }
   & .lv-side .team-tag { flex: none; width: 76px; height: 76px; font-size: 24px; }
   & .lv-side strong { min-width: 0; font: 750 clamp(20px, 2.3vw, 30px)/1.05 var(--display); letter-spacing: -.025em; overflow-wrap: anywhere; }
@@ -20,7 +20,7 @@
   & .lv-side.is-winner b { color: var(--accent); } & .lv-side.is-loser { color: var(--lose); }
   & .lv-middle { display: grid; justify-items: center; gap: 4px; text-align: center; } & .lv-middle strong { font: 700 20px/1.1 var(--display); } & .lv-middle span { color: var(--soft); font-size: 15px; white-space: nowrap; }
   & .lv-middle em { font-style: normal; font-size: 15px; font-weight: 700; } & em.is-live { display: flex; align-items: center; gap: 7px; color: var(--red); } & em.is-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-  & .lv-where { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; position: relative; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+  & .lv-where { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; position: relative; width: 100%; max-width: none; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
 
   /* Maps of the series, and the odds. */
   & .lv-maps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }

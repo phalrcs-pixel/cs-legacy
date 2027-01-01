@@ -230,7 +230,7 @@ export default function LiveBoard({ match, round, sessionId = "", scores: given 
 
   return (
     <div className="lv">
-      <header className="lv-top on-photo">
+      <div className="lv-top on-photo">
         <MapPhoto map={match.map} small={false} />
         <h1>
           {match.teams.map((team, side) => <span key={team.id} className={`lv-side ${winner ? (winner === team.name ? "is-winner" : "is-loser") : ""}`}>
@@ -245,7 +245,7 @@ export default function LiveBoard({ match, round, sessionId = "", scores: given 
           </span>
         </h1>
         <p className="lv-where"><span><LinkedText>{series?.tournamentName ? [series.tournamentName, series.stage].filter(Boolean).join(", ") : match.matchName || names.join(" vs ")}</LinkedText></span>{status && <span role="status">{status}</span>}</p>
-      </header>
+      </div>
       <MapList match={match} series={series} scores={scores} isFinal={isFinal} />
       {chances && <div className="lv-chances">
         <Odds label="To win this map" chance={chances.map} teams={names} />
