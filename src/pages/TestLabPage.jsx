@@ -1,6 +1,7 @@
 import TeamOption from "../components/TeamOption.jsx";
 import { isTeamPlayable, teamRoster } from "../utils/rosterCompleteness.js";
 import BotConsoleCommands from "../components/BotConsoleCommands.jsx";
+import { createGameLaunch } from "../utils/automaticMatches.js";
 import { AdminHead } from "../site/adminParts.jsx";
 import { useMemo, useState } from "react";
 import { buildTestLabPlayerStats } from "../utils/testLabStats.js";
@@ -217,10 +218,11 @@ function TestLabPage({
     if (teams.some((team) => !team || !isTeamPlayable(team, playerDatabase))) return null;
     return {
       hostTimescale,
+      map: nextMap,
       teams: teams.map((team, index) => ({ id: `team-${index + 1}`, name: team.name })),
       players: teams.flatMap((team, index) => teamRoster(team, playerDatabase).map((player) => ({ name: player.name, teamId: `team-${index + 1}` }))),
     };
-  }, [activeSeries?.team1Id, activeSeries?.team2Id, teamDatabase, playerDatabase, hostTimescale]);
+  }, [activeSeries?.team1Id, activeSeries?.team2Id, teamDatabase, playerDatabase, hostTimescale, nextMap]);
 
   const selectedTeam1 = useMemo(
     () => teamDatabase.find((team) => team.id === team1Id),
@@ -389,6 +391,9 @@ function TestLabPage({
               >
                 <span>Start Test Match {completedCount + 1}</span>
                 <span>›</span>
+              </button>
+              <button type="button" className="auto-match-launch" onClick={() => startNextTestMatch(nextMap, hostTimescale, createGameLaunch(teamOneSide))}>
+                Start and load it in the game
               </button>
             </section>
           )}

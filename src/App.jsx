@@ -60,6 +60,8 @@ import {
   normalizeFullBackup,
 } from "./utils/dataPortability";
 import { lastPlayedSpeed } from "./utils/csConsoleSetup.js";
+import { createGameLaunch, nextPlayableSeries } from "./utils/automaticMatches.js";
+import { AutomaticMatchesControl, NextMatchCountdown } from "./components/AutomaticMatches.jsx";
 import { useBackendSync } from "./hooks/useBackendSync";
 import { getBackendItem } from "./services/backendClient.js";
 import { calculateTeamElo, getUpsetLevelFromRatings } from "./utils/teamElo.js";
@@ -567,6 +569,9 @@ function App({ hostedBootstrap = null, onSignOut = null }) {
   const [lastSavedAt, setLastSavedAt] = useState(
     savedMatchOnLoad?.savedAt || ""
   );
+
+  const [autoMatches, setAutoMatches] = useState(() => sessionStorage.getItem("csmtAutomaticMatches") === "on");
+  const [autoMatchesMessage, setAutoMatchesMessage] = useState("");
 
   const [hasSavedMatch, setHasSavedMatch] = useState(
     () => Boolean(savedMatchOnLoad?.match) || localStorage.getItem("savedCounterStrikeMatch") !== null
@@ -1702,7 +1707,7 @@ function startTestSeries({ team1Id, team2Id, totalGames = 5 }) {
   });
 }
 
-function startNextTestMatch(mapName, hostTimescale = 1) {
+function startNextTestMatch(mapName, hostTimescale = 1, gameLaunch = null) {
   const series = testLab?.activeSeries;
   if (!series) {
     window.alert("Create a test series first.");
@@ -1761,6 +1766,7 @@ function startNextTestMatch(mapName, hostTimescale = 1) {
     testGameNumber: gameNumber,
     testTotalGames: series.totalGames,
     liveSessionToken: crypto.randomUUID(),
+    ...(gameLaunch ? { gameLaunch } : {}),
     matchName:
       `TEST LAB - ${team1.name} vs ${team2.name} - ` +
       `Game ${gameNumber} of ${series.totalGames}`,
@@ -1958,7 +1964,7 @@ function updateTournamentSeriesVeto(seriesId, veto) {
   );
 }
 
-function startTournamentMatch(refOrRoundIndex, legacyMatchIndex, directToTracker = false) {
+function startTournamentMatch(refOrRoundIndex, legacyMatchIndex, directToTracker = false, gameLaunch = null) {
   if (!tournament) return;
 
   const requestedRef =
@@ -2126,6 +2132,7 @@ function startTournamentMatch(refOrRoundIndex, legacyMatchIndex, directToTracker
     // reaches New Match. This prevents the browser and desktop companion from
     // independently observing two session IDs during the handoff.
     liveSessionToken: crypto.randomUUID(),
+    ...(gameLaunch ? { gameLaunch } : {}),
     matchName:
       `${tournament.name} - ` +
       `${stageName} - ` +
@@ -2222,6 +2229,7 @@ function startTournamentMatch(refOrRoundIndex, legacyMatchIndex, directToTracker
   });
 
   setPage(directToTracker ? "live-match" : "new-match");
+  return true;
 }
 
 function updateTournamentFromMatch(
@@ -2488,8 +2496,9 @@ function finishMatch() {
 
   const mvpName = getMatchMvpName(match);
 
+  const { gameLaunch: _gameLaunch, ...playedMatch } = match;
   const matchWithProfileMetadata = {
-    ...match,
+    ...playedMatch,
     players:(match.players || []).map(player => {
       const profile=match.botProfileSnapshot?.profiles?.[String(player.name || '').trim().toLowerCase()];
       return profile ? {...player,botTier:profile.tier,botRole:profile.role,botConfigSignature:profile.configSignature} : player;
@@ -3238,8 +3247,24 @@ function viewTournamentStats(savedTournament) {
     },
   };
 
+  // Automatic matches: after a result is saved, the next series starts in the game.
+  const nextSeries = autoMatches ? nextPlayableSeries(tournament) : null;
+  const matchOpen = hasSavedMatch || page === "live-match" || page === "new-match";
+  const changeAutoMatches = (on, message = "") => {
+    // Only for this tab, so opening Admin another day never starts a match.
+    sessionStorage.setItem("csmtAutomaticMatches", on ? "on" : "off");
+    setAutoMatches(on);
+    setAutoMatchesMessage(message);
+  };
+  const startAutomaticMatch = () => {
+    if (!startTournamentMatch(nextSeries.ref, undefined, true, createGameLaunch())) {
+      changeAutoMatches(false, `${nextSeries.series.team1.name} vs ${nextSeries.series.team2.name} could not start, so automatic matches are paused.`);
+    }
+  };
+
   return (
     <main className="app public-portal-app admin-app-v24">
+      {nextSeries && !matchOpen && <NextMatchCountdown next={nextSeries} ready={backendSync.status.state === "synced"} onStart={startAutomaticMatch} onPause={(problem) => changeAutoMatches(false, problem)} />}
       <SyncWarning status={backendSync.status} enabled={backendSync.enabled} />
       <nav className="site-nav" aria-label="Admin navigation">
         <button className="site-mark" type="button" onClick={() => openPage("home")}>CS <b>Legacy</b> <span>Admin</span></button>
@@ -3331,6 +3356,7 @@ function viewTournamentStats(savedTournament) {
     }}
     deleteCurrentRound={deleteCurrentRound}
     applyCsgoLogSnapshot={applyCsgoLogSnapshot}
+    onLaunchInGame={() => setMatch((previous) => ({ ...previous, gameLaunch: createGameLaunch(previous.gameLaunch?.teamOneSide) }))}
     backendSync={backendSync}
   />
 )}
@@ -3483,6 +3509,7 @@ setSummaryBackPage={
 
 {page === "tournament" && (
 <TournamentPage
+  automaticMatches={<AutomaticMatchesControl on={autoMatches} message={autoMatchesMessage} onChange={changeAutoMatches} />}
   tournament={tournament}
   setTournament={setTournament}
   resetTournament={resetTournament}

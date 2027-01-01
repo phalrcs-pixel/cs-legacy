@@ -21,6 +21,7 @@ export default function useCsgoLogTracker({
   const [pathSource, setPathSource] = useState("");
   const [lastUpdatedAt, setLastUpdatedAt] = useState("");
   const [localReaderAvailable, setLocalReaderAvailable] = useState(false);
+  const [gameControl, setGameControl] = useState(null);
   const [paused, setPaused] = useState(false);
   const [gameOverDetected, setGameOverDetected] = useState(false);
   const [updateVersion, setUpdateVersion] = useState(0);
@@ -47,10 +48,15 @@ export default function useCsgoLogTracker({
   const fileFingerprintRef = useRef("");
   const trackedGameOverFileRef = useRef("");
   const gameOverArmedRef = useRef(false);
+  const gameOverSeenRef = useRef(false);
 
   useEffect(() => {
     matchRef.current = match;
   }, [match]);
+
+  useEffect(() => {
+    gameOverSeenRef.current = false;
+  }, [match.liveSessionToken]);
 
   useEffect(() => {
     applySnapshotRef.current = applySnapshot;
@@ -65,6 +71,7 @@ export default function useCsgoLogTracker({
     setLogDir(serverStatus?.logDir || "");
     setPathSource(serverStatus?.pathSource || "");
     setFileName(serverStatus?.fileName || "");
+    setGameControl((serverStatus?.serviceAvailable && serverStatus.gameControl) || null);
     if (serverStatus?.companion) {
       setCompanionInfo(serverStatus.companion);
     }
@@ -84,6 +91,11 @@ export default function useCsgoLogTracker({
       applyingRef.current = true;
       const payload = await getCsgoLogSnapshot();
       updateServerStatus(payload);
+
+      // A new map that loads before the finished match is saved must not replace it.
+      if (!force && gameOverSeenRef.current && payload.fileName !== trackedGameOverFileRef.current) {
+        return;
+      }
 
       const fingerprint = [
         payload.fileName,
@@ -140,6 +152,7 @@ export default function useCsgoLogTracker({
       if (payload.fileName !== trackedGameOverFileRef.current) {
         trackedGameOverFileRef.current = payload.fileName || "";
         gameOverArmedRef.current = false;
+        gameOverSeenRef.current = false;
         setGameOverDetected(false);
       }
 
@@ -149,8 +162,10 @@ export default function useCsgoLogTracker({
       // tracker match that happens to use the same roster.
       if (!snapshot.gameOver) {
         gameOverArmedRef.current = true;
+        gameOverSeenRef.current = false;
         setGameOverDetected(false);
       } else if (gameOverArmedRef.current) {
+        gameOverSeenRef.current = true;
         setGameOverDetected(true);
       }
 
@@ -421,6 +436,7 @@ export default function useCsgoLogTracker({
     gameOverDetected,
     updateVersion,
     localReaderAvailable,
+    gameControl,
     paused,
     companionInfo,
     connectionMode: csgoClientConnection.mode,

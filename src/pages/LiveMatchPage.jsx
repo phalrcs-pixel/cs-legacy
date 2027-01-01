@@ -1,3 +1,4 @@
+import { GameLaunchStatus } from "../components/AutomaticMatches.jsx";
 import "../site/admin.css";
 import { PlayerFace, TeamTag } from "../site/parts.jsx";
 import { ScoreHero } from "../site/matchParts.jsx";
@@ -32,6 +33,7 @@ function LiveMatchPage({
   finishMatch,
   openStats,
   applyCsgoLogSnapshot,
+  onLaunchInGame,
   backendSync,
 }) {
   const [openAdvancedPlayerId, setOpenAdvancedPlayerId] = useState(null);
@@ -450,6 +452,8 @@ function LiveMatchPage({
         <span>{match.matchName || "Live match"}</span><span>{match.map || "Map not selected"}</span>
       </ScoreHero>
       </div>
+
+      <GameLaunchStatus launch={match.gameLaunch} control={logTracker.gameControl} started={match.rounds.some((round) => round.winnerTeamId)} onLaunch={onLaunchInGame} />
 
       {plannedStartingSides?.ctStartTeamName && (
         <section className={`live-starting-sides-v215 ${startingSideMismatch ? "mismatch" : ""}`}>

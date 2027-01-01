@@ -48,6 +48,10 @@ function render(next) {
     : "No sync token is saved yet.";
   el("openAdmin").disabled = !next.settings?.backendUrl;
   el("autoStart").checked = Boolean(next.autoStart);
+  el("gameControl").checked = Boolean(next.game?.enabled);
+  el("gameControl").disabled = !next.runtimeReady;
+  el("copyLaunchOptions").disabled = !next.runtimeReady;
+  el("gameState").textContent = next.game?.message || "";
   const startup = el("startupError");
   if (next.startupError) {
     startup.textContent = next.startupError;
@@ -85,6 +89,12 @@ el("saveCloud").addEventListener("click", async () => {
 });
 el("chooseFolder").addEventListener("click", async () => render(await window.companion.chooseLogFolder()));
 el("clearFolder").addEventListener("click", async () => render(await window.companion.clearLogFolder()));
+el("gameControl").addEventListener("change", async (event) => render(await window.companion.setGameControl(event.target.checked)));
+el("copyLaunchOptions").addEventListener("click", async (event) => {
+  await window.companion.copyLaunchOptions();
+  event.target.textContent = "Copied";
+  setTimeout(() => { event.target.textContent = "Copy Launch Options"; }, 2000);
+});
 el("openAdmin").addEventListener("click", () => window.companion.openAdmin());
 el("autoStart").addEventListener("change", async (event) => {
   event.target.checked = await window.companion.setAutoStart(event.target.checked);

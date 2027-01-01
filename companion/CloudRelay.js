@@ -71,8 +71,10 @@ export class CloudRelay {
     syncToken,
     heartbeatMs = DEFAULT_HEARTBEAT_MS,
     queuePath = "",
+    gameControl = null,
   }) {
     this.service = service;
+    this.gameControl = gameControl;
     this.backendOrigin = cleanOrigin(backendUrl);
     this.syncToken = String(syncToken || "").trim();
     this.heartbeatMs = heartbeatMs;
@@ -219,6 +221,7 @@ export class CloudRelay {
       try {
         config = await this.getMatchConfig();
         this.cachedMatchConfig = config || this.cachedMatchConfig;
+        this.gameControl?.handleMatchConfig(config);
       } catch (error) {
         config = this.cachedMatchConfig;
         if (!config) throw error;
@@ -240,7 +243,7 @@ export class CloudRelay {
         kind: "cs-match-tracker-companion-snapshot",
         version: 3,
         sentAt: new Date().toISOString(),
-        status,
+        status: this.gameControl ? { ...status, gameControl: this.gameControl.getStatus() } : status,
         fileSignature,
         ...(text !== undefined ? { text } : {}),
         ...(parsed || {}),

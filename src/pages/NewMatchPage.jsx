@@ -5,6 +5,7 @@ import TeamOption from "../components/TeamOption.jsx";
 import { shortLineups } from "../utils/rosterCompleteness.js";
 import BotConsoleCommands from "../components/BotConsoleCommands.jsx";
 import { getPlannedTeamOneSide } from "../utils/csConsoleSetup.js";
+import { createGameLaunch } from "../utils/automaticMatches.js";
 
 const csMaps = [
   "Ancient",
@@ -374,6 +375,21 @@ return (
     >
       <span>Start Match</span>
       <span>›</span>
+    </button>
+    <button
+      type="button"
+      className="auto-match-launch"
+      onClick={() => {
+        setMatch((previousMatch) => ({
+          ...previousMatch,
+          liveSessionToken: previousMatch.liveSessionToken || crypto.randomUUID(),
+          gameLaunch: createGameLaunch(teamOneSide),
+        }));
+        setPage("live-match");
+      }}
+      disabled={!match.map || short.length > 0}
+    >
+      Start and load it in the game
     </button>
 
     {short.map((team) => (

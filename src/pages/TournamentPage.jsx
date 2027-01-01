@@ -1,3 +1,4 @@
+import { playableSeries } from "../utils/automaticMatches.js";
 import { isTeamPlayable, tournamentLineup } from "../utils/rosterCompleteness.js";
 import { AdminHead, AdminTools } from "../site/adminParts.jsx";
 import { tournamentTierLabel } from "../utils/tournamentTier.js";
@@ -231,18 +232,15 @@ function GroupStage({
 }
 
 // What only the admin can do with the current event: start the next maps, or begin a new one.
-function TournamentControls({ tournament, playerDatabase, matchHistory, startTournamentMatch, resetTournament, saved = false }) {
+function TournamentControls({ automaticMatches = null, tournament, playerDatabase, matchHistory, startTournamentMatch, resetTournament, saved = false }) {
   const [showAll, setShowAll] = useState(false);
   // Asked on the page: some phone browsers block window.confirm, and the button then did nothing.
   const [asking, setAsking] = useState(false);
   const seeds = seedsOf(tournament);
-  const ready = [
-    ...(tournament.groupStage?.groups || []).flatMap((group) => (group.matches || []).map((series) => ({ series, stage: group.name, ref: { stageType: "group", groupId: group.id, matchId: series.id } }))),
-    ...(tournament.rounds || []).flatMap((round, roundIndex) => (round.matches || []).map((series, matchIndex) => ({ series, stage: round.name, ref: { stageType: "bracket", matchId: series.id, roundIndex, matchIndex } }))),
-  ].filter(({ series }) => series.team1 && series.team2 && !series.winner && series.status !== "Completed" && (series.games || []).length < (series.bestOf || 3))
-    .sort((a, b) => (b.series.status === "In Progress") - (a.series.status === "In Progress"));
+  const ready = playableSeries(tournament);
   return (
     <AdminTools title={ready.length ? "Ready to play" : "Tournament controls"}>
+      {ready.length > 0 && automaticMatches}
       {ready.length > 0 && <ol className="ctl-list">{(showAll ? ready : ready.slice(0, 4)).map(({ series, stage, ref }) => {
         const played = (series.games || []).length;
         return <li key={`${stage}-${series.id}`}>
@@ -317,6 +315,7 @@ function PublicTournament({ tournament, matchHistory, setPage, backPage, onOpenS
 }
 
 function TournamentPage({
+  automaticMatches = null,
   tournament,
   setTournament,
   resetTournament,
@@ -345,7 +344,7 @@ function TournamentPage({
       <button type="button" className="site-button" onClick={() => setPage("tournament-history")}>See past tournaments</button>
     </div>
   );
-  if (publicSite && tournament) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} controls={readOnly ? null : <><TournamentControls saved={tournament.status === "Completed" && tournamentHistory.some((event) => event.id === tournament.id)} tournament={tournament} playerDatabase={playerDatabase} matchHistory={matchHistory} startTournamentMatch={startTournamentMatch} resetTournament={resetTournament} /><InviteMixes seasonStore={seasonStore} setSeasonStore={setSeasonStore} tournamentHistory={tournamentHistory} /></>} openSeries={(series, roundName, matchIndex, sourceRef) => {
+  if (publicSite && tournament) return <PublicTournament {...{ tournament, matchHistory, setPage, backPage, onOpenStats, seasonStore }} controls={readOnly ? null : <><TournamentControls automaticMatches={automaticMatches} saved={tournament.status === "Completed" && tournamentHistory.some((event) => event.id === tournament.id)} tournament={tournament} playerDatabase={playerDatabase} matchHistory={matchHistory} startTournamentMatch={startTournamentMatch} resetTournament={resetTournament} /><InviteMixes seasonStore={seasonStore} setSeasonStore={setSeasonStore} tournamentHistory={tournamentHistory} /></>} openSeries={(series, roundName, matchIndex, sourceRef) => {
     setSelectedSeries({ ...series, tournamentId: tournament.id, tournamentName: tournament.name, roundName, matchNumber: matchIndex + 1, sourceRef });
     setSeriesDetailsBackPage("tournament");
     setPage("series-details");

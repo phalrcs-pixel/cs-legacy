@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld("companion", {
   saveCloud: (settings) => ipcRenderer.invoke("companion:save-cloud", settings),
   chooseLogFolder: () => ipcRenderer.invoke("companion:choose-log-folder"),
   clearLogFolder: () => ipcRenderer.invoke("companion:clear-log-folder"),
+  setGameControl: (enabled) => ipcRenderer.invoke("companion:set-game-control", enabled),
+  copyLaunchOptions: () => ipcRenderer.invoke("companion:copy-launch-options"),
   openAdmin: () => ipcRenderer.invoke("companion:open-admin"),
   getAutoStart: () => ipcRenderer.invoke("companion:get-auto-start"),
   setAutoStart: (enabled) => ipcRenderer.invoke("companion:set-auto-start", enabled),

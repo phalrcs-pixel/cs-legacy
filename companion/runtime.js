@@ -5,6 +5,7 @@ import path from "node:path";
 import { CsgoLogService } from "./CsgoLogService.js";
 import { createCsgoApiHandler } from "./httpApi.js";
 import { CloudRelay } from "./CloudRelay.js";
+import { GameControl } from "./GameControl.js";
 import { CSGO_SERVICE_MODES } from "../shared/csgoProtocol.js";
 
 export function getCompanionPaths() {
@@ -13,6 +14,7 @@ export function getCompanionPaths() {
     settingsDir,
     companionSettingsPath: path.join(settingsDir, "companion.json"),
     cloudSettingsPath: path.join(settingsDir, "cloud.json"),
+    gameControlPath: path.join(settingsDir, "game-control.json"),
     pendingSnapshotPath: path.join(settingsDir, "pending-cloud-snapshot.json"),
   };
 }
@@ -59,7 +61,8 @@ export async function startCompanionRuntime({
   });
   const server = http.createServer((req, res) => apiHandler(req, res));
 
-  let cloudRelay = new CloudRelay({ service, backendUrl, syncToken, queuePath: paths.pendingSnapshotPath });
+  const gameControl = new GameControl({ service, settingsPath: paths.gameControlPath });
+  let cloudRelay = new CloudRelay({ service, backendUrl, syncToken, queuePath: paths.pendingSnapshotPath, gameControl });
   service.start();
   cloudRelay.start();
 
@@ -84,6 +87,7 @@ export async function startCompanionRuntime({
     port,
     paths,
     service,
+    gameControl,
     get cloudRelay() {
       return cloudRelay;
     },
@@ -92,6 +96,7 @@ export async function startCompanionRuntime({
         localUrl: `http://${host}:${port}`,
         log: service.getStatus(),
         cloud: cloudRelay.getStatus(),
+        game: gameControl.getStatus(),
       };
     },
     updateCloud({ backendUrl: nextBackendUrl, syncToken: nextSyncToken }) {
@@ -101,6 +106,7 @@ export async function startCompanionRuntime({
         backendUrl: nextBackendUrl,
         syncToken: nextSyncToken,
         queuePath: paths.pendingSnapshotPath,
+        gameControl,
       });
       cloudRelay.start();
       return cloudRelay.getStatus();
@@ -109,6 +115,7 @@ export async function startCompanionRuntime({
       if (closed) return;
       closed = true;
       cloudRelay.stop();
+      gameControl.stop();
       service.stop();
       if (!server.listening) return;
       await new Promise((resolve) => server.close(resolve));

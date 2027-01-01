@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -75,6 +75,7 @@ function publicState() {
       lastSuccessAt: "",
       lastError: "",
     },
+    game: status.game || { enabled: false, state: "idle", message: "" },
     settings: {
       backendUrl: cloudSettings.backendUrl || "",
       hasSyncToken: Boolean(cloudSettings.syncToken),
@@ -226,6 +227,18 @@ ipcMain.handle("companion:clear-log-folder", () => {
   runtime.service.clearSavedLogDir();
   broadcastState();
   return publicState();
+});
+ipcMain.handle("companion:set-game-control", (_event, enabled) => {
+  if (!runtime) throw new Error("The companion runtime is not ready yet.");
+  runtime.gameControl.setEnabled(enabled);
+  broadcastState();
+  return publicState();
+});
+ipcMain.handle("companion:copy-launch-options", () => {
+  if (!runtime) throw new Error("The companion runtime is not ready yet.");
+  // Saved first, so the game and the companion keep using the same password.
+  runtime.gameControl.save();
+  clipboard.writeText(runtime.gameControl.launchOptions);
 });
 ipcMain.handle("companion:open-admin", openAdmin);
 ipcMain.handle("companion:get-auto-start", () => app.getLoginItemSettings().openAtLogin);
