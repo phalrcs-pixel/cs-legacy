@@ -7,6 +7,7 @@ import { createBackendServer } from "../backend/httpApi.js";
 import { TrackerDatabase } from "../backend/database.js";
 import { isOlderLiveCopy, newerLive } from "../src/utils/liveOrder.js";
 import { compactGameState, FEED_FILE, GameStateFeed } from "../companion/GameStateFeed.js";
+import { LivePlayback } from "../src/utils/livePlayback.js";
 import { addSteps, clockText, feedForMatch, feedSteps, gunName, isLower, playbackDelay, playOn, radarKey, RADARS, radarPoint, roundClock, spotAt } from "../src/utils/gameState.js";
 
 const person = (name, team, health, more = {}) => ({ name, team, position: "-100.4, 200.0, 5.0", forward: "0.00, 1.00, 0.00", state: { health, armor: 100, helmet: true, money: 2400 }, weapons: {
@@ -108,6 +109,35 @@ await server.listen();
 const base = `http://127.0.0.1:${server.server.address().port}/api/v1`;
 const headers = { "Content-Type": "application/json", "X-CSMT-Sync-Token": "feed-test-token" };
 const put = (body, given = headers) => fetch(`${base}/companion/game-state`, { method: "PUT", headers: given, body: JSON.stringify(body) });
+// The whole page follows the map: a kill or a score never shows before the circles have reached it.
+{
+  const gaps = [780, 640, 1010, 820, 560, 1300, 790, 930, 700, 1120, 850, 610], clockGap = 1e9, play = new LivePlayback();
+  const player = (hp) => [{ name: "s1mple", hp, at: [0, 0, 0], to: null }], kills = [], mail = [];
+  let sent = 4000;
+  for (let index = 0; index < 120; index += 1) {
+    sent += gaps[index % gaps.length];
+    const happened = sent - 200, kill = index % 4 === 3;
+    mail.push({ arrives: sent + 60 + (index % 5) * 20, feed: { map: "de_nuke", sentAt: sent + clockGap, age: 0, number: kills.length + (kill ? 1 : 0), players: player(kill ? 0 : 100) } });
+    if (kill) { kills.push({ happened, log: happened + 150 + (index % 7) * 150 }); mail.push({ arrives: kills.at(-1).log, update: { key: "m", number: kills.length } }); }
+  }
+  mail.sort((a, b) => a.arrives - b.arrives);
+  play.hearUpdate({ key: "m", number: 0 }, 0);
+  const seen = [], dead = [];
+  for (let now = 3500; now < sent + 6000; now += 16) {
+    while (mail.length && mail[0].arrives <= now) { const next = mail.shift(); if (next.feed) play.hearFeed({ ...next.feed, receivedAt: next.arrives }); else play.hearUpdate(next.update, next.arrives); }
+    play.tick(now);
+    while (seen.length < play.update.number) { const kill = kills[seen.length]; seen.push(now - kill.happened); assert(play.time - clockGap >= kill.happened, `kill ${seen.length} showed ${Math.round(kill.happened - play.time + clockGap)} ms before the map`); assert((play.feed?.number || 0) >= seen.length, "nor before the health shows it"); }
+    while (dead.length < (play.feed?.number || 0)) { dead.push(now); assert(play.time >= play.feed.sentAt, "health follows the map as well"); }
+  }
+  assert.equal(seen.length, kills.length, "every kill shows"); assert.equal(dead.length, kills.length);
+  const slow = [...seen].sort((a, b) => a - b).at(-2); assert(slow < 3800, `no kill takes long: ${Math.round(slow)} ms`);
+  play.hearUpdate({ key: "m", number: 99, isFinal: true }, 1e7); play.tick(1e7 + 100); assert.equal(play.update.number, kills.length, "nor does the final score");
+  play.tick(1e7 + 4001); assert.equal(play.update.number, 99, "a stalled feed does not hold it for long");
+  play.hearUpdate({ key: "m", number: 100 }, 1e7 + 5000); play.stop(); assert.equal(play.update.number, 100); assert.equal(play.feed, null);
+  play.hearUpdate({ key: "m", number: 101 }, 1e7 + 5100); assert.equal(play.update.number, 101, "without the feed nothing waits");
+  play.hearFeed({ map: "de_nuke", sentAt: 5, age: 0, players: player(100), receivedAt: 2e7 }); play.hearUpdate({ key: "next", number: 0 }, 2e7 + 10); assert.equal(play.update.key, "next", "another match shows at once");
+  console.log(`  kills show ${Math.round(Math.min(...seen))}-${Math.round(Math.max(...seen))} ms after they happen, never before the map`);
+}
 const first = async () => {
   const stop = new AbortController(), response = await fetch(`${base}/game-state-events`, { signal: stop.signal });
   const { value } = await response.body.getReader().read(); stop.abort();
