@@ -16,7 +16,7 @@ import {
 } from "../shared/csgoProtocol.js";
 import { sameLiveMatchIdentity } from "../shared/statEngine/liveMatchIdentity.js";
 import { packData } from "../src/utils/packedData.js";
-import { savedMatchLog } from "../src/utils/matchDataQuality.js";
+import { repeatsSavedMap, savedMatchLog } from "../src/utils/matchDataQuality.js";
 import { buildLiveSeries, liveTournament } from "../src/utils/liveSeries.js";
 import {
   bindCompanionLiveMatchToActiveSession,
@@ -815,8 +815,12 @@ export function createBackendServer({
         const incomingParsedLive = payload?.parsedLiveMatch || null;
         let binding = bindCompanionLiveMatchToActiveSession(activeLive, incomingParsedLive);
         // Right after a series map is saved, the newest log is still that map. It is not an error.
+        // Reading the history is slow, so a log that is not over is only compared when the score jumps.
+        const wonRounds = (live) => (live?.match?.rounds || []).filter((round) => round.winnerTeamId).length;
         const finishedLog = binding.accepted && binding.liveMatch?.match?.logTracking;
-        if (finishedLog?.gameOver && savedMatchLog(finishedLog, finishedLog.fileName, database.getCollection("matches"), binding.liveMatch.sessionId)) {
+        if (finishedLog && (finishedLog.gameOver
+          ? savedMatchLog(finishedLog, finishedLog.fileName, database.getCollection("matches"), binding.liveMatch.sessionId)
+          : wonRounds(binding.liveMatch) > wonRounds(activeLive) + 1 && repeatsSavedMap(binding.liveMatch, database.getCollection("matches")))) {
           binding = { ...binding, accepted: false, reason: "log-of-saved-match" };
         }
         const boundParsedLive = binding.liveMatch;

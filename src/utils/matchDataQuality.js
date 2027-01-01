@@ -70,6 +70,15 @@ export function savedMatchLog(snapshot, fileName, history, sessionId) {
     ![saved.id,saved.match.liveSessionToken].map(String).includes(String(sessionId || '')) &&
     key(saved.match.logTracking.fileName,saved.match.logTracking.gameOverDetails)===wanted) || null;
 }
+// The companion reads the last map's log once more before the next one exists, and for the new match it is "not over" yet.
+// The same file with the same rounds is still that saved map.
+export function repeatsSavedMap(liveMatch, history) {
+  const match=liveMatch?.match, log=match?.logTracking, rounds=value=>(value?.rounds || []).filter(round=>round.winnerTeamId).map(round=>round.winnerTeamId).join();
+  const played=rounds(match);
+  if(!log?.fileName || !played)return false;
+  return (history || []).some(saved=>saved?.match?.logTracking?.fileName===log.fileName &&
+    ![saved.id,saved.match.liveSessionToken].map(String).includes(String(liveMatch.sessionId || '')) && rounds(saved.match)===played);
+}
 export function reusedCompletedLog(match, history, sessionId) {
   const key=completedLogIdentity(match);
   return key && history.find(saved=>String(saved.id)!==String(sessionId) &&

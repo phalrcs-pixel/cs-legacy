@@ -286,7 +286,7 @@ fs.rmSync(root, { recursive: true, force: true });
 // Maps of one series share a roster: the finished log of map 1 must not become map 2.
 {
   const { createBackendServer } = await import("../backend/httpApi.js");
-  const { savedMatchLog } = await import("../src/utils/matchDataQuality.js");
+  const { repeatsSavedMap, savedMatchLog } = await import("../src/utils/matchDataQuality.js");
   const teams = [{ id: "team-1", name: "A" }, { id: "team-2", name: "B" }];
   const players = Array.from({ length: 10 }, (_, index) => ({ id: `p${index}`, name: `Player${index}`, teamId: index < 5 ? "team-1" : "team-2" }));
   const rounds = [{ number: 1, winnerTeamId: "team-1", killFeed: [{ killerName: "Player0", victimName: "Player5" }] }];
@@ -315,6 +315,13 @@ fs.rmSync(root, { recursive: true, force: true });
   assert.equal(db.getLiveMatch().liveMatch.match.rounds.length, 0, "map 2 stays at 0-0");
   assert.equal(db.getLiveMatch().liveMatch.match.gameLaunch.id, "launch-2", "the request to load map 2 is still there");
   assert.equal(db.getCollection("matches").length, 1);
+  // The companion can also send it as "not over yet".
+  const long = Array.from({ length: 19 }, (_, index) => ({ number: index + 1, winnerTeamId: index < 3 ? "team-1" : "team-2", killFeed: rounds[0].killFeed }));
+  db.applyStateDelta({ collections: { matches: { upsert: [{ id: "map-1", team1Name: "A", team2Name: "B", team1Score: 3, team2Score: 16, map: "Nuke", completedAt: "2027-01-01T08:00:00.000Z", match: { ...mapOne, rounds: long } }] } } });
+  const again = { source: "csgo-log", fileName: "map1.log", gameOver: false };
+  await send({ ...mapTwo, rounds: long, logTracking: again }, "live");
+  assert.equal(db.getLiveMatch().liveMatch.match.rounds.length, 0, "map 2 does not show the score of map 1");
+  assert.equal(repeatsSavedMap({ sessionId: "map-2", match: { rounds: long.slice(0, 5), logTracking: again } }, db.getCollection("matches")), false, "other rounds in the same file are a new match");
   const fresh = await send({ ...mapTwo, rounds, logTracking: { source: "csgo-log", fileName: "map2.log", gameOver: false } }, "live");
   assert.equal(fresh.status, 200);
   assert.equal(db.getLiveMatch().liveMatch.match.rounds.length, 1, "the new log of map 2 is read");
