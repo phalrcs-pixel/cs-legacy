@@ -53,7 +53,7 @@ import {
 } from "./utils/matchInsights";
 import {
   DATA_FORMAT_VERSION,
-  createFullBackup,
+  createSyncBackup,
   createTournamentPackage,
   mergeImportedMatches,
   mergeImportedTournament,
@@ -1147,7 +1147,7 @@ function createTournamentExport(
 function createAppBackup() {
   // Autosync only needs a stable view over the current React state. Avoid
   // deep-cloning the entire historical database on every render; explicit
-  // export/restore operations still use createFullBackup().
+  // export/restore operations still use createSyncBackup().
   return {
     kind: "cs-legacy-backup",
     version: DATA_FORMAT_VERSION,
@@ -2611,7 +2611,7 @@ function finishMatch() {
     // Test results are intentionally excluded from Match History, Team Elo,
     // map ratings, records, career stats, news, and tournament calculations.
     void backendSync.syncBackupNow?.(
-      createFullBackup({
+      createSyncBackup({
         currentMatch: null,
         matchHistory,
         teamDatabase,
@@ -2696,7 +2696,7 @@ function finishMatch() {
   // A completed match should not remain the durable current-match snapshot.
   // The exact bracket state produced by this map is included in the same backup.
   void backendSync.syncBackupNow?.(
-    createFullBackup({
+    createSyncBackup({
       currentMatch: null,
       matchHistory: updatedMatchHistory,
       teamDatabase,
@@ -2834,7 +2834,7 @@ async function recoverSeriesMapFromLog(series, game, file) {
   );
   setMatchHistory(updatedMatchHistory);
 
-  const recoveryBackup = createFullBackup({
+  const recoveryBackup = createSyncBackup({
     currentMatch: hasSavedMatch
       ? {
           match,
@@ -3010,7 +3010,7 @@ async function reconnectSavedTournamentMatch(series, savedMatch) {
   setTournament(nextTournament);
   setSelectedSeries({ ...structuredClone(locateActiveTournamentSeries(nextTournament, series.id)?.series || nextRef.series), tournamentId: nextTournament?.id || "", tournamentName: nextTournament?.name || "" });
 
-  const repairBackup = createFullBackup({
+  const repairBackup = createSyncBackup({
     currentMatch: hasSavedMatch ? { match, currentRoundIndex, savedAt: lastSavedAt } : null,
     matchHistory,
     teamDatabase,
@@ -3093,7 +3093,7 @@ async function repairSeriesMapFromLog(series, game, file) {
   setMatchHistory(updatedMatchHistory);
   safeLocalStorageSet("counterStrikeMatchHistory", JSON.stringify(updatedMatchHistory));
 
-  const repairBackup = createFullBackup({
+  const repairBackup = createSyncBackup({
     currentMatch: hasSavedMatch ? { match, currentRoundIndex, savedAt: lastSavedAt } : null,
     matchHistory: updatedMatchHistory,
     teamDatabase,
@@ -3150,7 +3150,7 @@ async function voidGroupSeriesMapForReplay(series, game) {
   setActiveTournamentMatch(null);
   safeLocalStorageSet("counterStrikeMatchHistory", JSON.stringify(updatedMatchHistory));
 
-  const repairBackup = createFullBackup({
+  const repairBackup = createSyncBackup({
     currentMatch: hasSavedMatch ? { match, currentRoundIndex, savedAt: lastSavedAt } : null,
     matchHistory: updatedMatchHistory,
     teamDatabase,

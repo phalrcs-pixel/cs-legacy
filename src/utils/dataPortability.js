@@ -315,6 +315,12 @@ export function mergeImportedTournament({
   };
 }
 
+// For saving to the server. It must hold the page's own records: a save only sends the ones that are no longer
+// the same object, so with copies it would send every map again.
+export function createSyncBackup(data) {
+  return { kind: DATA_PACKAGE_KINDS.backup, version: DATA_FORMAT_VERSION, exportedAt: new Date().toISOString(), data };
+}
+
 export function createFullBackup(data) {
   return {
     kind: DATA_PACKAGE_KINDS.backup,
