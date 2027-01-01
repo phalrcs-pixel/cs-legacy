@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { lastEight, selectTournamentAwards, tournamentAwardVersion } from "../src/utils/tournamentAwardRules.js";
 import { buildSeasonSnapshot, calculateSeasonAwards, calculateTeamOfSeason, createFinalSeasonAwards, getSeasonAwardsArchive, getTeamSeasonHonors } from "../src/utils/seasonEngine.js";
-import { buildCompetitionNewsStories } from "../src/utils/newsStories.js";
+import { buildCompetitionNewsStories, newsPriority } from "../src/utils/newsStories.js";
 import { TrackerDatabase } from "../backend/database.js";
 
 const match = (team1, team2, more = {}) => ({ team1: { name: team1 }, team2: { name: team2 }, ...more });
@@ -80,6 +80,7 @@ assert.deepEqual(getTeamSeasonHonors("Red", { seasons: [finished] }).map((honor)
 assert.equal(getTeamSeasonHonors("Blue", { seasons: [finished] }).length, 0);
 assert.equal(getTeamSeasonHonors("Red", { seasons: [running] }, played).length, 0, "a season still being played has no winner yet");
 assert.ok(buildCompetitionNewsStories([], { seasons: [finished] }).some((story) => story.target === "team" && story.teamName === "Red" && /Team of the Season/.test(story.headline)));
+assert.ok(newsPriority({ type: "season-award" }) > newsPriority({ type: "tournament-mvp" }), "season awards are not buried under match news");
 assert.equal(getTeamSeasonHonors("Red", { seasons: [{ ...finished, finalAwards: { playerOfSeason: null, teamOfSeason: null } }] }, played).length, 0, "a season closed before the award existed stays as it was");
 const frozen = { playerOfSeason: { name: "kept" }, bestEntry: { name: "kept" } };
 assert.equal(getSeasonAwardsArchive({ id: "s", status: "Completed", finalAwards: frozen }).bestEntry.name, "kept", "a finished season keeps its awards");

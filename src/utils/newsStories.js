@@ -17,6 +17,7 @@ export const NEWS_CATEGORIES = [
 export function newsPriority(item) {
   const priorities = {
     championship: 100,
+    "season-award": 98,
     "tournament-mvp": 96,
     "record-breaker": 92,
     "qualification": 90,
