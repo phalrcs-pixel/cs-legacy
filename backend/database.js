@@ -1,6 +1,6 @@
 import {RawLogArchive} from './rawLogArchive.js';
 import {archiveCtRoundRate, buildArchiveSummary, buildArchiveSwing} from '../src/utils/archiveSummary.js';
-import { getMatchMvpName, getUpsetFields, reconcileTournamentProgress, withFinishDate } from '../src/utils/tournamentProgress.js';
+import { getBracketMapLinks, getMatchMvpName, getUpsetFields, reconcileTournamentProgress, withFinishDate } from '../src/utils/tournamentProgress.js';
 import {recoverBotCalibration, snapshotBotProfileForMatch} from '../src/utils/botCalibration.js';
 import {LEGACY_BOT_CALIBRATION_EVIDENCE} from '../src/data/legacyBotCalibrationEvidence.js';
 import {applyRosterProfileRelease, CURRENT_ROSTER_RELEASE} from '../src/utils/rosterProfileRelease.js';
@@ -585,6 +585,23 @@ function clearUnplayedDependents(tournament, sourceSeriesId) {
     });
   }
 }
+function matchIdentity(saved, rowId) {
+  const match = saved?.match;
+  return {
+    id: saved?.id,
+    rowId,
+    match: match && {
+      liveSessionToken: match.liveSessionToken, matchName: match.matchName, map: match.map, teams: match.teams,
+      players: (match.players || []).map(({ advancedStats: _stats, ...player }) => player),
+      rounds: (match.rounds || []).map((round) => ({ winnerTeamId: round.winnerTeamId })),
+      logTracking: match.logTracking && {
+        gameOver: match.logTracking.gameOver, fileName: match.logTracking.fileName, gameOverDetails: match.logTracking.gameOverDetails,
+        diagnostics: { eventCounters: match.logTracking.diagnostics?.eventCounters },
+      },
+    },
+  };
+}
+
 export class TrackerDatabase {
   constructor(databasePath = makeDatabasePath()) {
     this.databasePath = databasePath;
@@ -600,6 +617,15 @@ export class TrackerDatabase {
     `);
     this.migrate();
     this.rawLogs=new RawLogArchive(this.db);
+    // Notes every change to a saved match, so what was already read is only read again where it changed.
+    this.db.exec(`
+      CREATE TEMP TABLE match_changes(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL);
+      CREATE TEMP TRIGGER match_added AFTER INSERT ON main.matches BEGIN INSERT INTO match_changes(id) VALUES (NEW.id); END;
+      CREATE TEMP TRIGGER match_changed AFTER UPDATE ON main.matches BEGIN INSERT INTO match_changes(id) VALUES (NEW.id); END;
+      CREATE TEMP TRIGGER match_removed AFTER DELETE ON main.matches BEGIN INSERT INTO match_changes(id) VALUES (OLD.id); END;
+    `);
+    this.identityCache = null;
+    this.sharedHistory = null;
   }
 
   migrate() {
@@ -658,6 +684,15 @@ export class TrackerDatabase {
       CREATE INDEX IF NOT EXISTS idx_live_sessions_updated
         ON live_sessions(updated_at DESC);
     `);
+  }
+
+  // For reading on another thread, beside the server's own connection. It sets nothing up and cannot write.
+  static openReadOnly(databasePath) {
+    const database = Object.create(TrackerDatabase.prototype);
+    database.databasePath = databasePath;
+    database.db = new DatabaseSync(databasePath, { readOnly: true });
+    database.db.exec("PRAGMA busy_timeout = 5000;");
+    return database;
   }
 
   close() {
@@ -937,6 +972,33 @@ export class TrackerDatabase {
   }
 
 
+  // The events these maps belong to, now or before this change. True when a map does not say: then it can be any.
+  getEventsOfMaps(ids, incoming = []) {
+    const events = incoming.map((item) => item?.tournamentId);
+    const read = this.db.prepare("SELECT json_extract(payload, '$.tournamentId') AS event FROM matches WHERE id = ?");
+    for (const id of ids) { const row = read.get(String(id || "")); if (row) events.push(row.event); }
+    if (events.some((id) => !id)) return true;
+    const changed = new Set(ids.map((id) => String(id || "")));
+    for (const event of changed.size ? this.getTournaments() : []) if ([...getBracketMapLinks(event).keys()].some((id) => changed.has(id))) events.push(event.id);
+    return new Set(events);
+  }
+
+  // One Admin save: store it, then check and update everything that depends on it.
+  saveStateDelta(delta) {
+    return this.shareHistory(() => {
+      const change = delta?.collections?.matches || {};
+      const upserts = change.upsert || [], removed = change.delete || [];
+      const events = this.getEventsOfMaps([...upserts.map((item) => item?.id), ...removed], upserts);
+      for (const event of delta?.collections?.tournaments?.upsert || []) if (events !== true) events.add(event?.id);
+      const result = this.applyStateDelta(delta);
+      this.repairMatchDataQuality();
+      this.repairRankingPolicy();
+      this.repairTournamentAwards({ force: delta?.replaceCollections?.includes("matches") ? true : events });
+      result.revision = this.getStateRevision();
+      return result;
+    });
+  }
+
   applyStateDelta(delta = {}) {
     const now = new Date().toISOString();
     const collections = delta?.collections || {};
@@ -1126,7 +1188,7 @@ export class TrackerDatabase {
 
     if(payload?.match?.logTracking?.source==='csgo-log') {
       const audit=auditSavedMatch({match:payload.match});
-      const reused=reusedCompletedLog(payload.match,this.getCollection('matches'),sessionId);
+      const reused=reusedCompletedLog(payload.match,this.getMatchIdentities(),sessionId);
       if(!audit.valid || reused) {
         const error=new Error(reused ? 'This completed log already belongs to another match. Select the correct log.' : audit.issues.join(' '));
         error.statusCode=422;throw error;
@@ -1160,18 +1222,11 @@ export class TrackerDatabase {
   reconcileLivePayload(payload) {
     if (!payload?.match) return payload;
     const token = String(payload.sessionId || payload.match.liveSessionToken || "");
-    let rows;
-    if (token) {
-      const exact = this.db.prepare("SELECT payload FROM matches WHERE id = ?").get(token);
-      rows = exact ? [exact] : this.db.prepare(
-        "SELECT payload FROM matches WHERE json_extract(payload, '$.match.liveSessionToken') = ?"
-      ).all(token);
-    } else {
-      rows = this.db.prepare(
-        "SELECT payload FROM matches WHERE json_extract(payload, '$.match.matchName') = ?"
-      ).all(String(payload.match.matchName || ""));
-    }
-    return reconcileCompletedLiveMatch(payload, rows.map(row => parseJson(row.payload, null)).filter(Boolean));
+    const exact = token ? this.getItem("matches", token) : null;
+    const saved = exact ? [exact] : this.getMatchIdentities()
+      .filter((item) => token ? item.match?.liveSessionToken === token : item.match?.matchName === String(payload.match.matchName || ""))
+      .reverse().map((item) => this.getItem("matches", item.rowId)).filter(Boolean);
+    return reconcileCompletedLiveMatch(payload, saved);
   }
 
   repairMatchDataQuality(backupSnapshots = []) {
@@ -1657,7 +1712,9 @@ export class TrackerDatabase {
     return true;
   }
 
+  // `force` recalculates every finished event, or only those with the given ids.
   repairTournamentAwards({ force = false } = {}) {
+    const again = (id) => force instanceof Set ? force.has(id) : force;
     const tournaments = this.getTournaments();
     const extras = this.getMeta('extraBackupData', {}) || {};
     const locked = lockedSeasonTournaments(extras.seasonStore);
@@ -1676,7 +1733,7 @@ export class TrackerDatabase {
           delete next.awardsLocked;
           delete next.lockedSeasonId;
         }
-        if (next.status === 'Completed' && (force || wasLocked || next.awardPolicy?.version !== tournamentAwardVersion(next))) {
+        if (next.status === 'Completed' && (again(tournament.id) || wasLocked || next.awardPolicy?.version !== tournamentAwardVersion(next))) {
           history ||= this.getCollection('matches');
           const summary = calculateTournamentSummary(next, history);
           if (summary.awardPolicy) {
@@ -1771,6 +1828,10 @@ export class TrackerDatabase {
   }
 
   archiveCompletedLiveMatch(livePayload) {
+    return this.shareHistory(() => this.archiveLiveMatch(livePayload));
+  }
+
+  archiveLiveMatch(livePayload) {
     if (!livePayload?.match || String(livePayload?.status || "") !== "completed") {
       return { archived: false, reason: "not-completed" };
     }
@@ -3014,9 +3075,46 @@ export class TrackerDatabase {
     };
   }
 
+  // Saved matches, newest first, each passed through `pick`. Returns what it read, to hand back in next time.
+  readMatches(cache, pick = (saved) => saved) {
+    const seq = Number(this.db.prepare("SELECT MAX(seq) AS seq FROM match_changes").get().seq) || 0;
+    if (cache?.seq === seq) return cache;
+    const add = (items, row) => items.set(row.id, { rowid: row.rowid, value: pick(parseJson(row.payload, {}), row.id) });
+    const items = new Map(cache?.items);
+    if (!cache) for (const row of this.db.prepare("SELECT rowid, id, payload FROM matches").iterate()) add(items, row);
+    else {
+      const read = this.db.prepare("SELECT rowid, id, payload FROM matches WHERE id = ?");
+      for (const { id } of this.db.prepare("SELECT DISTINCT id FROM match_changes WHERE seq > ?").all(cache.seq)) {
+        const row = read.get(id);
+        if (row) add(items, row); else items.delete(id);
+      }
+    }
+    return { seq, items, list: [...items.values()].sort((a, b) => b.rowid - a.rowid).map((item) => item.value) };
+  }
+
+  // Inside `work`, the match history is read from disk once. The steps must not change the records they are given.
+  shareHistory(work) {
+    if (this.sharedHistory) return work();
+    this.sharedHistory = { cache: null };
+    try { return work(); } finally { this.sharedHistory = null; }
+  }
+
+  // Only what tells saved matches apart: enough to recognise a live match or a log that is already saved.
+  // A change that is not committed yet may still be undone, so it is never remembered.
+  getMatchIdentities() {
+    const read = (cache) => this.readMatches(cache, matchIdentity);
+    if (this.db.isTransaction) return read(null).list;
+    this.identityCache = read(this.identityCache);
+    return this.identityCache.list;
+  }
+
   getCollection(table) {
     const allowed = new Set(["matches", "teams", "players"]);
     if (!allowed.has(table)) throw new Error("Unknown collection.");
+    if (table === "matches" && this.sharedHistory && !this.db.isTransaction) {
+      this.sharedHistory.cache = this.readMatches(this.sharedHistory.cache);
+      return [...this.sharedHistory.cache.list];
+    }
     return this.db
       .prepare(`SELECT payload FROM ${table} ORDER BY rowid DESC`)
       .all()
@@ -3351,19 +3449,19 @@ export class TrackerDatabase {
     `).all();
     const currentSessionId = String(this.getSingleton("liveMatch")?.sessionId || "").trim();
     const currentMatchToken = String(this.getSingleton("currentMatch")?.match?.liveSessionToken || "").trim();
-    const matches = this.getCollection("matches");
-    const safeTokens = new Set();
-    matches.forEach((savedMatch) => {
-      if (isQuarantinedMatch(savedMatch) || !hasDetailedMatchStats(savedMatch)) return;
-      const id = String(savedMatch?.id || "").trim();
-      const token = String(savedMatch?.match?.liveSessionToken || "").trim();
-      if (id) safeTokens.add(id);
-      if (token) safeTokens.add(token);
-    });
-
     const protectedRecent = new Set(
       rows.slice(0, Math.max(0, Number(keepRecent) || 0)).map((row) => String(row.session_id || ""))
     );
+    // Only the saved maps of sessions that may go are read in full.
+    const older = new Set(rows.map((row) => String(row.session_id || "").trim()).filter((id) => id && !protectedRecent.has(id)));
+    const safeTokens = new Set();
+    if (older.size) this.getMatchIdentities().forEach((saved) => {
+      const names = [saved.id, saved.match?.liveSessionToken].map((value) => String(value || "").trim()).filter((value) => older.has(value));
+      if (!names.length) return;
+      const savedMatch = this.getItem("matches", saved.rowId);
+      if (isQuarantinedMatch(savedMatch) || !hasDetailedMatchStats(savedMatch)) return;
+      names.forEach((name) => safeTokens.add(name));
+    });
     const deleted = [];
     const deleteStatement = this.db.prepare("DELETE FROM live_sessions WHERE session_id = ?");
 

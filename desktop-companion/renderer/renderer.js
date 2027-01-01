@@ -61,8 +61,8 @@ function render(next) {
   }
   el("chooseFolder").disabled = !next.runtimeReady;
   el("clearFolder").disabled = !next.runtimeReady;
-  if (cloud.lastError) {
-    el("cloudError").textContent = cloud.lastError;
+  if (cloud.lastError || cloud.lastLogError) {
+    el("cloudError").textContent = cloud.lastError || cloud.lastLogError;
     el("cloudError").classList.remove("hidden");
   } else {
     el("cloudError").classList.add("hidden");

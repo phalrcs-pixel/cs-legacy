@@ -15,6 +15,7 @@ import ComparisonPage from "./ComparisonPage.jsx";
 import MatchHistoryPage from "./MatchHistoryPage.jsx";
 import SummaryPage from "./SummaryPage.jsx";
 import NewsFeedPage from "./NewsFeedPage.jsx";
+import NotFoundPage from "./NotFoundPage.jsx";
 import PublicHomePage from "./PublicHomePage.jsx";
 import SeasonsPage from "./SeasonsPage.jsx";
 import PowerRankingsPage from "./PowerRankingsPage.jsx";
@@ -23,6 +24,7 @@ import { normalizePublicTrackerData } from "../utils/publicData.js";
 import { SiteLinksContext } from "../components/SiteLinks.jsx";
 import { matchId, routePath } from "../utils/siteRoutes.js";
 import { buildSiteDirectory } from "../utils/siteLinks.js";
+import { isSiteAddress, playerAtAddress, teamAtAddress, WRAPPED_TYPES } from "../utils/siteAddress.js";
 import SiteSearch from "../site/SiteSearch.jsx";
 import { useTheme } from "../site/theme.js";
 import "../site/site.css";
@@ -32,7 +34,6 @@ const WrappedPage = lazy(() => import("./WrappedPage.jsx"));
 const PREVIOUS = "previous-page";
 const Top20Page = lazy(() => import("./Top20Page.jsx"));
 const Top20Story = lazy(() => import("./Top20Story.jsx"));
-const WRAPPED_TYPES = ["player", "team", "find"];
 
 function safeDecode(value) {
   try {
@@ -46,7 +47,7 @@ function routeFromLocation() {
   const pathname = window.location.pathname.replace(/\/+$/, "") || "/";
   const segments = pathname.split("/").filter(Boolean).map(safeDecode);
 
-  if (!segments.length) return { page: "home" };
+  if (!isSiteAddress(segments)) return { page: "not-found", missing: segments[0] === "top-20" ? "place" : null };
   if (segments[0] === "players") return segments[1] ? { page: "player-profile", playerName: segments[1] } : { page: "leaderboard" };
   if (segments[0] === "teams") return segments[1] ? { page: "team-profile", teamName: segments[1] } : { page: "team-leaderboard" };
   if (segments[0] === "matches") return segments[1] ? { page: "history-summary", matchId: segments[1] } : { page: "match-history" };
@@ -176,15 +177,17 @@ export default function PublicPortal() {
     if (route.teamName) setSelectedTeamName(route.teamName);
     if (route.matchId) {
       const match = (nextData.matchHistory || []).find((item) => matchId(item) === route.matchId);
-      if (match) setSelectedHistoryMatch(match);
-      else { setPageState("match-history"); return; }
+      setSelectedHistoryMatch(match);
     }
     if (route.tournamentId) {
       const tournament = (nextData.tournamentHistory || []).find((item) => String(item?.id || "") === route.tournamentId);
       const upcoming = !tournament && (nextData.seasonStore?.futureTournaments || []).find((item) => String(item?.id || "") === route.tournamentId);
       if (upcoming) { setSelectedTournament(upcoming); setPageState("upcoming-event"); return; }
-      if (tournament) setSelectedTournament(structuredClone(tournament));
-      else { setPageState("tournament-history"); return; }
+      if (!tournament && String(nextData.tournament?.id || "") === route.tournamentId) {
+        setPageState(route.page === "tournament-replay" ? "tournament" : "tournament-stats");
+        return;
+      }
+      setSelectedTournament(tournament && structuredClone(tournament));
     }
     setPageState(route.page);
   }
@@ -382,6 +385,8 @@ export default function PublicPortal() {
     </SiteLinksContext.Provider>
   );
 
+  const notFound = (missing, name) => commonShell(<NotFoundPage missing={missing} name={name} setPage={(next) => (next === "top-20" ? openTop20() : setPage(next))} />);
+
   function openTop20(next = null) {
     refs.current.place = next;
     setPlaceState(next);
@@ -410,6 +415,7 @@ export default function PublicPortal() {
       <Suspense fallback={null}><Top20Story openPlace={openTop20} /></Suspense>
     </SiteLinksContext.Provider>
   );
+  if (page === "not-found") return notFound(routeFromLocation().missing);
   if (state === "loading") return commonShell(<div className="public-portal-state">Loading CS Legacy statistics…</div>);
   if (state === "offline") return commonShell(<div className="public-portal-state warning">Public statistics are temporarily unavailable.</div>);
 
@@ -454,9 +460,11 @@ export default function PublicPortal() {
     <PlayerLeaderboardPage matchHistory={matchHistory} playerDatabase={playerDatabase} setPage={setPage} setSelectedPlayerName={setSelectedPlayerName} setPlayerProfileBackPage={setPlayerProfileBackPage} seasonStore={seasonStore} tournamentHistory={tournamentHistory} publicView />
   );
 
+  const playerName = page === "player-profile" && playerAtAddress(directory, playerDatabase, selectedPlayerName);
+  if (page === "player-profile" && !playerName) return notFound("player", selectedPlayerName);
   if (page === "player-profile") return commonShell(
     <PlayerProfilePage
-      playerName={selectedPlayerName}
+      playerName={playerName}
       playerDatabase={playerDatabase}
       matchHistory={matchHistory}
       tournamentHistory={tournamentHistory}
@@ -480,6 +488,8 @@ export default function PublicPortal() {
     <TeamLeaderboardPage matchHistory={matchHistory} tournamentHistory={tournamentHistory} setPage={setPage} setSelectedTeamName={setSelectedTeamName} setTeamProfileBackPage={setTeamProfileBackPage} publicView />
   );
 
+  const teamName = page === "team-profile" && teamAtAddress(directory, selectedTeamName);
+  if (page === "team-profile" && !teamName) return notFound("team", selectedTeamName);
   if (page === "team-profile") return commonShell(
     <TeamProfilePage
       matchHistory={matchHistory}
@@ -488,7 +498,7 @@ export default function PublicPortal() {
       teamDatabase={teamDatabase}
       playerDatabase={playerDatabase}
       lineupProfiles={lineupProfiles}
-      selectedTeamName={selectedTeamName}
+      selectedTeamName={teamName}
       setPage={setPage}
       backPage={teamProfileBackPage}
       openWrapped={openStory}
@@ -654,5 +664,6 @@ export default function PublicPortal() {
     />
   );
 
-  return commonShell(<button type="button" onClick={() => setPage("home")}>← Home</button>);
+  // A page whose match or event does not exist.
+  return notFound({ "history-summary": "match", "tournament-stats": "currentStats" }[page] || "tournament");
 }

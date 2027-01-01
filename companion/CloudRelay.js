@@ -89,6 +89,8 @@ export class CloudRelay {
     this.lastAttemptAt = "";
     this.lastRecoveredAt = "";
     this.lastError = "";
+    this.lastLogError = "";
+    this.refusedAt = 0;
     this.lastParsedAt = "";
     this.lastParsedSessionId = "";
     this.consecutiveFailures = 0;
@@ -229,15 +231,21 @@ export class CloudRelay {
 
       const currentMatch = config?.currentMatch || null;
       const matchSignature = stableMatchSignature(currentMatch);
-      const shouldIncludeText = includeText || Boolean(this.pendingUpload) || fileSignature !== this.lastFileSignature;
+      // A log the server refused is offered again now and then: what was wrong may have been corrected there.
+      const offerAgain = this.refusedAt > 0 && Date.now() - this.refusedAt >= MAX_RETRY_MS;
+      const shouldIncludeText = includeText || offerAgain || Boolean(this.pendingUpload) || fileSignature !== this.lastFileSignature;
       const shouldParse = Boolean(status.hasLog && currentMatch?.match?.liveSessionToken) &&
         (shouldIncludeText || matchSignature !== this.lastMatchSignature);
 
       let text;
       if (status.hasLog && (shouldIncludeText || shouldParse)) text = this.service.getSnapshot().text;
-      const parsed = shouldParse
-        ? this.buildParsedState(text ?? this.service.getSnapshot().text, status, currentMatch)
-        : null;
+      let parsed = null;
+      let logError = "";
+      if (shouldParse) {
+        // A log that cannot be read is not a lost connection, so the rest is still sent.
+        try { parsed = this.buildParsedState(text ?? this.service.getSnapshot().text, status, currentMatch); }
+        catch (error) { logError = `Could not read the log: ${error?.message || error}`; }
+      }
 
       payload = {
         kind: "cs-match-tracker-companion-snapshot",
@@ -254,7 +262,11 @@ export class CloudRelay {
       };
 
       if (shouldIncludeText || parsed) this.savePending(payload);
-      await this.sendSnapshot(payload);
+      const answer = await this.sendSnapshot(payload);
+      const refused = String((await answer.json().catch(() => null))?.rejected || "");
+      logError ||= refused;
+      if (refused) this.refusedAt = Date.now();
+      else if (payload.parsedLiveMatch || !currentMatch) this.refusedAt = 0;
 
       this.lastFileSignature = fileSignature;
       this.lastMatchSignature = matchSignature;
@@ -263,6 +275,7 @@ export class CloudRelay {
       this.consecutiveFailures = 0;
       this.nextRetryAt = "";
       this.lastError = "";
+      this.lastLogError = logError || (payload.parsedLiveMatch || !currentMatch ? "" : this.lastLogError);
       this.clearPending();
       if (this.lastConnectionState !== "connected") {
         console.log(`Cloud relay connected: ${this.backendOrigin}`);
@@ -300,6 +313,7 @@ export class CloudRelay {
       lastAttemptAt: this.lastAttemptAt,
       lastRecoveredAt: this.lastRecoveredAt,
       lastError: this.lastError,
+      lastLogError: this.lastLogError,
       consecutiveFailures: this.consecutiveFailures,
       nextRetryAt: this.nextRetryAt || null,
       pendingUpload: Boolean(this.pendingUpload),

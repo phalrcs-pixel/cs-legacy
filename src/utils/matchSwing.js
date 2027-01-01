@@ -10,44 +10,51 @@ function isMapFinished(score1, score2) {
   return Math.max(score1, score2) >= 19 && Math.abs(score1 - score2) >= 2;
 }
 
-// Scanning the whole history once per match made season pages take many seconds.
-// The rate only depends on the history and the map, so remember it per history.
-const ctRoundRateCache = new WeakMap();
+// T wins about two rounds in three here, so these limits only stop broken data.
+// Held near even, T players were paid for rounds their side usually wins, and CT players charged for them.
+const limitCtRate = (rate) => clamp(rate, 0.2, 0.8);
 
+// Scanning the whole history once per match made season pages take many seconds.
+// The rate only depends on the history and the map, so count it once per history.
+const sideWinsCache = new WeakMap();
+
+// How often CT wins a round on this map. A map with few rounds leans on every map together,
+// and a short history leans on an even split. The live page (liveSeries.js) uses the same rule, unrounded.
 export function historicalCtRoundRate(matchHistory, mapName) {
-  const wantedMap = normalizeMap(mapName);
-  if (!Array.isArray(matchHistory)) return computeCtRoundRate(matchHistory, wantedMap);
-  let cached = ctRoundRateCache.get(matchHistory);
-  if (cached?.size !== matchHistory.length) {
-    cached = { size: matchHistory.length, byMap: new Map() };
-    ctRoundRateCache.set(matchHistory, cached);
+  const history = Array.isArray(matchHistory) ? matchHistory : [];
+  let wins = sideWinsCache.get(history);
+  if (wins?.size !== history.length) {
+    wins = { size: history.length, ...countSideWins(history) };
+    sideWinsCache.set(history, wins);
   }
-  if (!cached.byMap.has(wantedMap)) cached.byMap.set(wantedMap, computeCtRoundRate(matchHistory, wantedMap));
-  return cached.byMap.get(wantedMap);
+  const here = wins.byMap.get(normalizeMap(mapName)) || { ct: 0, rounds: 0 };
+  const overall = (wins.all.ct + 100) / (wins.all.rounds + 200);
+  return {
+    rounds: here.rounds,
+    // Whole percents, so one new match does not nudge every old number and make the server redo them all.
+    rate: limitCtRate(Math.round((here.ct + overall * 300) / (here.rounds + 300) * 100) / 100),
+  };
 }
 
-function computeCtRoundRate(matchHistory, wantedMap) {
-  let ctWins = 0;
-  let tWins = 0;
-
-  (matchHistory || []).forEach((savedMatch) => {
+function countSideWins(history) {
+  const all = { ct: 0, rounds: 0 };
+  const byMap = new Map();
+  history.forEach((savedMatch) => {
     const match = savedMatch?.match || savedMatch;
-    if (wantedMap && normalizeMap(match?.map || savedMatch?.map) !== wantedMap) return;
+    const map = normalizeMap(match?.map || savedMatch?.map);
+    if (!byMap.has(map)) byMap.set(map, { ct: 0, rounds: 0 });
+    const here = byMap.get(map);
     (match?.rounds || []).forEach((round) => {
       if (!round?.winnerTeamId) return;
       const winnerSide = getCorrectedTeamSide(match, round, round.winnerTeamId);
-      if (winnerSide === "CT") ctWins += 1;
-      if (winnerSide === "TERRORIST") tWins += 1;
+      if (winnerSide !== "CT" && winnerSide !== "TERRORIST") return;
+      [all, here].forEach((count) => {
+        count.rounds += 1;
+        if (winnerSide === "CT") count.ct += 1;
+      });
     });
   });
-
-  const rounds = ctWins + tWins;
-  const rawRate = rounds ? ctWins / rounds : 0.52;
-  const evidenceWeight = Math.min(rounds, 300) / 300;
-  return {
-    rounds,
-    rate: clamp(0.52 * (1 - evidenceWeight) + rawRate * evidenceWeight, 0.47, 0.58),
-  };
+  return { all, byMap };
 }
 
 function probabilityEngine(match, baselineRoundChance, ctRoundRate) {
@@ -243,7 +250,7 @@ export function calculatePlayerRoundSwing(match, swingAnalysis) {
     biggestRound: null,
   }]));
   const findPlayer = (id, name) => playerById.get(String(id || "")) || playerByName.get(String(name || "").toLowerCase());
-  const ctRate = clamp(Number(swingAnalysis?.ctRoundRate) || 0.52, 0.47, 0.58);
+  const ctRate = limitCtRate(Number(swingAnalysis?.ctRoundRate) || 0.5);
 
   const rounds = completedRounds.map((round) => {
     let alive1 = players.filter((player) => player.teamId === "team-1").length || 5;

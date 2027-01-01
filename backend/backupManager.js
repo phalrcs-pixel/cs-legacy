@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { Worker } from "node:worker_threads";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 function safeStamp(date = new Date()) {
@@ -85,6 +86,8 @@ export class BackupManager {
     this.minimumChangeBackupMs = minimumChangeBackupMs;
     this.timer = null;
     this.pendingTimer = null;
+    this.writing = null;
+    this.queuedReason = null;
     this.lastBackupAt = "";
     this.lastBackupPath = "";
     this.lastError = "";
@@ -246,13 +249,7 @@ export class BackupManager {
       const compressed = gzipSync(contents, { level: 6 });
       const filePath = path.join(this.directory, `backup-${safeStamp(now)}.json.gz`);
       writeAtomic(filePath, compressed);
-      this.pointLatest(filePath);
-      this.lastBackupAt = now.toISOString();
-      this.lastBackupPath = filePath;
-      this.lastError = "";
-      this.prune();
-      this.database?.pruneLiveSessions?.({ keepRecent: 12 });
-      this.database?.checkpointWal?.({ truncate: true });
+      this.finishBackup(filePath, now);
       return {
         ok: true,
         filePath,
@@ -266,25 +263,85 @@ export class BackupManager {
     }
   }
 
+  finishBackup(filePath, now) {
+    // One written in the background holds the data from when it started, and a newer one may exist by now.
+    fs.utimesSync(filePath, now, now);
+    if (!this.lastBackupAt || now >= new Date(this.lastBackupAt)) {
+      this.pointLatest(filePath);
+      this.lastBackupAt = now.toISOString();
+      this.lastBackupPath = filePath;
+    }
+    this.lastError = "";
+    this.prune();
+    this.database?.pruneLiveSessions?.({ keepRecent: 12 });
+    // Not "truncate": that waits for everyone who is reading.
+    this.database?.checkpointWal?.();
+  }
+
+  // The same backup, written by its own thread. Used after saves, where nothing has to wait for it.
+  createBackupInBackground(reason) {
+    if (this.writing) { this.queuedReason = reason; return this.writing; }
+    const databasePath = this.database?.databasePath;
+    if (!databasePath || databasePath === ":memory:") return Promise.resolve(this.createBackup(reason));
+    const now = new Date();
+    const filePath = path.join(this.directory, `backup-${safeStamp(now)}.json.gz`);
+    const tempPath = `${filePath}.part`;
+    this.writingSince = now.getTime();
+    this.writing = new Promise((resolve) => {
+      this.ensureDirectory();
+      const worker = new Worker(new URL("./backupWorker.js", import.meta.url), {
+        workerData: { databasePath, tempPath, backupMeta: { reason, createdAt: now.toISOString() } },
+      });
+      worker.unref();
+      worker.once("message", resolve);
+      worker.once("error", (error) => resolve({ ok: false, error: String(error?.message || error) }));
+      worker.once("exit", () => resolve({ ok: false, error: "The backup stopped before it was written." }));
+    }).then((result) => {
+      if (this.stopped) { fs.rmSync(tempPath, { force: true }); return result; }
+      if (!result.ok) throw new Error(result.error);
+      const compressedBytes = fileSize(tempPath);
+      fs.renameSync(tempPath, filePath);
+      this.finishBackup(filePath, now);
+      return { ...result, filePath, createdAt: this.lastBackupAt, compressedBytes };
+    }).catch((error) => {
+      console.error("Background backup failed, writing it directly:", error?.message || error);
+      const direct = this.createBackup(reason);
+      try { fs.rmSync(tempPath, { force: true }); } catch { /* removed at the next start */ }
+      return direct;
+    }).catch((error) => {
+      this.lastError = String(error?.message || error);
+      return { ok: false, error: this.lastError };
+    }).finally(() => {
+      this.writing = null;
+      const next = this.queuedReason;
+      this.queuedReason = null;
+      if (next && !this.stopped) this.createBackupInBackground(next);
+    });
+    return this.writing;
+  }
+
   requestBackup(reason = "database-change") {
     if (reason === "match-completed") {
       if (this.pendingTimer) clearTimeout(this.pendingTimer);
       this.pendingTimer = null;
-      this.createBackup(reason);
+      this.createBackupInBackground(reason);
       return;
     }
     if (this.pendingTimer) return;
-    const last = this.lastBackupAt ? new Date(this.lastBackupAt).getTime() : 0;
+    const last = Math.max(this.lastBackupAt ? new Date(this.lastBackupAt).getTime() : 0, this.writing ? this.writingSince : 0);
     const waitMs = Math.max(1000, this.minimumChangeBackupMs - Math.max(0, Date.now() - last));
     this.pendingTimer = setTimeout(() => {
       this.pendingTimer = null;
-      this.createBackup(reason);
+      this.createBackupInBackground(reason);
     }, waitMs);
     this.pendingTimer.unref?.();
   }
 
   start() {
     this.ensureDirectory();
+    this.stopped = false;
+    // A backup the last run did not finish.
+    for (const name of fs.readdirSync(this.directory)) if (name.endsWith(".json.gz.part")) fs.rmSync(path.join(this.directory, name), { force: true });
     this.prune();
     const existing = this.listBackups();
     this.backupCount = existing.length;
@@ -297,7 +354,7 @@ export class BackupManager {
     if (!Number.isFinite(lastAge) || lastAge > this.periodicMs) {
       this.createBackup("startup");
     }
-    this.timer = setInterval(() => this.createBackup("periodic"), this.periodicMs);
+    this.timer = setInterval(() => this.createBackupInBackground("periodic"), this.periodicMs);
     this.timer.unref?.();
   }
 
@@ -306,6 +363,8 @@ export class BackupManager {
     if (this.pendingTimer) clearTimeout(this.pendingTimer);
     this.timer = null;
     this.pendingTimer = null;
+    this.queuedReason = null;
+    this.stopped = true;
   }
 
   cleanup() {

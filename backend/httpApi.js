@@ -15,6 +15,7 @@ import {
   withCompanionMetadata,
 } from "../shared/csgoProtocol.js";
 import { sameLiveMatchIdentity } from "../shared/statEngine/liveMatchIdentity.js";
+import { Worker } from "node:worker_threads";
 import { packData } from "../src/utils/packedData.js";
 import { repeatsSavedMap, savedMatchLog } from "../src/utils/matchDataQuality.js";
 import { buildLiveSeries, liveTournament } from "../src/utils/liveSeries.js";
@@ -341,7 +342,8 @@ function serveFrontend(request, response, staticDir, pathname) {
     }
   }
 
-  if (path.extname(decodedPath)) return false;
+  // A missing file is an error, but the dot in a name such as Virtus.pro or BC.Game does not make its page a file.
+  if (path.extname(decodedPath) && !/^\/(players|teams|matches|tournaments|wrapped)\//.test(decodedPath)) return false;
 
   const indexFile = path.join(staticDir, "index.html");
   if (fs.existsSync(indexFile)) {
@@ -407,10 +409,29 @@ export function createBackendServer({
   let publicDataCache = null;
   let publicDataBuild = null;
 
+  // On a thread of its own, so a save or a live update does not wait for it.
+  async function packPublicData() {
+    const { databasePath } = database;
+    if (databasePath && databasePath !== ":memory:") {
+      try {
+        return await new Promise((resolve, reject) => {
+          const worker = new Worker(new URL("./publicDataWorker.js", import.meta.url), { workerData: { databasePath } });
+          worker.unref();
+          worker.once("message", (body) => resolve(Buffer.from(body.buffer, body.byteOffset, body.byteLength)));
+          worker.once("error", reject);
+          worker.once("exit", () => reject(new Error("It stopped early.")));
+        });
+      } catch (error) {
+        console.error("Public data could not be built in the background, building it directly:", error?.message || error);
+      }
+    }
+    return Buffer.from(JSON.stringify(packData(database.createPublicData())));
+  }
+
   function buildPublicData(version) {
     if (publicDataBuild?.version === version) return publicDataBuild.build;
     const build = (async () => {
-      const body = Buffer.from(JSON.stringify(packData(database.createPublicData())));
+      const body = await packPublicData();
       const etag = `"${crypto.createHash("sha256").update(body).digest("base64url")}"`;
       const previous = publicDataCache?.etag === etag ? publicDataCache : null;
       publicDataCache = {
@@ -815,12 +836,12 @@ export function createBackendServer({
         const incomingParsedLive = payload?.parsedLiveMatch || null;
         let binding = bindCompanionLiveMatchToActiveSession(activeLive, incomingParsedLive);
         // Right after a series map is saved, the newest log is still that map. It is not an error.
-        // Reading the history is slow, so a log that is not over is only compared when the score jumps.
+        // A log that is not over is only compared when the score jumps.
         const wonRounds = (live) => (live?.match?.rounds || []).filter((round) => round.winnerTeamId).length;
         const finishedLog = binding.accepted && binding.liveMatch?.match?.logTracking;
         if (finishedLog && (finishedLog.gameOver
-          ? savedMatchLog(finishedLog, finishedLog.fileName, database.getCollection("matches"), binding.liveMatch.sessionId)
-          : wonRounds(binding.liveMatch) > wonRounds(activeLive) + 1 && repeatsSavedMap(binding.liveMatch, database.getCollection("matches")))) {
+          ? savedMatchLog(finishedLog, finishedLog.fileName, database.getMatchIdentities(), binding.liveMatch.sessionId)
+          : wonRounds(binding.liveMatch) > wonRounds(activeLive) + 1 && repeatsSavedMap(binding.liveMatch, database.getMatchIdentities()))) {
           binding = { ...binding, accepted: false, reason: "log-of-saved-match" };
         }
         const boundParsedLive = binding.liveMatch;
@@ -847,11 +868,21 @@ export function createBackendServer({
                 sessionId: String(activeLive?.sessionId || ""),
               },
             };
-        const result = database.setCompanionSnapshot(storedPayload);
+        let result = database.setCompanionSnapshot(storedPayload);
 
         let liveResult = null;
+        let rejected = "";
         if (binding.accepted) {
-          liveResult = database.setLiveMatch(boundParsedLive);
+          try { liveResult = database.setLiveMatch(boundParsedLive); }
+          catch (error) {
+            // A log that does not fit the match is not a lost connection. Say so, and wait for the next one.
+            if (error?.statusCode !== 422) throw error;
+            rejected = error.message;
+            result = database.setCompanionSnapshot({ ...storedPayload, parsedSnapshot: null, parsedLiveMatch: null,
+              sessionBinding: { ...storedPayload.sessionBinding, accepted: false, reason: "log-does-not-match", message: rejected } });
+          }
+        }
+        if (liveResult) {
           database.setCurrentMatch({
             match: liveResult.liveMatch?.match || boundParsedLive.match,
             currentRoundIndex: boundParsedLive.currentRoundIndex || 0,
@@ -872,6 +903,7 @@ export function createBackendServer({
           ok: true,
           updatedAt: result.updatedAt,
           parsedLiveAt: liveResult?.updatedAt || null,
+          ...(rejected ? { rejected } : {}),
         });
         return;
       }
@@ -1060,12 +1092,7 @@ export function createBackendServer({
           return;
         }
 
-        const result = database.applyStateDelta(payload.data);
-        database.repairMatchDataQuality(); database.repairRankingPolicy();
-        const matchChanges = payload.data.collections?.matches;
-        const changedMatchHistory = Boolean(matchChanges?.upsert?.length || matchChanges?.delete?.length || payload.data.replaceCollections?.includes("matches"));
-        database.repairTournamentAwards({ force: changedMatchHistory });
-        result.revision = database.getStateRevision();
+        const result = database.saveStateDelta(payload.data);
         backupManager?.requestBackup?.("state-delta");
         sendJson(response, 200, { ok: true, ...result });
         return;

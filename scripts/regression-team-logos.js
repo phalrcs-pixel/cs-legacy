@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { ERA_ROSTER_CATALOG } from "../src/data/eraRosterCatalog.js";
 import { teamLogo } from "../src/site/art.js";
 
-const NO_LOGO = ["BC.Game 2026", "HOTU 2026", "Inner Circle 2026", "JiJieHao 2026", "magic 2026"];
+const NO_LOGO = [];
 for (const { name } of ERA_ROSTER_CATALOG) {
   const logo = teamLogo(name);
   if (NO_LOGO.includes(name)) { assert.equal(logo, null, `${name} has a logo now: take it off this list`); continue; }
