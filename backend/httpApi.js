@@ -17,6 +17,7 @@ import {
 import { sameLiveMatchIdentity } from "../shared/statEngine/liveMatchIdentity.js";
 import { packData } from "../src/utils/packedData.js";
 import { savedMatchLog } from "../src/utils/matchDataQuality.js";
+import { buildLiveSeries, liveTournament } from "../src/utils/liveSeries.js";
 import {
   bindCompanionLiveMatchToActiveSession,
   canonicalizeLivePayload,
@@ -533,6 +534,27 @@ export function createBackendServer({
     if (sessionId && sessionClients.has(sessionId)) {
       for (const client of sessionClients.get(sessionId)) client.write(message);
     }
+  }
+
+  // The series around the live map. Reading every saved match takes a moment, so it is worked out once
+  // per map and again only when something is saved.
+  let liveSeries = { key: "", value: null };
+  function getLiveSeries() {
+    const live = withoutPrivateLiveData(database.getLiveMatch())?.liveMatch;
+    if (!live?.match) return null;
+    const { matchName, map, tournamentContext, teams } = live.match;
+    const key = JSON.stringify([live.sessionId, matchName, map, tournamentContext, (teams || []).map((team) => team.name), database.getStateRevision()]);
+    if (liveSeries.key !== key) {
+      const value = buildLiveSeries({
+        match: live.match,
+        tournament: liveTournament(database.getTournaments(), database.getTournaments({ activeOnly: true })[0], live.match),
+        matchHistory: database.getCollection("matches"),
+        teamDatabase: database.getCollection("teams"),
+        playerDatabase: database.getCollection("players"),
+      });
+      liveSeries = { key, value: value && { sessionId: live.sessionId || "", ...value } };
+    }
+    return liveSeries.value;
   }
 
   function companionStatusPayload() {
@@ -1268,6 +1290,11 @@ export function createBackendServer({
         const trusted = openLocal || hasSyncAuthorization(request) || adminAuth.isAuthenticated(request);
         // Admin resumes its working match from this record, so it needs all of it.
         sendJson(response, 200, trusted ? live : withoutPrivateLiveData(live));
+        return;
+      }
+
+      if (request.method === "GET" && pathname === `${API_PREFIX}/live-series`) {
+        sendJson(response, 200, { series: getLiveSeries() });
         return;
       }
 

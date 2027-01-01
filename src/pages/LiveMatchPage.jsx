@@ -2,18 +2,11 @@ import { GameLaunchStatus } from "../components/AutomaticMatches.jsx";
 import "../site/admin.css";
 import { PlayerFace, TeamTag } from "../site/parts.jsx";
 import { ScoreHero } from "../site/matchParts.jsx";
+import LiveBoard from "../site/LiveBoard.jsx";
 import { useEffect, useRef, useState } from "react";
 import useCsgoLogTracker from "../hooks/useCsgoLogTracker";
 import { getSpectatorUrl } from "../services/backendClient";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
-import { getCorrectedSideSplits } from "../utils/sideStats.js";
-import {
-  buildRoundTimeline,
-  getMatchDuels,
-  getMatchHighlights,
-  getMatchLeaders,
-  getRoundAliveState,
-} from "../utils/v19Insights.js";
 
 function LiveMatchPage({
   match,
@@ -37,7 +30,6 @@ function LiveMatchPage({
   onLaunchInGame,
   backendSync,
 }) {
-  const [openAdvancedPlayerId, setOpenAdvancedPlayerId] = useState(null);
   const [showLogSettings, setShowLogSettings] = useState(false);
   const [logDirDraft, setLogDirDraft] = useState("");
   const snapshotInputRef = useRef(null);
@@ -225,137 +217,10 @@ function LiveMatchPage({
     );
   }
 
-  function renderAdvancedDetails(player) {
-    const advanced = player.advancedStats;
-
-    if (!advanced) {
-      return null;
-    }
-
-    const splits = getCorrectedSideSplits(match, player);
-    const weaponKills = Object.entries(advanced.weaponKills || {})
-      .sort(([, killsA], [, killsB]) => killsB - killsA)
-      .slice(0, 6);
-
-    return (
-      <div className="live-advanced-details">
-        <div>
-          <span>Opening</span>
-          <strong>
-            {advanced.openingKills || 0}-{advanced.openingDeaths || 0}
-          </strong>
-        </div>
-
-        <div>
-          <span>Trade Kills</span>
-          <strong>{advanced.tradeKills || 0}</strong>
-        </div>
-
-        <div>
-          <span>Clutches</span>
-          <strong>
-            {advanced.clutchesWon || 0}/{advanced.clutchAttempts || 0}
-          </strong>
-        </div>
-
-        <div>
-          <span>Multi-kills</span>
-          <strong>
-            2K {advanced.multiKills?.two || 0} · 3K {advanced.multiKills?.three || 0} · 4K {advanced.multiKills?.four || 0} · 5K {advanced.multiKills?.five || 0}
-          </strong>
-        </div>
-
-        <div>
-          <span>CT Split</span>
-          <strong>
-            {splits.ct?.kills || 0}/{splits.ct?.assists || 0}/{splits.ct?.deaths || 0} · {(splits.ct?.adr || 0).toFixed(1)} ADR
-          </strong>
-        </div>
-
-        <div>
-          <span>T Split</span>
-          <strong>
-            {splits.t?.kills || 0}/{splits.t?.assists || 0}/{splits.t?.deaths || 0} · {(splits.t?.adr || 0).toFixed(1)} ADR
-          </strong>
-        </div>
-
-        <div className="live-weapon-kills">
-          <span>Weapon Kills</span>
-          <strong>
-            {weaponKills.length === 0
-              ? "None yet"
-              : weaponKills
-                  .map(([weapon, kills]) => `${weapon} ${kills}`)
-                  .join(" · ")}
-          </strong>
-        </div>
-      </div>
-    );
-  }
-
   function renderTeamTable(teamId, teamName) {
     const teamPlayers = match.players.filter(
       (player) => player.teamId === teamId
     );
-
-    if (automaticTracking) {
-      return (
-        <div className="live-team-card">
-          <div className="live-team-header live-team-header-tracked">
-            <h2 className="ctl-team"><TeamTag name={teamName} />{teamName}</h2>
-            <span>K</span>
-            <span>A</span>
-            <span>D</span>
-            <span>ADR</span>
-            <span>KAST</span>
-          </div>
-
-          <div className="live-player-list">
-            {teamPlayers.map((player) => {
-              const stats = currentRound.playerStats[player.id] || {
-                kills: 0,
-                assists: 0,
-                deaths: 0,
-              };
-              const advanced = player.advancedStats || {};
-              const isOpen = openAdvancedPlayerId === player.id;
-
-              return (
-                <div className="live-player-block" key={player.id}>
-                  <div className="live-player-row live-player-row-tracked">
-                    <button
-                      type="button"
-                      className="live-player-expand"
-                      onClick={() =>
-                        setOpenAdvancedPlayerId(
-                          isOpen ? null : player.id
-                        )
-                      }
-                    >
-                      <strong className="live-player-name ctl-team">
-                        <PlayerFace player={player.name} team={teamName} />
-                        {getPlayerDisplayName(player)}
-                      </strong>
-                      <span>{isOpen ? "▲" : "▼"}</span>
-                    </button>
-
-                    <strong>{stats.kills || 0}</strong>
-                    <strong>{stats.assists || 0}</strong>
-                    <strong>{stats.deaths || 0}</strong>
-                    <strong>{Number(player.adr || 0).toFixed(1)}</strong>
-                    <strong>
-                      {Number(advanced.kastPercentage || 0).toFixed(1)}%
-                    </strong>
-                  </div>
-
-                  {isOpen && renderAdvancedDetails(player)}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      );
-    }
 
     return (
       <div className="live-team-card">
@@ -412,13 +277,6 @@ function LiveMatchPage({
     );
   }
 
-  const killFeed = currentRound.killFeed || [];
-  const roundState = getRoundAliveState(match, currentRound);
-  const roundTimeline = buildRoundTimeline(currentRound, match);
-  const liveHighlights = getMatchHighlights(match).slice(0, 4);
-  const matchLeaders = getMatchLeaders(match, currentRound);
-  const keyDuels = getMatchDuels(match).slice(0, 5);
-
   return (
     <section className="live-match-page">
       <div className="live-top-bar">
@@ -449,13 +307,15 @@ function LiveMatchPage({
         </div>
       </div>
 
-      <div className="mx">
-      <ScoreHero map={match.map} teams={match.teams.map((team) => team.name)} scores={[team1Score, team2Score]}>
-        <span>{match.matchName || "Live match"}</span><span>{match.map || "Map not selected"}</span>
-      </ScoreHero>
-      </div>
-
       <GameLaunchStatus launch={match.gameLaunch} control={logTracker.gameControl} started={match.rounds.some((round) => round.winnerTeamId)} onLaunch={onLaunchInGame} />
+
+      <div className="mx">
+        {automaticTracking
+          ? <LiveBoard match={match} round={currentRound} sessionId={liveSessionId} isFinal={Boolean(match.logTracking?.gameOver)} />
+          : <ScoreHero map={match.map} teams={match.teams.map((team) => team.name)} scores={[team1Score, team2Score]}>
+              <span>{match.matchName || "Live match"}</span><span>{match.map || "Map not selected"}</span>
+            </ScoreHero>}
+      </div>
 
       {plannedStartingSides?.ctStartTeamName && (
         <section className={`live-starting-sides-v215 ${startingSideMismatch ? "mismatch" : ""}`}>
@@ -731,49 +591,6 @@ function LiveMatchPage({
         </small>
       </section>
 
-      {automaticTracking && (
-        <section className="live-broadcast-overview-v19">
-          <div className="live-round-state-v19">
-            <div>
-              <span>ROUND STATE</span>
-              <strong>{roundState.label}</strong>
-            </div>
-
-            {roundState.teams.map((team) => (
-              <div className="live-alive-team-v19" key={team.id}>
-                <span>{team.side === "TERRORIST" ? "T" : team.side || "?"} · {team.name}</span>
-                <strong>{team.alive}/{team.total} alive</strong>
-                <small>{team.alivePlayers.length ? team.alivePlayers.join(", ") : "No players alive"}</small>
-              </div>
-            ))}
-
-            <div>
-              <span>BOMB</span>
-              <strong>{roundState.bombStatus}</strong>
-            </div>
-          </div>
-
-          <div className="live-broadcast-secondary-v19">
-            <div>
-              <span>OPENING DUEL</span>
-              <strong>
-                {roundState.openingKill
-                  ? `${roundState.openingKill.killerName} → ${roundState.openingKill.victimName}`
-                  : "Waiting"}
-              </strong>
-            </div>
-
-            {matchLeaders.map((leader) => (
-              <div key={leader.teamId}>
-                <span>{leader.teamName} LEADER</span>
-                <strong>{getPlayerDisplayName({ name: leader.playerName })}</strong>
-                <small>{leader.kills} K · {leader.deaths} D · {leader.adr.toFixed(1)} ADR</small>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
       <div className="live-round-card">
         <span className="live-round-label">CURRENT ROUND</span>
 
@@ -821,132 +638,10 @@ function LiveMatchPage({
         </div>
       )}
 
-      <div className="live-teams-stack">
+      {!automaticTracking && <div className="live-teams-stack">
         {renderTeamTable("team-1", match.teams[0].name)}
         {renderTeamTable("team-2", match.teams[1].name)}
-      </div>
-
-      {automaticTracking && (
-        <section className="live-kill-feed-card">
-          <div className="live-kill-feed-header">
-            <div>
-              <span className="live-round-label">ROUND {currentRound.number}</span>
-              <h2>Kill Feed</h2>
-            </div>
-
-            <small>{killFeed.length} kills</small>
-          </div>
-
-          {killFeed.length === 0 ? (
-            <p className="live-kill-feed-empty">
-              Waiting for the first kill of the round.
-            </p>
-          ) : (
-            <div className="live-kill-feed-list">
-              {killFeed.map((kill, index) => (
-                <div
-                  className="live-kill-feed-row"
-                  key={`${kill.time}-${kill.killerName}-${kill.victimName}-${index}`}
-                >
-                  <span className="live-kill-number">{index + 1}</span>
-
-                  <div className="live-kill-main">
-                    <strong>{kill.killerName}</strong>
-                    {kill.assistName && (
-                      <span className="live-kill-assist">
-                        + {kill.assistName}
-                      </span>
-                    )}
-                    <span className="live-kill-weapon">
-                      {kill.weapon}
-                      {kill.headshot ? " · HS" : ""}
-                    </span>
-                    <strong>{kill.victimName}</strong>
-                  </div>
-
-                  <div className="live-kill-badges">
-                    {kill.opening && <span>OPEN</span>}
-                    {kill.trade && <span>TRADE</span>}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {automaticTracking && roundTimeline.length > 0 && (
-        <section className="live-timeline-card-v19">
-          <div className="live-kill-feed-header">
-            <div>
-              <span className="live-round-label">ROUND {currentRound.number}</span>
-              <h2>Event Timeline</h2>
-            </div>
-            <small>{roundTimeline.length} events</small>
-          </div>
-
-          <div className="live-timeline-list-v19">
-            {roundTimeline.map((event) => (
-              <div className={`live-timeline-event-v19 ${event.type}`} key={event.id}>
-                <time>{event.time || "—"}</time>
-                <div>
-                  <strong>{event.title}</strong>
-                  {event.detail && <small>{event.detail}</small>}
-                </div>
-                <div className="live-timeline-tags-v19">
-                  {event.tags.map((tag) => <span key={tag}>{tag}</span>)}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {automaticTracking && (liveHighlights.length > 0 || keyDuels.length > 0) && (
-        <div className="live-analysis-grid-v19">
-          {liveHighlights.length > 0 && (
-            <section className="live-analysis-card-v19">
-              <div className="live-kill-feed-header">
-                <div>
-                  <span className="live-round-label">AUTOMATIC</span>
-                  <h2>Match Highlights</h2>
-                </div>
-              </div>
-              <div className="live-highlight-list-v19">
-                {liveHighlights.map((highlight) => (
-                  <div key={highlight.id}>
-                    <span>{highlight.badge}</span>
-                    <div><strong>{highlight.title}</strong><small>{highlight.detail}</small></div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {keyDuels.length > 0 && (
-            <section className="live-analysis-card-v19">
-              <div className="live-kill-feed-header">
-                <div>
-                  <span className="live-round-label">HEAD TO HEAD</span>
-                  <h2>Key Duels</h2>
-                </div>
-              </div>
-              <div className="live-duel-list-v19">
-                {keyDuels.map((duel) => {
-                  const [left, right] = duel.players;
-                  return (
-                    <div key={duel.key}>
-                      <strong>{left.name}</strong>
-                      <span>{duel.killsByPlayer[left.id] || 0} - {duel.killsByPlayer[right.id] || 0}</span>
-                      <strong>{right.name}</strong>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-        </div>
-      )}
+      </div>}
 
       {automaticTracking ? (
         <div className="live-auto-round-note">

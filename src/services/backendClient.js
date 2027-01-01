@@ -215,6 +215,11 @@ export function getBackendLiveMatch(sessionId = null) {
   return requestJson("/live-match");
 }
 
+// The maps, odds and player totals of the series the live map belongs to.
+export function getBackendLiveSeries() {
+  return requestJson("/live-series");
+}
+
 export function getBackendLiveEventsUrl(sessionId = null) {
   const suffix = sessionId
     ? `/live-events/${encodeURIComponent(sessionId)}`

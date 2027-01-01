@@ -1,0 +1,76 @@
+/* The live match on one screen. CT is blue and T is gold, as in the game. */
+/* Admin does not reset lists and paragraphs the way the public pages do. */
+:where(.lv) :where(ol, ul, dl, dd, p, h1, h2, h3) { margin: 0; padding: 0; list-style: none; }
+:is(.public-portal-app, .site-ui) .mx .lv {
+  --ct: #6bb1ee; --t: #e8b64a;
+  :root[data-theme="light"] & { --ct: #1c66a8; --t: #8a5a00; }
+  & .is-ct { --side: var(--ct); } & .is-t { --side: var(--t); }
+  & > section, & > details { margin-top: 32px; } & > details + details { margin-top: 0; }
+  & button { font: inherit; }
+
+  /* Score. */
+  & .lv-top { --ct: #6bb1ee; --t: #e8b64a; margin-top: 6px; padding: 18px 28px 12px; border-radius: 22px; }
+  & .lv-top::before { background: linear-gradient(0deg, rgb(12 13 16 / .9), rgb(12 13 16 / .62)); }
+  & .lv-top h1 { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0 28px; position: relative; font: inherit; }
+  & .lv-side { display: flex; align-items: center; gap: 16px; min-width: 0; grid-row: 1; } & .lv-side:nth-child(2) { grid-column: 3; flex-direction: row-reverse; text-align: right; } & .lv-middle { grid-area: 1 / 2; }
+  & .lv-side .team-tag { flex: none; width: 76px; height: 76px; font-size: 24px; }
+  & .lv-side strong { min-width: 0; font: 750 clamp(20px, 2.3vw, 30px)/1.05 var(--display); letter-spacing: -.025em; overflow-wrap: anywhere; }
+  & .lv-side b { margin-left: auto; color: var(--side, inherit); font: 750 76px/.9 var(--display); letter-spacing: -.04em; font-variant-numeric: tabular-nums; } & .lv-side:nth-child(2) b { margin: 0 auto 0 0; }
+  & .lv-side .site-link { text-decoration: none; } & .lv-side .site-link:hover { text-decoration: underline; }
+  & .lv-side.is-winner b { color: var(--accent); } & .lv-side.is-loser { color: var(--lose); }
+  & .lv-middle { display: grid; justify-items: center; gap: 4px; text-align: center; } & .lv-middle strong { font: 700 20px/1.1 var(--display); } & .lv-middle span { color: var(--soft); font-size: 15px; white-space: nowrap; }
+  & .lv-middle em { font-style: normal; font-size: 15px; font-weight: 700; } & em.is-live { display: flex; align-items: center; gap: 7px; color: var(--red); } & em.is-live::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  & .lv-where { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; position: relative; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+
+  /* Maps of the series, and the odds. */
+  & .lv-maps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 10px; }
+  & .lv-maps li { min-width: 0; padding: 9px 14px 10px; border-radius: 14px; background: var(--raised); } & .lv-maps p { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; font-size: 15px; } & .lv-maps b { font: 750 20px/1 var(--display); font-variant-numeric: tabular-nums; }
+  & .lv-maps small { display: block; overflow: hidden; color: var(--soft); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; } & .lv-maps em { color: var(--red); font-size: 13px; font-style: normal; font-weight: 700; }
+  & .lv-maps .team-tag { width: 24px; height: 24px; } & .lv-maps .is-next { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--soft); } & .lv-maps .is-live { box-shadow: inset 0 0 0 2px var(--accent); }
+  & .lv-chances { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px 40px; margin-top: 14px; }
+  & .lv-odds { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: end; gap: 12px; font-variant-numeric: tabular-nums; } & .lv-odds b { font-size: 17px; line-height: 1; } & .lv-odds b:last-child { text-align: right; }
+  & .lv-odds span { display: block; margin-bottom: 5px; color: var(--soft); font-size: 13px; text-align: center; } & .lv-odds i { display: block; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--accent) calc(var(--left) - 1px), transparent 0 calc(var(--left) + 1px), var(--line) 0); }
+
+  /* A team on each side, the round between them. */
+  & .lv-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 292px) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 16px; align-items: start; margin-top: 16px; }
+  & .lv-board { grid-row: 1; overflow: hidden; border-radius: 16px; background: var(--raised); box-shadow: inset 0 3px 0 var(--side, var(--line)); } & .lv-board.is-left { grid-column: 1; } & .lv-board.is-right { grid-column: 3; } & .lv-centre { grid-area: 1 / 2 / 3 / 3; }
+  & .lv-board table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 15px; font-variant-numeric: tabular-nums; }
+  & .lv-board :is(th, td) { padding: 7px 2px; text-align: center; } & .lv-board th { padding: 11px 2px 7px; color: var(--soft); font-size: 13px; font-weight: 600; } & .lv-board :is(th, td):first-child { width: 47%; padding-left: 12px; text-align: left; } & .lv-board :is(th, td):last-child { width: 54px; padding-right: 10px; text-align: right; }
+  & .lv-board th:first-child { color: var(--paper); font-size: 15px; font-weight: 700; } & .lv-board th .team-tag { display: none; } & .lv-board th em { margin-left: 8px; color: var(--side, var(--soft)); font-style: normal; } & .lv-board th .site-link { text-decoration: none; }
+  & .lv-board td { border-top: 1px solid var(--line); } & .lv-board td > span { display: flex; align-items: center; gap: 9px; min-width: 0; } & .lv-board td strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } & .lv-board td .site-link { text-decoration: none; } & .lv-board td .site-link:hover { text-decoration: underline; }
+  & .lv-board td :is(.player-face, .team-tag) { flex: none; width: 34px; height: 34px; } & .lv-board td small { color: var(--soft); font-size: 12px; } & .lv-rating { font-weight: 750; }
+  & .lv-board tr { transition: opacity .25s; } & .is-dead > td { color: var(--lose); } & .is-dead :is(.player-face, .team-tag) { filter: grayscale(1); opacity: .45; } & .is-dead strong { font-weight: 500; }
+
+  & .lv-state { display: grid; justify-items: center; gap: 2px; text-align: center; } & .lv-state p { color: var(--soft); font-size: 14px; } & .lv-state div { display: flex; align-items: baseline; gap: 12px; } & .lv-state b { color: var(--side); font: 750 54px/1 var(--display); font-variant-numeric: tabular-nums; } & .lv-state i { color: var(--soft); font-style: normal; font-size: 18px; } & .lv-state .lv-planted { color: var(--red); font-weight: 700; }
+  & .lv-callout { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--raised); text-align: center; } & .lv-callout strong { display: block; color: var(--side, var(--paper)); font: 750 19px/1.15 var(--display); } & .lv-callout span { color: var(--soft); font-size: 14px; } & .lv-callout.is-hot { box-shadow: inset 0 0 0 2px var(--red); } & .lv-callout.is-hot strong { font-size: 24px; }
+  & .lv-back { display: block; width: 100%; margin-top: 10px; border: 0; border-radius: 12px; background: var(--raised); color: var(--paper); font-weight: 650; cursor: pointer; }
+  & .lv-kills { margin-top: 10px; } & .lv-kills li { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 0 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; } & .lv-kills strong { overflow: hidden; color: var(--side, inherit); text-overflow: ellipsis; white-space: nowrap; } & .lv-kills strong:first-child { text-align: right; }
+  & .lv-kills span { color: var(--soft); font-size: 13px; } & .lv-kills abbr { margin-left: 5px; color: var(--red); font-weight: 700; text-decoration: none; } & .lv-kills small { grid-column: 1 / -1; color: var(--soft); font-size: 12px; text-align: center; } & .lv-kills .site-link { text-decoration: none; } & .lv-quiet { margin-top: 14px; color: var(--soft); font-size: 14px; text-align: center; }
+  & .lv-scope { grid-area: 2 / 1; align-self: start; }
+
+  /* Rounds. */
+  & .lv-play { display: flex; flex-direction: column; } & .lv-history { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; margin-top: 18px; } & .lv-names { display: grid; grid-template-rows: 30px 30px; gap: 2px; align-items: center; } & .lv-names .team-tag { grid-area: 1 / 1; width: 26px; height: 26px; } & .lv-names .team-tag:last-child { grid-row: 2; }
+  & .lv-history ol { display: grid; grid-template-columns: repeat(var(--count), minmax(25px, 1fr)); overflow-x: auto; scrollbar-width: thin; }
+  & .lv-history li { padding-inline: 1px; } & .lv-history .is-half { margin-left: 3px; padding-left: 5px; border-left: 2px solid var(--line); } & .lv-history .is-empty { padding-top: 62px; color: var(--lose); opacity: .5; text-align: center; } & .lv-history span { font-size: 12px; line-height: 20px; }
+  & .lv-history button { display: grid; grid-template-rows: 30px 30px 20px; gap: 2px 0; width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 7px; background: linear-gradient(var(--raised) 62px, transparent 0); color: var(--soft); cursor: pointer; } & .lv-history button:hover { background: linear-gradient(var(--hover) 62px, transparent 0); } & .lv-history button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--paper); } & .lv-history button[aria-pressed="true"] span { color: var(--paper); font-weight: 700; }
+  & .lv-history i { display: grid; place-items: center; grid-row: 1; color: var(--side); } & .lv-history i.is-bottom { grid-row: 2; } & .lv-history button span { grid-row: 3; } & .lv-history svg { width: 16px; height: 16px; fill: currentColor; }
+  & .lv-duels b { color: var(--paper); font-size: 17px; }
+
+  @media (max-width: 1080px) { & .lv-board .lv-a { display: none; } & .lv-main { gap: 12px; } & .lv-board :is(th, td):first-child { width: 50%; } }
+  @media (max-width: 860px) {
+    & .lv-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: none; } & .lv-centre { grid-area: 1 / 1 / 2 / 3; } & .lv-board { grid-row: 2; } & .lv-board.is-right { grid-column: 2; } & .lv-scope { grid-row: 3; }
+    & .lv-kills { max-height: 236px; overflow-y: auto; }
+  }
+  /* A phone: the score stays in view, the round comes first and the teams stack under it. */
+  @media (max-width: 680px) {
+    & .lv-top { position: sticky; z-index: 5; top: 0; padding: 10px 14px 8px; border-radius: 0 0 18px 18px; margin: 0; }
+    & .lv-top h1 { gap: 0 10px; } & .lv-side { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 4px 10px; } & .lv-side:nth-child(2) { justify-content: end; }
+    & .lv-side .team-tag { width: 38px; height: 38px; font-size: 14px; } & .lv-side b, & .lv-side:nth-child(2) b { margin: 0; font-size: 44px; } & .lv-side strong { grid-row: 2; grid-column: 1 / -1; font-size: 14px; } & .lv-side:nth-child(2) b { grid-area: 1 / 1; } & .lv-side:nth-child(2) .team-tag { grid-area: 1 / 2; }
+    & .lv-middle { gap: 1px; } & .lv-middle strong { font-size: 16px; } & .lv-middle span { font-size: 13px; } & .lv-middle em { font-size: 13px; } & .lv-where { margin-top: 6px; padding-top: 6px; font-size: 12px; } & .lv-where span:first-child { display: none; }
+    & .lv-maps { grid-auto-columns: minmax(118px, 1fr); overflow-x: auto; scrollbar-width: none; } & .lv-maps li { padding-inline: 11px; } & .lv-chances { gap: 10px; }
+    & .lv-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; } & .lv-centre, & .lv-scope, & .lv-board.is-left, & .lv-board.is-right { grid-area: auto; } & .lv-centre { order: -2; } & .lv-scope { order: -1; } & .lv-history { order: 1; } & .lv-board .lv-a { display: table-cell; } & .lv-board :is(th, td):first-child { width: 44%; }
+    & .lv-state b { font-size: 46px; } & .lv-history ol { grid-template-columns: none; grid-auto-columns: 34px; grid-auto-flow: column; justify-content: start; } & .lv-history .is-empty { display: none; }
+  }
+  @media (prefers-reduced-motion: no-preference) { & .lv-kills li:first-child { animation: lv-in .3s ease-out; } }
+}
+@keyframes lv-in { from { opacity: 0; transform: translateY(-6px); } }
