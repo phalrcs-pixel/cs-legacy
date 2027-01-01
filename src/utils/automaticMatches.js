@@ -2,7 +2,7 @@
 export function playableSeries(tournament) {
   if (!tournament || tournament.champion || tournament.status === "Completed") return [];
   return [
-    ...(tournament.groupStage?.groups || []).flatMap((group) => (group.matches || []).map((series) => ({ series, stage: group.name, ref: { stageType: "group", groupId: group.id, matchId: series.id } }))),
+    ...(tournament.groupStage?.groups || []).flatMap((group) => (group.matches || []).map((series) => ({ series, stage: series.swissRound ? `${group.name}, round ${series.swissRound}` : group.name, ref: { stageType: "group", groupId: group.id, matchId: series.id } }))),
     ...(tournament.rounds || []).flatMap((round) => (round.matches || []).map((series) => ({ series, stage: round.name, ref: { stageType: "bracket", matchId: series.id } }))),
   ].filter(({ series }) => series.team1?.name && series.team2?.name && !series.winner && series.status !== "Completed" && (series.games || []).length < (series.bestOf || 3))
     .sort((a, b) => Boolean(b.series.games?.length) - Boolean(a.series.games?.length));

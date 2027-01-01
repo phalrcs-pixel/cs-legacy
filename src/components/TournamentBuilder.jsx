@@ -3,14 +3,14 @@ import FutureTournamentManager from "./FutureTournamentManager.jsx";
 import InviteMixes from "./InviteMix.jsx";
 import { useFieldInvites } from "../hooks/useFieldInvites.js";
 import { MapPhoto, TeamTag } from "../site/parts.jsx";
-import { QUALIFICATION_SCOPES, canFinalizeAutomaticInvites, canLockTournamentField, normalizeFutureTournament, qualificationFieldProgress } from "../utils/qualificationEngine.js";
+import { QUALIFICATION_SCOPES, canFinalizeAutomaticInvites, canLockTournamentField, needsEightTeams, normalizeFutureTournament, qualificationFieldProgress } from "../utils/qualificationEngine.js";
 import { DEFAULT_SETTINGS, TEAM_COUNTS, TOURNAMENT_PRESETS, buildTournament, freeTournamentName, futureEventsAfterCreating, getTournamentPlan, linkedReward, openFutureEvents } from "../utils/tournamentPlan.js";
 import { emptySpotLabel, emptySpotReason, isTeamPlayable } from "../utils/rosterCompleteness.js";
 import { defaultTournamentRewards } from "../utils/tournamentRewards.js";
 import { TOURNAMENT_TIERS } from "../utils/tournamentTier.js";
 import "../site/builder.css";
 
-const FORMATS = [["single-elimination", "Knockout"], ["double-elimination", "Double elimination"], ["groups-playoffs", "Groups, then playoffs"]];
+const FORMATS = [["single-elimination", "Knockout"], ["double-elimination", "Double elimination"], ["groups-playoffs", "Groups, then playoffs"], ["swiss", "Swiss, then playoffs"]];
 const POINTS = [["champion", "Champion"], ["runnerUp", "Runner-up"], ["semifinal", "Top 4"], ["quarterfinal", "Top 8"], ["participation", "Everyone else"]];
 const smallestField = (tier) => TOURNAMENT_TIERS.find((item) => item.id === tier)?.minimumTeams || 4;
 const shuffled = (list) => list.map((item) => [Math.random(), item]).sort((a, b) => a[0] - b[0]).map(([, item]) => item);
@@ -114,15 +114,16 @@ export default function TournamentBuilder({ seasonStore, setSeasonStore, setTour
   // A choice that rules another one out moves that one along, so nothing is ever greyed out.
   const changeCount = (next) => {
     const nextTier = next < smallestField(tier) ? "B" : tier;
-    change({ count: next, tier: nextTier, rewards: nextTier === tier ? rewards : defaultTournamentRewards(nextTier), format: next < 8 && format === "groups-playoffs" ? "single-elimination" : format, seeding: next < 8 && seeding === "manual-groups" ? "manual" : seeding, settings: next < 16 ? { ...settings, groupSize: 4, advancePerGroup: Math.min(2, settings.advancePerGroup) } : settings });
+    change({ count: next, tier: nextTier, rewards: nextTier === tier ? rewards : defaultTournamentRewards(nextTier), format: next < 8 && needsEightTeams(format) ? "single-elimination" : format, seeding: next < 8 && seeding === "manual-groups" ? "manual" : seeding, settings: next < 16 ? { ...settings, groupSize: 4, advancePerGroup: Math.min(2, settings.advancePerGroup) } : settings });
     setTeams((current) => current.slice(0, next));
   };
   const changeTier = (next) => change({ tier: next, rewards: defaultTournamentRewards(next), count: event ? count : Math.max(count, smallestField(next)) });
-  const changeFormat = (next) => change({ format: next, count: next === "groups-playoffs" && !event ? Math.max(count, 8) : count, seeding: next !== "groups-playoffs" && seeding === "manual-groups" ? "manual" : seeding });
+  const changeFormat = (next) => change({ format: next, count: needsEightTeams(next) && !event ? Math.max(count, 8) : count, seeding: next !== "groups-playoffs" && seeding === "manual-groups" ? "manual" : seeding });
 
   const plan = getTournamentPlan(count, format, settings);
   const groups = format === "groups-playoffs", isGsl = settings.groupFormat === "gsl";
-  const double = format === "double-elimination" || (groups && settings.playoffFormat === "double-elimination");
+  const swiss = format === "swiss";
+  const double = format === "double-elimination" || ((groups || swiss) && settings.playoffFormat === "double-elimination");
   const isIn = (team) => teams.some((chosen) => chosen.id === team.id);
   const missing = count - teams.length;
   const fill = (list) => setTeams((current) => [...current, ...list.filter((team) => !current.some((chosen) => chosen.id === team.id))].slice(0, count));
@@ -191,13 +192,15 @@ export default function TournamentBuilder({ seasonStore, setSeasonStore, setTour
           <Select label="Group games" value={settings.groupFormat} onChange={(next) => change({ settings: { ...settings, groupFormat: next, ...(next === "gsl" ? { groupSize: 4, advancePerGroup: 2 } : {}) } })} options={[["round-robin", "Everyone plays everyone"], ["gsl", "Out after two defeats"]]} />
           {!isGsl && <Select label="Group size" value={settings.groupSize} onChange={(next) => change({ settings: { ...settings, groupSize: Number(next), advancePerGroup: Number(next) === 4 ? Math.min(2, settings.advancePerGroup) : settings.advancePerGroup } })} options={[[4, "4 teams"], ...(count >= 16 ? [[8, "8 teams"]] : [])]} />}
           {!isGsl && <Select label="Teams that go through" value={settings.advancePerGroup} onChange={(next) => set("advancePerGroup", Number(next))} options={[[1, "Top 1"], [2, "Top 2"], ...(Number(settings.groupSize) === 8 ? [[4, "Top 4"]] : [])]} />}
-          <Select label="Playoffs" value={settings.playoffFormat} onChange={(next) => set("playoffFormat", next)} options={FORMATS.slice(0, 2)} />
         </>}
+        {(groups || swiss) && <Select label="Playoffs" value={settings.playoffFormat} onChange={(next) => set("playoffFormat", next)} options={FORMATS.slice(0, 2)} />}
       </div>
       <h3>Match length</h3>
       <div className="tb-grid">
         {groups && !isGsl && <BestOf label="Group games" value={settings.groupBestOf} onChange={(next) => set("groupBestOf", next)} />}
         {groups && isGsl && [["groupOpeningBestOf", "Group openers"], ["groupWinnersBestOf", "Group winners' match"], ["groupEliminationBestOf", "Group elimination match"], ["groupDeciderBestOf", "Group decider"]].map(([key, label]) => <BestOf key={key} label={label} value={settings[key]} onChange={(next) => set(key, next)} />)}
+        {swiss && <BestOf label="Swiss matches" value={settings.swissBestOf} onChange={(next) => set("swissBestOf", next)} />}
+        {swiss && <BestOf label="To go through or stay in" value={settings.swissDecidingBestOf} onChange={(next) => set("swissDecidingBestOf", next)} />}
         <BestOf label="Early rounds" value={settings.earlyBestOf} onChange={(next) => set("earlyBestOf", next)} />
         <BestOf label="Quarterfinals" value={settings.quarterfinalBestOf} onChange={(next) => set("quarterfinalBestOf", next)} />
         <BestOf label="Semifinals" value={settings.semifinalBestOf} onChange={(next) => set("semifinalBestOf", next)} />

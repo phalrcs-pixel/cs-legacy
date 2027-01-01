@@ -47,6 +47,17 @@ export function openPlaces(event) {
 // "CS Legacy Masters · Top 4" reads as "CS Legacy Masters, Top 4".
 export const plainSource = (text) => /^Automatic (bottom-8|wildcard)/.test(text || "") ? "Wild card" : String(text || "").replaceAll(" · ", ", ").replace(/^(Season Standings|Power Ranking|Team Rating) invite$/, (way) => ({ S: "Season standings", P: "Power Rankings", T: "Team rating" })[way[0]]);
 
+// Who can still take an empty place in the playoffs.
+export function seatText(event, source) {
+  if (source?.type === "groupQualifier") {
+    if (event.format === "swiss") return `Swiss stage, no. ${source.seed}`;
+    return ["Group winner", "Second in a group"][Math.ceil(source.seed / (event.groupStage?.groups?.length || 1)) - 1] || "To be decided";
+  }
+  const from = source?.type === "match" && (event.rounds || []).flatMap((round) => round.matches || []).find((match) => match.id === source.matchId);
+  if (!from?.team1 || !from.team2) return "To be decided";
+  return `${source.outcome === "loser" ? "Loser of " : ""}${from.team1.name} ${source.outcome === "loser" ? "against" : "or"} ${from.team2.name}`;
+}
+
 const SEEDED_BY = { elo: "Seeded by team rating", "rating-pots": "Seeded by team rating", manual: "Seeded by hand" };
 
 // The seeds a tournament was drawn with. A random or hand-made draw has none, and old events did not record how they were drawn.

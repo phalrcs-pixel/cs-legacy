@@ -20,7 +20,7 @@ export function getTournamentStageMetadata(savedMatch) {
   const lower = normalize(stageName);
   const hasTournament = Boolean(savedMatch?.tournamentId || savedMatch?.tournamentName || savedMatch?.tournamentMatch);
 
-  const isGroup = stageType === "group" || lower.includes("group");
+  const isGroup = stageType === "group" || lower.includes("group") || lower.includes("swiss stage");
   const isQuarterfinal = /quarter\s*-?\s*final|quarterfinal|\bqf\b/.test(lower);
   const isSemifinal = /semi\s*-?\s*final|semifinal|\bsf\b/.test(lower);
   const isChampionshipFinal = Boolean(savedMatch?.tournamentMatch?.isChampionship) ||

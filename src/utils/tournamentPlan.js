@@ -1,3 +1,4 @@
+import { SWISS_SIZES, swissSeriesCount, swissTarget } from "./swissStage.js";
 import { createTournamentStructure, seedTeams } from "./tournamentEngine.js";
 import { normalizeTournamentRewards } from "./tournamentRewards.js";
 import { QUALIFICATION_SCOPES, normalizeFutureTournament, qualificationHistory, replaceQualificationTeam, reserveTournamentSourceSlots } from "./qualificationEngine.js";
@@ -7,6 +8,7 @@ export const TEAM_COUNTS = [4, 8, 16, 32, 64];
 export const DEFAULT_SETTINGS = Object.freeze({
   earlyBestOf: 3, quarterfinalBestOf: 3, semifinalBestOf: 3, finalBestOf: 5, losersBestOf: 3, grandFinalBestOf: 5,
   groupBestOf: 1, groupOpeningBestOf: 1, groupWinnersBestOf: 1, groupEliminationBestOf: 3, groupDeciderBestOf: 3,
+  swissBestOf: 1, swissDecidingBestOf: 3,
   groupFormat: "round-robin", playoffFormat: "single-elimination", groupSize: 4, advancePerGroup: 2,
 });
 
@@ -15,6 +17,7 @@ export const TOURNAMENT_PRESETS = Object.freeze([
   { id: "quick-cup", label: "Quick cup", about: "Lose once and you're out", name: "CS Legacy Cup", map: "Mirage", teams: 8, tier: "C", format: "single-elimination", seeding: "elo", settings: DEFAULT_SETTINGS },
   { id: "challenger", label: "Challenger", about: "Groups, then playoffs", name: "CS Legacy Challenger", map: "Inferno", teams: 16, tier: "B", format: "groups-playoffs", seeding: "rating-pots", settings: gsl },
   { id: "classic-major", label: "Classic major", about: "Double elimination", name: "CS Legacy Major", map: "Nuke", teams: 16, tier: "S", format: "double-elimination", seeding: "elo", settings: DEFAULT_SETTINGS },
+  { id: "swiss-major", label: "Swiss major", about: "Three wins to get through, then playoffs", name: "CS Legacy Swiss Major", map: "Anubis", teams: 16, tier: "S", format: "swiss", seeding: "elo", settings: DEFAULT_SETTINGS },
   { id: "knockout", label: "Big knockout", about: "Lose once and you're out", name: "CS Legacy Knockout", map: "Dust II", teams: 32, tier: "A", format: "single-elimination", seeding: "elo", settings: DEFAULT_SETTINGS },
   { id: "championship", label: "Championship", about: "Groups, then playoffs", name: "CS Legacy Championship", map: "Overpass", teams: 32, tier: "A", format: "groups-playoffs", seeding: "rating-pots", settings: DEFAULT_SETTINGS },
   { id: "season-opener", label: "Season opener", about: "Groups, then playoffs", name: "CS Legacy Season Opener", map: "Ancient", teams: 64, tier: "S", format: "groups-playoffs", seeding: "rating-pots", settings: gsl },
@@ -23,6 +26,12 @@ export const TOURNAMENT_PRESETS = Object.freeze([
 const isPowerOfTwo = (value) => value >= 2 && (value & (value - 1)) === 0;
 
 export function getTournamentPlan(teamCount, format, settings) {
+  if (format === "swiss") {
+    const valid = SWISS_SIZES.includes(teamCount), target = swissTarget(teamCount), playoffTeams = teamCount / 2;
+    const groupSeries = valid ? swissSeriesCount(teamCount) : 0;
+    const playoffSeries = settings.playoffFormat === "double-elimination" ? playoffTeams * 2 - 2 : playoffTeams - 1;
+    return { valid, playoffTeams, groupSeries, playoffSeries, series: groupSeries + playoffSeries, summary: `${target} wins go through, ${target} losses are out, then ${playoffTeams} teams in the playoffs` };
+  }
   if (format !== "groups-playoffs") {
     const double = format === "double-elimination";
     return { valid: isPowerOfTwo(teamCount), series: double ? teamCount * 2 - 2 : teamCount - 1, summary: double ? "Out after two defeats" : "Out after one defeat" };

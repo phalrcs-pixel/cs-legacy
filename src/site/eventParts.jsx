@@ -1,9 +1,10 @@
+import { isSwiss, swissDone, swissPools } from "../utils/swissStage.js";
 import { useState } from "react";
 import { EventLink, LinkedText, LinkRow, MatchLink, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
 import { getGroupStandings } from "../utils/tournamentEngine.js";
 import { tournamentTierLabel } from "../utils/tournamentTier.js";
-import { eventDay, finalOf, formatText, openPlaces, plainSource, seedsOf, takenSlots } from "./events.js";
+import { eventDay, finalOf, formatText, openPlaces, plainSource, seatText, seedsOf, takenSlots } from "./events.js";
 import { LeadChart, MapPhoto, PlayerFace, SectionHead, TeamTag } from "./parts.jsx";
 
 export function Versus({ final }) {
@@ -80,15 +81,22 @@ function feedsInPairs(round, next) {
 
 const bestOfText = (round) => [...new Set((round.matches || []).map((match) => match.bestOf || 3))].map((count) => `Best of ${count}`).join(", ");
 
-function BracketMatch({ match, round, seeds, onOpen }) {
+// Pointing at a team lights up every match it plays.
+function useFollowed() {
+  const [team, setTeam] = useState(""), point = (event) => setTeam(event.target.closest?.("[data-team]")?.dataset.team || "");
+  return [team, { onMouseOver: point, onFocus: point, onMouseLeave: () => setTeam(""), onBlur: () => setTeam("") }];
+}
+const followClass = (followed, team) => (followed && String(team?.id) === followed ? "is-followed" : "");
+
+function BracketMatch({ event, match, round, seeds, followed, onOpen }) {
   const started = match.status === "Completed" || match.status === "In Progress" || (match.games || []).length > 0;
   return (
     <LinkRow className="ev-match" label={`Open ${match.team1?.name || "to be decided"} against ${match.team2?.name || "to be decided"}, ${round.name}`} onOpen={onOpen}>
       {[["team1", match.team1SeriesWins], ["team2", match.team2SeriesWins]].map(([side, wins]) => {
         const team = match[side], won = match.winner && match.winner.id === team?.id;
-        return <p key={side} className={won ? "is-winner" : match.winner ? "is-loser" : undefined}>
+        return <p key={side} data-team={team?.id} className={`${won ? "is-winner" : match.winner ? "is-loser" : ""} ${followClass(followed, team)}`.trim() || undefined}>
           {team ? <TeamTag name={team.name} size="is-small" /> : <i className="ev-seat" />}
-          <span>{seeds.of(team) && <em className="ev-seed" aria-label={`Seed ${seeds.of(team)}`}>{seeds.of(team)}</em>}{team ? <TeamLink name={team.name} /> : "To be decided"}</span>{started && <b>{wins ?? 0}</b>}
+          <span>{seeds.of(team) && <em className="ev-seed" aria-label={`Seed ${seeds.of(team)}`}>{seeds.of(team)}</em>}{team ? <TeamLink name={team.name} /> : <small>{seatText(event, match[`${side}Source`])}</small>}</span>{started && <b>{wins ?? 0}</b>}
         </p>;
       })}
       {match.status === "In Progress" && <small>Being played</small>}
@@ -97,7 +105,7 @@ function BracketMatch({ match, round, seeds, onOpen }) {
 }
 
 export function Bracket({ event, onOpen }) {
-  const rounds = event.rounds || [], seeds = seedsOf(event);
+  const rounds = event.rounds || [], seeds = seedsOf(event), [followed, follow] = useFollowed();
   const double = event.format === "double-elimination" || event.settings?.playoffFormat === "double-elimination";
   const names = [...new Set(rounds.map((round) => round.bracket || "Playoffs"))];
   const sections = (double
@@ -106,14 +114,14 @@ export function Bracket({ event, onOpen }) {
   ).map(([label, name]) => ({ label, rounds: rounds.filter((round) => (round.bracket || (double ? "" : "Playoffs")) === name) })).filter((section) => section.rounds.length);
   if (!sections.length) return null;
   return (
-    <section className="ev-section">
+    <section className="ev-section" {...follow}>
       <SectionHead title={double ? "Bracket" : "Playoffs"} />
       {sections.map((section) => <div key={section.label || "only"}>
         {section.label && <h3>{section.label}</h3>}
         <div className="site-scroll ev-bracket" tabIndex={0} role="group" aria-label={section.label || "Playoff bracket"}>
           {section.rounds.map((round, index) => <div key={round.id || round.name} className={`ev-round ${feedsInPairs(round, section.rounds[index + 1]) ? "feeds" : ""} ${index && feedsInPairs(section.rounds[index - 1], round) ? "fed" : ""}`}>
             <h4>{round.name}<small>{bestOfText(round)}</small></h4>
-            <div>{(round.matches || []).map((match, matchIndex) => <div className="ev-slot" key={match.id || matchIndex}><BracketMatch match={match} round={round} seeds={seeds} onOpen={() => onOpen(match, round, matchIndex)} /></div>)}</div>
+            <div>{(round.matches || []).map((match, matchIndex) => <div className="ev-slot" key={match.id || matchIndex}><BracketMatch event={event} match={match} round={round} seeds={seeds} followed={followed} onOpen={() => onOpen(match, round, matchIndex)} /></div>)}</div>
           </div>)}
         </div>
       </div>)}
@@ -131,9 +139,67 @@ function GroupResult({ series, onOpen }) {
         const team = side ? series.team2 : series.team1, won = series.winner && series.winner.id === team?.id;
         return <p key={side} className={won ? "is-winner" : series.winner ? "is-loser" : undefined}>{team ? <TeamTag name={name} /> : <i className="ev-seat" />}<span><TeamLink name={name} /></span>{(series.winner || games.length > 0) && <b>{(side ? series.team2SeriesWins : series.team1SeriesWins) || 0}</b>}</p>;
       })}
-      <small>{series.label && `${series.label}. `}Best of {series.bestOf || 3}{games.length > 0 ? ": " : ""}{games.map((game, index) => <span key={game.completedMatchId || index}>{index > 0 && ", "}<MatchLink id={game.completedMatchId}>{game.map || "Map"} {game.scoreUnavailable ? "(no score)" : `${game.team1Score}-${game.team2Score}`}</MatchLink></span>)}
+      <small>{series.label && !series.swissRound && `${series.label}. `}Best of {series.bestOf || 3}{games.length > 0 ? ": " : ""}{games.map((game, index) => <span key={game.completedMatchId || index}>{index > 0 && ", "}<MatchLink id={game.completedMatchId}>{game.map || "Map"} {game.scoreUnavailable ? "(no score)" : `${game.team1Score}-${game.team2Score}`}</MatchLink></span>)}
         {!games.length && series.veto?.selectedMaps?.length > 0 && `: ${series.veto.selectedMaps.join(", ")}`}{!series.winner && series.status === "In Progress" && ". Being played"}</small>
     </LinkRow>
+  );
+}
+
+// While it is played it comes before the playoffs, which are still empty then.
+export const swissInPlay = (event) => isSwiss(event.groupStage) && !event.champion && !swissDone(event.groupStage.groups[0]);
+const SWISS_STATES = [["through", "Through"], ["playing", "Still playing"], ["out", "Out"]];
+
+// The whole stage in one picture: every record a team can have, from the first round on the left to the last results on the right.
+function SwissPicture({ group, rows, onOpen }) {
+  const [followed, follow] = useFollowed(), target = group.target, pools = swissPools(group.teams.length);
+  const columns = Array.from({ length: target * 2 }, (_, round) => Array.from({ length: round + 1 }, (_, losses) => ({ wins: round - losses, losses, key: `${round - losses}-${losses}` }))
+    .filter(({ wins, losses, key }) => pools.has(key) || (wins === target && losses < target) || (losses === target && wins < target)));
+  const places = ({ wins, losses }) => (pools.get(wins === target ? `${wins - 1}-${losses}` : `${wins}-${losses - 1}`) || 0);
+  return (
+    <div className="site-scroll ev-swiss" tabIndex={0} role="group" aria-label="The Swiss stage, round by round" {...follow}>
+      {columns.map((boxes, round) => <div key={round} className="ev-swiss-round"><h4>{round < columns.length - 1 ? `Round ${round + 1}` : "Result"}</h4><div>{boxes.map((box) => {
+        const state = box.wins === target ? "through" : box.losses === target ? "out" : "";
+        if (state) {
+          const teams = rows.filter((row) => row.wins === box.wins && row.losses === box.losses);
+          return <section key={box.key} className={`ev-swiss-end is-${state}`}><h5>{state === "through" ? "Through" : "Out"} {box.key}</h5>
+            {Array.from({ length: places(box) }, (_, index) => teams[index]?.team).map((team, index) => <p key={team?.id || index} data-team={team?.id} className={followClass(followed, team) || undefined}>{team ? <><TeamTag name={team.name} /><span><TeamLink name={team.name} /></span></> : <i className="ev-seat" />}</p>)}
+          </section>;
+        }
+        const matches = (group.matches || []).map((series, index) => ({ series, index })).filter(({ series }) => series.swissRecord === box.key);
+        return <section key={box.key}><h5>{box.key}</h5>{Array.from({ length: pools.get(box.key) }, (_, place) => matches[place]).map((item, place) => {
+          if (!item) return <div key={place} className="ev-swiss-match is-open" role="img" aria-label="Not decided yet"><p><i className="ev-seat" /></p><p><i className="ev-seat" /></p></div>;
+          const { series, index } = item, started = series.winner || series.games?.length > 0;
+          return <LinkRow key={series.id} className="ev-swiss-match" label={`Open ${series.team1.name} against ${series.team2.name}`} onOpen={() => onOpen(series, group, index)}>{[[series.team1, series.team1SeriesWins], [series.team2, series.team2SeriesWins]].map(([team, wins]) => (
+            <p key={team.id} data-team={team.id} className={`${series.winner ? (series.winner.id === team.id ? "is-winner" : "is-loser") : ""} ${followClass(followed, team)}`.trim() || undefined}><TeamTag name={team.name} /><span><TeamLink name={team.name} /></span>{started && <b>{wins || 0}</b>}</p>
+          ))}</LinkRow>;
+        })}</section>;
+      })}</div></div>)}
+    </div>
+  );
+}
+
+// The picture, one table for everyone, then each round with teams of the same record together.
+function SwissStage({ event, group, onOpen }) {
+  const [round, setRound] = useState("Overview");
+  const rows = getGroupStandings(group), matches = group.matches || [];
+  const rounds = [...new Set(matches.map((series) => series.swissRound))];
+  const shown = matches.map((series, index) => ({ series, index })).filter(({ series }) => series.swissRound === round);
+  return (
+    <details className="ev-more" open={swissInPlay(event)}>
+      <summary><span>Swiss stage</span><small>{group.target} wins go through, {group.target} losses are out</small></summary>
+      <div className="site-tabs" role="group" aria-label="Round">
+        {["Overview", "Standings", ...rounds].map((item) => <button type="button" key={item} aria-pressed={item === round} onClick={() => setRound(item)}>{typeof item === "number" ? `Round ${item}` : item}</button>)}
+      </div>
+      {round === "Overview" && <SwissPicture group={group} rows={rows} onOpen={onOpen} />}
+      {round === "Standings" && <><div className="ev-groups is-swiss">{SWISS_STATES.map(([state, label]) => [label, rows.filter((row) => row.state === state), state]).filter(([, teams]) => teams.length).map(([label, teams, state]) => <div key={state}><h3>{label}</h3><ol>{teams.map((row) => (
+        <li key={row.team.id} className={state === "out" ? "is-out" : undefined}><em>{row.rank}</em><TeamTag name={row.team.name} size="is-small" /><span><TeamLink name={row.team.name} /></span><b>{row.wins}-{row.losses}</b></li>
+      ))}</ol></div>)}</div>
+      <p className="ev-note">Teams meet others with the same record. Level teams are split by how well their opponents did, then by seed.</p></>}
+      {[...new Set(shown.map(({ series }) => series.swissRecord))].map((record) => <div className="ev-group" key={record}>
+        <h3>{record === "0-0" ? "First matches" : `Teams at ${record}`}</h3>
+        <ol className="ev-results">{shown.filter(({ series }) => series.swissRecord === record).map(({ series, index }) => <li key={series.id}><GroupResult series={series} onOpen={() => onOpen(series, group, index)} /></li>)}</ol>
+      </div>)}
+    </details>
   );
 }
 
@@ -141,6 +207,7 @@ export function Groups({ event, onOpen }) {
   const groups = event.groupStage?.groups || [];
   const [selected, setSelected] = useState("");
   if (!groups.length) return null;
+  if (isSwiss(event.groupStage)) return <SwissStage event={event} group={groups[0]} onOpen={onOpen} />;
   const group = groups.find((item) => item.id === selected), advance = event.groupStage.advancePerGroup || 2;
   return (
     <details className="ev-more">

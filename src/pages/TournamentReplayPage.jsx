@@ -155,7 +155,7 @@ return (
             const advance = tournament.groupStage.advancePerGroup || 2;
             return (
               <article className="tournament-replay-group-v18" key={group.id}>
-                <div><strong>{group.name}</strong><span>{tournament.groupStage.format === "GSL" ? "GSL" : `BO${tournament.groupStage.bestOf || 1}`}</span></div>
+                <div><strong>{group.name}</strong><span>{["GSL", "Swiss"].includes(tournament.groupStage.format) ? tournament.groupStage.format : `BO${tournament.groupStage.bestOf || 1}`}</span></div>
                 {standings.map((row) => (
                   <p key={row.team.id} className={row.rank <= advance ? "qualified" : ""}>
                     <span>{row.rank}. <TeamLink name={row.team.name} /></span>

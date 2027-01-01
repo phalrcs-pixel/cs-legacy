@@ -2436,7 +2436,8 @@ export class TrackerDatabase {
         /group-\d+-match-[0-4]$/.test(String(context.matchId || ""))
       );
     });
-    const format = groupEvidence ? "groups-playoffs" : (event?.plannedFormat || "single-elimination");
+    const swissMatch = (row) => String(row?.match?.tournamentContext?.matchId || "").match(/^swiss-round-(\d+)-match-(\d+)$/);
+    const format = candidate.rows.some(swissMatch) ? "swiss" : groupEvidence ? "groups-playoffs" : (event?.plannedFormat || "single-elimination");
     const settings = {
       earlyBestOf: 3,
       quarterfinalBestOf: 3,
@@ -2546,6 +2547,22 @@ export class TrackerDatabase {
       if (flattened.length === selectedTeams.length && new Set(flattened).size === selectedTeams.length && flattened.every(Boolean)) {
         settings.manualGroupIds = manualGroups;
       }
+    }
+
+    // The first round of a Swiss stage shows how it was seeded, and every later round follows from that and the results.
+    if (format === "swiss") {
+      const half = seededTeams.length / 2, seats = Array(seededTeams.length).fill(null);
+      candidate.rows.forEach((row) => {
+        const [, round, index] = swissMatch(row) || [];
+        if (round !== "1") return;
+        [Number(index), Number(index) + half].forEach((seat, side) => {
+          const played = row.match.teams?.[side];
+          seats[seat] = seededTeams.find((team) => String(team.id) === String(played?.databaseTeamId || "")) || seededTeams.find((team) => normalizeText(team.name) === normalizeText(played?.name)) || null;
+        });
+      });
+      const rest = seededTeams.filter((team) => !seats.includes(team));
+      const order = seats.map((team) => team || rest.shift());
+      if (order.every(Boolean) && new Set(order).size === seededTeams.length) seededTeams.splice(0, seededTeams.length, ...order.map((team, index) => ({ ...team, seed: index + 1 })));
     }
 
     const evidenceTimes = candidate.rows

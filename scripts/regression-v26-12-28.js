@@ -27,7 +27,8 @@ for (const file of fs.readdirSync(new URL("../src", import.meta.url), { recursiv
     const made = make({ tier: preset.tier, teams: field.slice(0, preset.teams), format: preset.format, seedingMode: preset.seeding, settings: preset.settings, rewards: defaultTournamentRewards(preset.tier) });
     assert.equal(made.teams.length, preset.teams);
     const series = [...(made.groupStage?.groups || []), ...made.rounds].flatMap((stage) => stage.matches);
-    if (preset.format !== "double-elimination") assert.equal(series.length, getTournamentPlan(preset.teams, preset.format, preset.settings).series, `${preset.label} promises the right number of series`);
+    // Swiss rounds are added as the event is played: regression-swiss.js counts them.
+    if (!["double-elimination", "swiss"].includes(preset.format)) assert.equal(series.length, getTournamentPlan(preset.teams, preset.format, preset.settings).series, `${preset.label} promises the right number of series`);
     assert.equal(made.rewardDefinition.placementPoints.champion, defaultTournamentRewards(preset.tier).placementPoints.champion);
   }
   assert.equal(make({}).name, "Cup");

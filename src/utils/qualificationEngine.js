@@ -16,9 +16,16 @@ export const FUTURE_TOURNAMENT_FORMATS = Object.freeze([
   { id: "single-elimination", label: "Single Elimination" },
   { id: "double-elimination", label: "Double Elimination" },
   { id: "groups-playoffs", label: "Groups + Playoffs" },
+  { id: "swiss", label: "Swiss + Playoffs" },
 ]);
 
 const FUTURE_TOURNAMENT_FORMAT_IDS = new Set(FUTURE_TOURNAMENT_FORMATS.map((item) => item.id));
+
+// These need a stage before the playoffs, so at least eight teams.
+export const needsEightTeams = (format) => format === "groups-playoffs" || format === "swiss";
+const checkFormatSize = ({ plannedFormat, fieldSize }) => {
+  if (needsEightTeams(plannedFormat) && fieldSize < 8) throw new Error(`${plannedFormat === "swiss" ? "Swiss" : "Groups"} + Playoffs requires at least 8 teams.`);
+};
 
 export const QUALIFICATION_SCOPES = Object.freeze([
   { id: "champion", label: "Champion", slots: 1 },
@@ -70,7 +77,7 @@ export function normalizeFutureTournament(event = {}) {
 export function createFutureTournament(input) {
   const normalized = normalizeFutureTournament({ ...input, id: uid("future-event"), createdAt: new Date().toISOString() });
   const minimumTeams = getTournamentTier({ tier: normalized.tier }).minimumTeams;
-  if (normalized.plannedFormat === "groups-playoffs" && normalized.fieldSize < 8) throw new Error("Groups + Playoffs requires at least 8 teams.");
+  checkFormatSize(normalized);
   if (normalized.fieldSize < minimumTeams) throw new Error(`${normalized.tier}-Tier tournaments require at least ${minimumTeams} teams.`);
   return normalized;
 }
@@ -79,7 +86,7 @@ export function updateFutureTournament(event, update = {}) {
   const previous = normalizeFutureTournament(event);
   const candidate = normalizeFutureTournament({ ...previous, ...update, slots: previous.slots });
   const minimumTeams = getTournamentTier({ tier: candidate.tier }).minimumTeams;
-  if (candidate.plannedFormat === "groups-playoffs" && candidate.fieldSize < 8) throw new Error("Groups + Playoffs requires at least 8 teams.");
+  checkFormatSize(candidate);
   if (candidate.fieldSize < minimumTeams) throw new Error(`${candidate.tier}-Tier tournaments require at least ${minimumTeams} teams.`);
   if (candidate.fieldSize !== previous.fieldSize) {
     if (previous.slots.some((slot) => slot.team) && candidate.fieldSize < previous.fieldSize) throw new Error("Remove filled qualification slots before shrinking the field.");

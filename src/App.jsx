@@ -70,6 +70,7 @@ import SyncWarning from "./components/SyncWarning.jsx";
 import { getCanonicalPlayerKey } from "./utils/playerCareerStats.js";
 import { reconstructTournamentMapFromLog } from "./utils/tournamentLogRecovery.js";
 import { resolveSeriesGameMatch } from "./utils/seriesMatchResolver.js";
+import { swissRoundStarted } from "./utils/swissStage.js";
 import { prepareSeriesVeto } from "./utils/automaticSeriesSetup.js";
 import SiteSearch from "./site/SiteSearch.jsx";
 import {
@@ -2940,7 +2941,11 @@ function recalculateSeriesAfterGameEdit(series) {
 }
 
 function hasPlayedGslDependentMatch(tournamentRef) {
-  if (tournamentRef?.stageType !== "group" || tournamentRef.group?.format !== "GSL") return false;
+  if (tournamentRef?.stageType !== "group") return false;
+  // Every result of a Swiss round decides who meets whom in the next.
+  const swissRound = tournamentRef.series?.swissRound;
+  if (swissRound) return swissRoundStarted((tournamentRef.group.matches || []).filter((match) => match.swissRound > swissRound));
+  if (tournamentRef.group?.format !== "GSL") return false;
   const sourceId = tournamentRef.series?.id;
   return (tournamentRef.group.matches || []).some((match) =>
     (match.team1Source?.matchId === sourceId || match.team2Source?.matchId === sourceId) &&
@@ -3121,7 +3126,7 @@ async function voidGroupSeriesMapForReplay(series, game) {
     throw new Error("Automatic void/replay is currently limited to group-stage matches so later bracket routing cannot be corrupted.");
   }
   if (hasPlayedGslDependentMatch(tournamentRef)) {
-    throw new Error("A later GSL match already depends on this result. Void/replay the later match first.");
+    throw new Error("A later match in this stage already depends on this result. Void/replay the later match first.");
   }
 
   const originalSavedMatch = resolveSeriesGameMatch(matchHistory, series, game);

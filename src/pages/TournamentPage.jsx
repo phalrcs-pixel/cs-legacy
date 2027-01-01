@@ -7,7 +7,7 @@ import { EventLink, LinkedText, LinkRow, MatchLink, SiteLinksContext, TeamLink }
 import { normalizeTournamentRewards, tournamentPlacementAwards } from "../utils/tournamentRewards.js";
 import TournamentBuilder from "../components/TournamentBuilder.jsx";
 import InviteMixes from "../components/InviteMix.jsx";
-import { Bracket, eventFacts, EventHero, Groups, Seeds } from "../site/eventParts.jsx";
+import { Bracket, eventFacts, EventHero, Groups, Seeds, swissInPlay } from "../site/eventParts.jsx";
 import { plainSource, seedsOf } from "../site/events.js";
 import { MapPhoto, SectionHead, TeamTag } from "../site/parts.jsx";
 import "../site/tournaments.css";
@@ -154,7 +154,7 @@ function GroupStage({
     <section className="tournament-group-stage-v18">
       <div className="tournament-section-heading">
         <span>GROUP STAGE</span>
-        <h2>{tournament.groupStage?.format === "GSL" ? "GSL Groups" : "Round Robin Groups"}</h2>
+        <h2>{{ GSL: "GSL Groups", Swiss: "Swiss stage" }[tournament.groupStage?.format] || "Round Robin Groups"}</h2>
         <p>Top {advanceCount} from each group advance to the playoff bracket.</p>
       </div>
 
@@ -175,7 +175,7 @@ function GroupStage({
         <div className="tournament-group-standings-v18">
           <div className="tournament-group-title-v18">
             <strong>{selectedGroup.name}</strong>
-            <span>{tournament.groupStage?.format === "GSL" ? "GSL" : `BO${tournament.groupStage?.bestOf || 1}`}</span>
+            <span>{["GSL", "Swiss"].includes(tournament.groupStage?.format) ? tournament.groupStage.format : `BO${tournament.groupStage?.bestOf || 1}`}</span>
           </div>
           <div className="tournament-table-scroll-v18">
             <table>
@@ -292,8 +292,9 @@ function PublicTournament({ tournament, matchHistory, setPage, backPage, onOpenS
         </div></header>
       )}
       {controls}
+      {swissInPlay(tournament) && <Groups event={tournament} onOpen={openGroup} />}
       <Bracket event={tournament} onOpen={openBracket} />
-      <Groups event={tournament} onOpen={openGroup} />
+      {!swissInPlay(tournament) && <Groups event={tournament} onOpen={openGroup} />}
       <Seeds event={tournament} />
       {rewards && <section className="ev-section">
         <SectionHead title="Season points" />

@@ -1,5 +1,6 @@
 import { rankingTimestamp } from "./rankingTime.js";
 import { defaultTournamentRewards } from "./tournamentRewards.js";
+import { isSwiss, swissDone, swissOrder, swissPairings, swissRecords, swissRoundStarted, swissState, swissTarget } from "./swissStage.js";
 const DEFAULT_BEST_OF = 3;
 
 export function normalizeBestOf(value, fallback = DEFAULT_BEST_OF) {
@@ -485,6 +486,43 @@ function buildGslGroupStage(seededTeams, settings) {
   };
 }
 
+// Its rounds are added by syncSwissStage.
+function buildSwissStage(seededTeams, settings) {
+  return {
+    format: "Swiss",
+    advancePerGroup: seededTeams.length / 2,
+    bestOf: null,
+    groups: [{ id: "swiss", name: "Swiss stage", format: "Swiss", target: swissTarget(seededTeams.length), bestOf: settings.swissBestOf, decidingBestOf: settings.swissDecidingBestOf, teams: seededTeams, matches: [] }],
+  };
+}
+
+// Adds the next round once the last one is decided, and redraws a round that has not started when an earlier result was corrected.
+function syncSwissStage(tournament) {
+  if (!isSwiss(tournament.groupStage)) return false;
+  let changed = false;
+  for (const group of tournament.groupStage.groups) {
+    for (let round = 1; round < group.target * 2; round += 1) {
+      const before = group.matches.filter((match) => match.swissRound < round);
+      const current = group.matches.filter((match) => match.swissRound === round);
+      if (swissRoundStarted(current)) continue;
+      const pairs = before.every((match) => match.status === "Completed") ? swissPairings(group, round) : [];
+      if (pairs.length === current.length && pairs.every((pair, index) => pair.team1.id === current[index].team1?.id && pair.team2.id === current[index].team2?.id)) {
+        if (!pairs.length) break;
+        continue;
+      }
+      group.matches = [...before, ...pairs.map((pair, index) => ({
+        ...createSeriesMatch({
+          id: `swiss-round-${round}-match-${index}`, team1: pair.team1, team2: pair.team2,
+          bestOf: pair.deciding ? group.decidingBestOf : group.bestOf, bracket: group.name, label: `Round ${round} Match ${index + 1}`,
+        }),
+        swissRound: round, swissRecord: pair.record,
+      }))];
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 function buildGroupStage(seededTeams, settings) {
   if (settings.groupFormat === "gsl") {
     return buildGslGroupStage(seededTeams, settings);
@@ -543,6 +581,8 @@ export function createTournamentStructure({
     groupWinnersBestOf: normalizeBestOf(settings.groupWinnersBestOf, 1),
     groupEliminationBestOf: normalizeBestOf(settings.groupEliminationBestOf, 3),
     groupDeciderBestOf: normalizeBestOf(settings.groupDeciderBestOf, 3),
+    swissBestOf: normalizeBestOf(settings.swissBestOf, 1),
+    swissDecidingBestOf: normalizeBestOf(settings.swissDecidingBestOf, 3),
     groupFormat: settings.groupFormat === "gsl" ? "gsl" : "round-robin",
     playoffFormat: settings.playoffFormat === "double-elimination" ? "double-elimination" : "single-elimination",
     groupSize: Number(settings.groupSize) === 8 ? 8 : 4,
@@ -557,8 +597,8 @@ export function createTournamentStructure({
 
   if (format === "double-elimination") {
     rounds = buildDoubleEliminationRounds(seededTeams, normalizedSettings);
-  } else if (format === "groups-playoffs") {
-    groupStage = buildGroupStage(seededTeams, normalizedSettings);
+  } else if (format === "groups-playoffs" || format === "swiss") {
+    groupStage = (format === "swiss" ? buildSwissStage : buildGroupStage)(seededTeams, normalizedSettings);
     rounds = buildGroupPlayoffRounds(groupStage, normalizedSettings);
   } else {
     rounds = buildSingleEliminationRounds(seededTeams, normalizedSettings, "Playoffs", "playoff");
@@ -740,6 +780,12 @@ export function getGroupStandings(group) {
     return resolved[0] === a ? -1 : 1;
   };
 
+  if (isSwiss(group)) {
+    const records = swissRecords(group);
+    rows.forEach((row) => Object.assign(row, { opponentScore: records.get(row.team.id).opponentScore, state: swissState(row, group.target) }));
+    rows.sort(swissOrder);
+  }
+
   if (group.format === "GSL") {
     const winnersMatch = (group.matches || []).find((match) => match.gslStage === "winners");
     const deciderMatch = (group.matches || []).find((match) => match.gslStage === "decider");
@@ -766,7 +812,7 @@ export function getGroupStandings(group) {
 
 function groupStageComplete(tournament) {
   const groups = tournament.groupStage?.groups || [];
-  return groups.length > 0 && groups.every((group) =>
+  return groups.length > 0 && groups.every((group) => (!isSwiss(group) || swissDone(group)) &&
     (group.matches || []).every((match) => match.status === "Completed")
   );
 }
@@ -812,7 +858,7 @@ export function resolveTournamentParticipants(inputTournament) {
   let safety = 0;
 
   while (changed && safety < 20) {
-    changed = false;
+    changed = syncSwissStage(tournament);
     safety += 1;
 
     const sourceLinkedMatches = [
@@ -979,6 +1025,7 @@ export function applyCompletedMapToTournament(inputTournament, ref, result) {
 export function tournamentFormatLabel(format) {
   if (format === "double-elimination") return "Double Elimination";
   if (format === "groups-playoffs") return "Groups + Playoffs";
+  if (format === "swiss") return "Swiss + Playoffs";
   return "Single Elimination";
 }
 
@@ -995,7 +1042,7 @@ export function reconcileTournamentFromMatchHistory(inputTournament, matchHistor
   const links = [];
   // Finishing one round reveals the pairings of the next, so keep going until
   // a pass finds nothing new.
-  for (let pass = 0; tournament && pass < 12; pass += 1) {
+  for (let pass = 0; tournament && pass < 24; pass += 1) {
     const result = reconcileTournamentPass(tournament, matchHistory);
     if (!result.repaired) break;
     tournament = result.tournament;
