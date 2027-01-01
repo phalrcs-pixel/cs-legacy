@@ -59,6 +59,11 @@ const startupDuplicateArchiveRepair = database.repairDuplicateArchivedMatchFinge
 
 const qualityBackup = backupManager.createBackup("before-data-quality-repair");
 if (!qualityBackup.ok) throw new Error(`Cannot back up before data repair: ${qualityBackup.error}`);
+if (database.hasYearTeamNames()) {
+  // The backup above has the old names. If this fails nothing is changed, and pages still show the new ones.
+  try { console.log("Teams of today renamed without a year:", JSON.stringify(database.renameYearTeams())); }
+  catch (error) { console.error("Team names were left as they are:", error.message); }
+}
 const qualityRepair=database.repairMatchDataQuality(startupRecoverySnapshots);
 console.log("Match data quality audit:",qualityRepair);
 const startupReferenceRepair = database.repairLegacyStateReferences();

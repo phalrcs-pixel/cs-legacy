@@ -26,6 +26,8 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { calculateTeamElo } from "../src/utils/teamElo.js";
 import { LAST_CHANCE_ID, LAST_CHANCE_SWAP_MARKER, swapLastChanceTeam } from "./migrations/lastChanceTeamSwap.js";
+import { hasYearTeams, renameStoredTeams } from "./migrations/currentTeamNames.js";
+import { renameTeams } from "../src/data/eraRosterCatalog.js";
 import { qualificationHistory } from "../src/utils/qualificationEngine.js";
 import { defaultTournamentRewards } from "../src/utils/tournamentRewards.js";
 import {
@@ -585,6 +587,18 @@ function clearUnplayedDependents(tournament, sourceSeriesId) {
     });
   }
 }
+// Admin shows a closed season with the names teams have now and sends that copy back.
+// What the season was closed with stays, unless it was reopened and closed again.
+function keepClosedSeasons(incoming, stored) {
+  if (!incoming?.seasons) return incoming;
+  const closed = new Map((stored?.seasons || []).filter((season) => season.status === "Completed" && season.finalSnapshot).map((season) => [season.id, season]));
+  return { ...incoming, seasons: incoming.seasons.map((season) => {
+    const saved = closed.get(season.id);
+    return saved && season.status === "Completed" && season.completedAt === saved.completedAt
+      ? { ...season, finalAwards: saved.finalAwards, finalSnapshot: saved.finalSnapshot } : season;
+  }) };
+}
+
 function matchIdentity(saved, rowId) {
   const match = saved?.match;
   return {
@@ -865,7 +879,7 @@ export class TrackerDatabase {
 
       if (seasonStore !== undefined) {
         const extra = this.getMeta("extraBackupData", {}) || {};
-        this.setMeta("extraBackupData", { ...extra, seasonStore }, now);
+        this.setMeta("extraBackupData", { ...extra, seasonStore: keepClosedSeasons(seasonStore, extra.seasonStore) }, now);
       }
 
       this.setMeta("lastSyncedAt", now, now);
@@ -1095,7 +1109,7 @@ export class TrackerDatabase {
 
       if (extras) {
         const previousExtras = this.getMeta("extraBackupData", {}) || {};
-        this.setMeta("extraBackupData", { ...previousExtras, ...extras }, now);
+        this.setMeta("extraBackupData", { ...previousExtras, ...extras, ...(extras.seasonStore && { seasonStore: keepClosedSeasons(extras.seasonStore, previousExtras.seasonStore) }) }, now);
       }
 
       this.setMeta("lastSyncedAt", now, now);
@@ -1640,6 +1654,48 @@ export class TrackerDatabase {
       this.db.exec('COMMIT');
     } catch(error) {this.db.exec('ROLLBACK');throw error;}
     return {applied:true,...report};
+  }
+
+  // Runs whenever a team still has its old name, so also after an old backup is put back.
+  hasYearTeamNames() { return hasYearTeams(this.getCollection("teams")); }
+
+  renameYearTeams() {
+    const tables = Object.fromEntries(["teams", "players", "matches", "tournaments"].map((table) => [table,
+      this.db.prepare(`SELECT id, payload FROM ${table} ORDER BY rowid`).all().map((row) => ({ id: row.id, value: parseJson(row.payload, null) })).filter((row) => row.value)]));
+    const values = (table) => tables[table].map((row) => row.value);
+    const singletons = Object.fromEntries(this.db.prepare("SELECT key, payload FROM singletons").all().map((row) => [row.key, parseJson(row.payload, null)]));
+    const sessions = this.db.prepare("SELECT session_id, payload FROM live_sessions").all();
+    const extras = this.getMeta("extraBackupData", {}) || {};
+    const next = renameStoredTeams({ teams: values("teams"), players: values("players"), matches: values("matches"), tournaments: values("tournaments"), singletons, extras });
+    const now = new Date().toISOString(), changed = { sessions: 0 };
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const table of ["teams", "players", "matches", "tournaments"]) {
+        const before = new Map(tables[table].map((row) => [row.value, row.id]));
+        const known = new Map(tables[table].map((row) => [String(row.value.id || row.id), row.id]));
+        const update = this.db.prepare(`UPDATE ${table} SET payload = ?, updated_at = ? WHERE id = ?`);
+        const insert = ["teams", "players"].includes(table) ? this.db.prepare(`INSERT INTO ${table}(id, payload, updated_at) VALUES(?, ?, ?)`) : null;
+        changed[table] = 0;
+        next[table].forEach((value, index) => {
+          if (before.has(value)) return;
+          const id = insert ? known.get(String(value.id)) : tables[table][index].id;
+          if (id) update.run(json(value), now, id); else insert.run(value.id, json(value), now);
+          changed[table] += 1;
+        });
+      }
+      const setSingleton = this.db.prepare("UPDATE singletons SET payload = ?, updated_at = ? WHERE key = ?");
+      for (const [key, value] of Object.entries(next.singletons)) if (value !== singletons[key]) setSingleton.run(json(value), now, key);
+      const setSession = this.db.prepare("UPDATE live_sessions SET payload = ? WHERE session_id = ?");
+      for (const row of sessions) {
+        const payload = parseJson(row.payload, null), renamed = renameTeams(payload);
+        if (renamed !== payload) { setSession.run(json(renamed), row.session_id); changed.sessions += 1; }
+      }
+      this.setMeta("extraBackupData", next.extras, now);
+      this.setMeta("lastSyncedAt", now, now);
+      this.bumpStateRevision(now);
+      this.db.exec("COMMIT");
+    } catch (error) { this.db.exec("ROLLBACK"); throw error; }
+    return changed;
   }
 
   applyRosterProfileReleaseOnce(release = CURRENT_ROSTER_RELEASE) {

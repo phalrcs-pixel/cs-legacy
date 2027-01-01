@@ -1,4 +1,3 @@
-import { renameCatalogTeamName } from "../data/eraRosterCatalog.js";
 import { getPlayerVersions } from "./playerIdentity.js";
 
 const LISTS = ["players", "teams", "matches"];
@@ -20,7 +19,7 @@ export function isSiteAddress([section, item, part, ...rest]) {
 
 // The name a team has now, also for an address that uses an older one. Null when there is no such team.
 export function teamAtAddress(directory, name) {
-  return directory.find("team", name) || directory.find("team", renameCatalogTeamName(name));
+  return directory.find("team", name);
 }
 
 // A plain handle also counts when only its year versions are on record.

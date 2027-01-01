@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {TrackerDatabase} from '../backend/database.js';
-import {applyEraRosterCatalog, catalogPlayers, EMPTY_SPOT, ERA_ROSTER_CATALOG, isEraRosterCatalogCurrent, ROSTER_CATALOG_VERSION} from '../src/data/eraRosterCatalog.js';
+import {applyEraRosterCatalog, catalogPlayers, EMPTY_SPOT, ERA_ROSTER_CATALOG, renameCatalogTeamName as now, renameCurrentLabel, isEraRosterCatalogCurrent, ROSTER_CATALOG_VERSION} from '../src/data/eraRosterCatalog.js';
 import {BOT_PROFILE_261212, ROSTER_CHANGES_261212} from '../src/data/botProfile261212.js';
 import {applyRosterProfileRelease, CURRENT_ROSTER_RELEASE} from '../src/utils/rosterProfileRelease.js';
 import {playerVersionMatchesMatch} from '../src/utils/playerIdentity.js';
@@ -33,20 +33,20 @@ function checkRelease(data, release, label) {
     assert.equal(result.applied, true, label);
     const after = db.createBackup().data;
     for (const key of HISTORY) assert.deepEqual(after[key], before[key], `${label}: ${key} unchanged`);
-    assert.equal(after.teamDatabase.length, before.teamDatabase.filter(t => !release.catalog.some(e => e.name === t.catalogKey)).length + release.catalog.length, `${label}: team count`);
+    assert.equal(after.teamDatabase.length, before.teamDatabase.filter(t => !release.catalog.some(e => e.name === now(t.catalogKey))).length + release.catalog.length, `${label}: team count`);
     assert(isEraRosterCatalogCurrent(after.teamDatabase));
 
     // Identities: every record survives, and only a player who left changes state.
     for (const p of before.playerDatabase) {
       const q = after.playerDatabase.find(q => q.id === p.id);
       assert(q, `${label}: ${p.name} kept`);
-      for (const key of ['name','displayName','canonicalName','era','versionLabel']) assert.equal(q[key], p[key], `${label}: ${p.name} ${key}`);
+      for (const key of ['name','displayName','canonicalName','era','versionLabel']) assert.equal(q[key], key === 'versionLabel' && q.active !== false ? renameCurrentLabel(p[key]) : p[key], `${label}: ${p.name} ${key}`);
       if (p.active !== false && q.active === false) {
         assert.equal(q.teamId, '');
         assert.equal(q.statsTeamId, p.statsTeamId || p.teamId, `${label}: ${p.name} leaves the old stats behind`);
       } else if (p.active !== false) assert.equal(q.teamId, p.teamId, `${label}: ${p.name} stays put`);
     }
-    for (const t of before.teamDatabase) assert(after.teamDatabase.some(u => u.id === t.id && u.name === t.name), `${label}: ${t.name} kept`);
+    for (const t of before.teamDatabase) assert(after.teamDatabase.some(u => u.id === t.id && u.name === now(t.name)), `${label}: ${t.name} kept`);
     const names = after.playerDatabase.map(p => p.name.toLowerCase());
     assert.equal(new Set(names).size, names.length, `${label}: bot names are unique`);
     for (const entry of release.catalog) assert.equal(active(after, entry.name).length, catalogPlayers(entry).length, `${label}: ${entry.name}`);
@@ -110,7 +110,7 @@ const moved = {displayName:'syph0', internalName:'syph0_2026_spirit'};
 const lineups = new Map([swap('Spirit 2026','zont1x',moved), swap('Nemiga 2026','syph0',EMPTY_SPOT)].map(e => [e.name, e]));
 const bot = name => new RegExp(`\\n\\w+\\+\\w+ ${name}\\n[\\s\\S]*?\\nEnd\\n`);
 const fixture = {...previous, version:999999, asOf:'2027-01-01', catalogVersion:ROSTER_CATALOG_VERSION,
-  catalog:[...ERA_ROSTER_CATALOG_261212.map(e => lineups.get(e.name) || e), ...ERA_ROSTER_CATALOG.slice(64)],
+  catalog:[...ERA_ROSTER_CATALOG_261212.map(e => lineups.get(e.name) || e).map(e => ({...e, name:now(e.name), aliases:[...e.aliases, e.name]})), ...ERA_ROSTER_CATALOG.slice(64)],
   botProfile:CURRENT_ROSTER_RELEASE.botProfile, changes:[
     {team:'Spirit 2026', outgoingInternalName:'zont1x', incomingInternalName:'syph0_2026_spirit', displayName:'syph0', tier:'Expert', role:'Rifler', status:'Signed', source:'https://example.test/'},
     {team:'Nemiga 2026', outgoingInternalName:'syph0_2026', incomingInternalName:null, displayName:null, tier:null, role:null, status:'Empty spot', source:'https://example.test/'}]};
@@ -123,7 +123,7 @@ function BOT_PROFILE_270101_BLOCK() {
   return ERA_ROSTER_CATALOG.slice(64).flatMap(catalogPlayers).map(p => `HardRifle+RifleT ${p.internalName}\n\tAggression = 65\n\tTeamwork = 88\nEnd\n`).join('\n');
 }
 const after = checkRelease(base, fixture, 'move and empty spot');
-assert.equal(active(after, 'Nemiga 2026').length, 4);
+assert.equal(active(after, 'Nemiga').length, 4);
 const left = after.playerDatabase.find(p => p.name === 'syph0_2026'), joined = after.playerDatabase.find(p => p.name === 'syph0_2026_spirit');
 assert.equal(left.active, false);
 assert.notEqual(left.id, joined.id);

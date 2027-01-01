@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { renameCatalogTeamName } from "../data/eraRosterCatalog.js";
 import { PlayerFace } from "../site/parts.jsx";
 import { widest } from "./parts.jsx";
 import "./profileWrapped.css";
@@ -27,7 +28,8 @@ export default function ProfileWrapped({ type, name, onOpen }) {
 
   const group = data?.[type === "team" ? "teams" : "players"];
   // Players are stored by internal name, so every version of a player has their own story.
-  const key = type === "team" ? name.trim() : name.trim().toLowerCase();
+  // Wrapped keeps the team names of 2026, such as "Spirit 2026" for Spirit.
+  const key = type === "team" ? Object.keys(group || {}).find((team) => renameCatalogTeamName(team) === name.trim()) || name.trim() : name.trim().toLowerCase();
   const item = group && (Object.hasOwn(group, key) ? group[key] : null);
   if (failed || item === null) return null;
 
@@ -37,7 +39,7 @@ export default function ProfileWrapped({ type, name, onOpen }) {
     <button type="button" className="pw" onClick={() => onOpen({ type, key })} aria-label={`Play the 2026 Wrapped of ${item.name}: ${item.title}`}>
       <span className="pw-art">{type === "team" ? <PlayerFace player="" team={item.name} size="is-bare" /> : <PlayerFace player={item.name} team={item.team} size="is-bare" />}</span>
       <span className="pw-body">
-        <span className="pw-who">{item.name} in 2026</span>
+        <span className="pw-who">{type === "team" ? renameCatalogTeamName(item.name) : item.name} in 2026</span>
         <strong className="pw-title" style={{ "--pw-most": item.title.split(" ").length > 2 ? "38px" : "54px", "--pw-word": widest(item.title).toFixed(2), "--pw-line": widest(item.title.replaceAll(" ", "-")).toFixed(2) }}>{item.title}</strong>
         <span className="pw-tagline">{item.tagline}</span>
         <span className="pw-foot">

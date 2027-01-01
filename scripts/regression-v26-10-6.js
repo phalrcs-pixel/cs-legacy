@@ -16,7 +16,7 @@ assert(isEraRosterCatalogCurrent(fresh.teams));
 assert.deepEqual(applyEraRosterCatalog(fresh.teams, fresh.players), fresh);
 assert.equal(analyzeBotProfileStore(bots, fresh.players).missingProfiles.length, 0);
 const renamed = structuredClone(fresh);
-renamed.teams.find(t => t.name === 'Envy 2026').name = 'Future sponsor rename';
+renamed.teams.find(t => t.name === 'Envy').name = 'Future sponsor rename';
 assert(isEraRosterCatalogCurrent(renamed.teams), 'cosmetic rename cannot trigger a catalog reset');
 assert.equal(applyEraRosterCatalog(renamed.teams, renamed.players).teams.length, teamCount);
 
@@ -45,7 +45,7 @@ for (const name of ['cmtry', 'Senzu', 'mzinho', 'shalfey', 'lattykk', 'SunPayus'
 const fixture = structuredClone(fresh);
 const transferred = fixture.players.find(p => p.name === 'L1haNg_2026');
 const oldId = transferred.id;
-transferred.teamId = fixture.teams.find(t => t.name === 'FUT 2026').id;
+transferred.teamId = fixture.teams.find(t => t.name === 'FUT').id;
 transferred.statsTeamId = transferred.teamId;
 transferred.versionLabel = '2026 · FUT';
 const migration = applyEraRosterCatalog(fixture.teams, fixture.players);

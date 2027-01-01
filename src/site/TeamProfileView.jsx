@@ -1,5 +1,6 @@
 import { EventLink, LinkedText, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
 import ProfileWrapped from "../wrapped/ProfileWrapped.jsx";
+import { isCurrentTeam } from "../data/eraRosterCatalog.js";
 import { getPlayerDisplayName, getPlayerVersionLabel } from "../utils/playerIdentity.js";
 import { formatEventTime } from "../utils/tournamentProgress.js";
 import { playerPicture } from "./art.js";
@@ -55,7 +56,7 @@ export default function TeamProfileView(props) {
 
       <header className="prof-hero is-team on-photo">
         <MapPhoto map={bestMap?.name} small={false} />
-        <div className="prof-who"><h1>{name}</h1></div>
+        <div className="prof-who"><h1>{name}</h1>{isCurrentTeam(name) && <p>Current team</p>}</div>
         <div className="prof-art"><TeamTag name={name} size="is-bare" /></div>
         {rating && <p className="prof-rating"><strong>{rating.elo}</strong><span>{rating.ratingBand}{rating.provisional && ", provisional"}</span></p>}
         {matches.length > 0 && <Figures items={[["Win rate", `${record.winRate.toFixed(1)}%`], ["Round difference", signed(record.roundDifference)], ["Best map", bestMap ? bestMap.name : "None"]]} />}

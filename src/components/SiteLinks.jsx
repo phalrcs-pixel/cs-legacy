@@ -33,7 +33,7 @@ export const MatchLink = ({ id, className, children }) => <SiteLink type="match"
 // Where a whole name starts in a text, never the middle of a longer one.
 const wordAt = (text, name) => (name ? text.search(new RegExp(`(?<![\\p{L}\\p{N}_])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "u")) : -1);
 
-// Links the team and tournament names inside a sentence, such as "NAVI 2021 vs Spirit 2026".
+// Links the team and tournament names inside a sentence, such as "NAVI 2021 vs Spirit".
 // Player names could be ordinary words ("rain"), so only the player or players given are linked.
 export function LinkedText({ children, player }) {
   const links = useContext(SiteLinksContext);

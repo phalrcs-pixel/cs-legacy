@@ -21,6 +21,11 @@ export function getPlayerVersionLabel(player, fallbackTeamName = "") {
   return String(player?.versionLabel || fallbackTeamName || "").trim();
 }
 
+// "2018 · Astralis" for a line-up of one year. A team of today has no year, so its name is the label.
+export function versionLabelFor(teamName, era, shortName = String(teamName || "").replace(/\s+\d{4}$/, "")) {
+  return era && /\s\d{4}$/.test(teamName) ? `${era} · ${shortName}` : shortName;
+}
+
 export function getPlayerIdentityFields(player) {
   return {
     displayName: getPlayerDisplayName(player),
@@ -118,7 +123,7 @@ export function createPlayerTeamVersion(playerDatabase, playerId, destinationTea
   players.push({
     id: globalThis.crypto?.randomUUID?.() || `player-${Date.now()}-${name}`,
     name, displayName: getPlayerDisplayName(prior), canonicalName,
-    era, versionLabel: `${era} · ${teamName}`, active: true,
+    era, versionLabel: versionLabelFor(destinationTeam.name, era), active: true,
     teamId: destinationTeam.id, statsTeamId: destinationTeam.id,
   });
   return players;

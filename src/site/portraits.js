@@ -15,10 +15,10 @@ export const PORTRAITS = {
   "Luminosity 2016": { boltz: "boltz" },
   "NAVI 2021": { s1mple: "s1mple-2021" },
   "NiP 2014": { friberg: "friberg", getright: "getright", xizt: "xizt" },
-  "Spirit 2026": { donk: "donk" },
+  Spirit: { donk: "donk" },
   "Virtus.pro 2014": { byali: "byali", neo: "neo", pashabiceps: "pasha", snax: "snax", taz: "taz" },
   // From 2023, during the same unbroken time at the club. Nothing newer has a licence that can be trusted.
-  "Vitality 2026": { zywoo: "zywoo-2023" },
+  Vitality: { zywoo: "zywoo-2023" },
 };
 
 // Photos that do not match any line-up on the site, by player. Used only when there is no exact one above.

@@ -1,3 +1,5 @@
+import { renameCatalogTeamName } from "../data/eraRosterCatalog.js";
+
 const key = (value) => String(value ?? "").trim().toLowerCase();
 const matchKey = (saved) => String(saved?.id || saved?.matchId || saved?.match?.id || "").trim();
 
@@ -42,10 +44,11 @@ export function buildSiteDirectory({ matchHistory = [], teamDatabase = [], playe
   former.forEach((current, name) => add(teams, name, current));
   // Longest first, so "Virtus.pro 2014" wins over a shorter name inside it.
   const names = [...new Set([...teams.values(), ...former.keys(), ...[...events.values()].map((event) => event.name)])]
-    .filter((name) => name?.length > 2).sort((a, b) => b.length - a.length)
+    .filter((name) => name?.length > 1).sort((a, b) => b.length - a.length)
     .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   // "CS Legacy" is the site and "2023 · G2" is a player's line-up, not the teams Legacy and G2.
   const pattern = names.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?<!CS )(?<!\\d{4} · )(${names.join("|")})(?![\\p{L}\\p{N}])`, "u") : null;
   const maps = { team: teams, player: players, match: matches, event: events };
-  return { pattern, find: (type, value) => maps[type]?.get(key(value)) ?? null };
+  // Wrapped and old links still use the name a team had then.
+  return { pattern, find: (type, value) => maps[type]?.get(key(value)) ?? (type === "team" ? teams.get(key(renameCatalogTeamName(value))) : null) ?? null };
 }

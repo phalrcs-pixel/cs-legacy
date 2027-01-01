@@ -1,6 +1,8 @@
 import { AdminHead } from "../site/adminParts.jsx";
 import { useMemo, useState } from "react";
+import { renameCatalogTeamName } from "../data/eraRosterCatalog.js";
 import {
+  versionLabelFor,
   getPlayerCanonicalName,
   getPlayerDisplayName,
   makeUniqueInternalPlayerName,
@@ -34,14 +36,18 @@ function buildPreview(input, teamDatabase, playerDatabase) {
       return;
     }
 
-    const { teamName, era } = parseTeamHeader(line.slice(0, colonIndex));
+    const header = parseTeamHeader(line.slice(0, colonIndex));
     const playerNames = line.slice(colonIndex + 1).split(",").map((name) => name.trim()).filter(Boolean);
-    if (!teamName) {
+    if (!header.teamName) {
       rows.push({ lineNumber: index + 1, valid: false, warning: "Team name is missing." });
       return;
     }
 
-    const existingTeam = (teamDatabase || []).find((team) => norm(team.name) === norm(teamName));
+    const wanted = [header.teamName, renameCatalogTeamName(header.teamName)].map(norm);
+    const existingTeam = (teamDatabase || []).find((team) => wanted.includes(norm(team.name)));
+    const teamName = existingTeam?.name || header.teamName;
+    // A team of today has no year in its name, so it keeps the one it has on record.
+    const era = header.era || existingTeam?.era || "";
     const existingRoster = existingTeam
       ? (playerDatabase || []).filter((player) => player.teamId === existingTeam.id)
       : [];
@@ -133,7 +139,7 @@ function BulkAddPage({
         player.statsTeamId = team.id;
         player.displayName = planned.displayName;
         player.canonicalName = planned.displayName;
-        player.versionLabel = row.era ? `${row.era} · ${row.teamName.replace(/\s+\d{4}$/, "")}` : row.teamName;
+        player.versionLabel = versionLabelFor(row.teamName, row.era);
         player.era = row.era;
         player.active = true;
         retainedIds.add(player.id);
@@ -177,7 +183,7 @@ function BulkAddPage({
         <div className="bulk-add-section-heading"><span>FORMAT</span><h2>Era-aware roster format</h2></div>
         <div className="bulk-add-format-card">
           <span>Put the era in the team name or in brackets:</span>
-          <code>BC.Game 2026 [2026]: s1mple, asap, Magisk, Senzu, mzinho</code>
+          <code>BC.Game: s1mple, asap, Magisk, Senzu, mzinho</code>
           <small>The public site shows clean names. The generated bot/log name stays unique, such as s1mple_2026.</small>
         </div>
       </section>
@@ -193,7 +199,7 @@ function BulkAddPage({
             className="bulk-add-textarea"
             value={bulkInput}
             onChange={(event) => { setBulkInput(event.target.value); setMessage(""); }}
-            placeholder={`FaZe 2022 [2022]: karrigan, Twistzz, broky, ropz, rain\nBC.Game 2026 [2026]: s1mple, asap, Magisk, Senzu, mzinho`}
+            placeholder={`FaZe 2022 [2022]: karrigan, Twistzz, broky, ropz, rain\nBC.Game: s1mple, asap, Magisk, Senzu, mzinho`}
           />
           <label className="bulk-add-conflict-mode">
             <span>When a team already exists</span>

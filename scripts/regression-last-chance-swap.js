@@ -8,7 +8,7 @@ const { teams: teamDatabase, players: playerDatabase } = applyEraRosterCatalog()
 const team = (name) => teamDatabase.find((item) => item.name === name);
 const entry = (name, seed) => ({ ...team(name), elo: 50 - seed / 10, seed });
 const series = (id, a, b, extra = {}) => ({ id, team1: a, team2: b, winner: null, team1SeriesWins: 0, team2SeriesWins: 0, games: [], veto: null, bestOf: 1, status: "Pending", ...extra });
-const field = [entry("FURIA 2026", 5), entry(SWAP.out, 28), entry("NiP 2014", 8), entry("GamerLegion 2023", 25)];
+const field = [entry("FURIA", 5), entry(SWAP.out, 28), entry("NiP 2014", 8), entry("GamerLegion 2023", 25)];
 const seat = (item, index) => ({ id: `slot-${index}`, position: index + 1, team: { id: item.id, name: item.name }, method: "Season Standings invite", source: `Season Standings #${index + 3}`, rankingPosition: index + 3, note: "", frozen: true });
 const saved = (id, a, b, tournamentId) => ({ id, tournamentId, completedAt: "2026-11-23T10:00:00.000Z", map: "Inferno", team1Name: a, team2Name: b, team1Score: 16, team2Score: 8, winnerName: a,
   match: { matchName: id, rounds: [], players: [], teams: [{ id: "team-1", name: a, databaseTeamId: team(a).id }, { id: "team-2", name: b, databaseTeamId: team(b).id }] } });
@@ -61,7 +61,7 @@ const refuse = (change, message) => { const data = base(); change(data); open(da
   assert.equal(db.getMeta(LAST_CHANCE_SWAP_MARKER, null), null);
 }); };
 refuse((data) => { data.tournament.rounds[0].matches[1] = { ...data.tournament.rounds[0].matches[1], status: "In Progress" }; }, /already started/);
-refuse((data) => { data.matchHistory.push(saved("played", "FURIA 2026", SWAP.out, LAST_CHANCE_ID)); }, /saved result|already started/);
+refuse((data) => { data.matchHistory.push(saved("played", "FURIA", SWAP.out, LAST_CHANCE_ID)); }, /saved result|already started/);
 refuse((data) => { const gone = playerDatabase.find((player) => player.teamId === team(SWAP.in).id && player.active !== false); data.playerDatabase = playerDatabase.map((player) => player === gone ? { ...player, active: false } : player); }, /five players/);
 refuse((data) => { data.tournament.teams = [...field, entry(SWAP.in, 30)]; }, /already in/);
 const other = base(); other.tournament.id = "another-event";

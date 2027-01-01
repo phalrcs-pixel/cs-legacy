@@ -1,5 +1,5 @@
 import {activateBotProfile} from './botCalibration.js';
-import {applyEraRosterCatalog, catalogPlayers, ERA_ROSTER_CATALOG, ROSTER_CATALOG_VERSION} from '../data/eraRosterCatalog.js';
+import {applyEraRosterCatalog, catalogPlayers, ERA_ROSTER_CATALOG, renameCatalogTeamName, ROSTER_CATALOG_VERSION} from '../data/eraRosterCatalog.js';
 import {BOT_PROFILE_270102, ROSTER_CHANGES_270102} from '../data/botProfile270102.js';
 import {parseBotProfile} from './botProfileFormat.js';
 
@@ -43,7 +43,7 @@ export function applyRosterProfileRelease(data, now = new Date().toISOString(), 
   if (extra.length) throw new Error(`Bots without a team: ${extra.map(p => p.name).join(', ')}`);
 
   for (const change of release.changes) {
-    const team = roster.teams.find(t => t.catalogKey === change.team);
+    const team = roster.teams.find(t => [change.team, renameCatalogTeamName(change.team)].includes(t.catalogKey));
     if (!team) throw new Error(`Unknown team in roster change: ${change.team}`);
     if (change.incomingInternalName) {
       const player = roster.players.find(p => p.teamId === team.id && p.active !== false && norm(p.name) === norm(change.incomingInternalName));

@@ -1,10 +1,10 @@
 import { calculateTeamElo } from "../../src/utils/teamElo.js";
 
-// MIBR 2026 lost insani and cannot field five players. The user chose FaZe 2026, the
+// MIBR lost insani and cannot field five players. The user chose FaZe, the
 // highest-ranked full team outside the event, to take its place before it played.
 export const LAST_CHANCE_SWAP_MARKER = "lastChanceTeamSwap261231";
 export const LAST_CHANCE_ID = "9db67b7d-56ba-493e-a87a-a918d22f4d01";
-export const SWAP = Object.freeze({ out: "MIBR 2026", in: "FaZe 2026" });
+export const SWAP = Object.freeze({ out: "MIBR", in: "FaZe" });
 
 export function swapLastChanceTeam({ tournament, activeTournamentMatch, teamDatabase, playerDatabase, matchHistory }, now) {
   const incoming = teamDatabase.find((team) => team.name === SWAP.in);
