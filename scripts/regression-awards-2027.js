@@ -1,7 +1,8 @@
 // Tournament awards from 2027 on: who can be picked, what a deep run is worth, and that older events keep theirs.
 import assert from "node:assert/strict";
 import { lastEight, selectTournamentAwards, tournamentAwardVersion } from "../src/utils/tournamentAwardRules.js";
-import { calculateSeasonAwards, getSeasonAwardsArchive } from "../src/utils/seasonEngine.js";
+import { buildSeasonSnapshot, calculateSeasonAwards, calculateTeamOfSeason, createFinalSeasonAwards, getSeasonAwardsArchive, getTeamSeasonHonors } from "../src/utils/seasonEngine.js";
+import { buildCompetitionNewsStories } from "../src/utils/newsStories.js";
 import { TrackerDatabase } from "../backend/database.js";
 
 const match = (team1, team2, more = {}) => ({ team1: { name: team1 }, team2: { name: team2 }, ...more });
@@ -63,6 +64,23 @@ assert.equal(season.bestEntry.id, "rifle0", "an AWPer does not win best entry");
 assert.ok(season.races.improved.length > 0 && season.races.improved.every((item) => item.rating >= 1), "a weak season is never the most improved");
 assert.equal(season.seasonLineup.length, 5); assert.equal(season.seasonLineup.filter((slot) => slot.player.role === "AWPer").length, 1);
 assert.equal(calculateSeasonAwards(nowSeason.slice(0, 5), [], []).seasonLineup.length, 5, "AWPers fill places nobody else can");
+// --- Team of the season ------------------------------------------------------------
+const series = (one, two) => ({ status: "Completed", team1: one, team2: two, winner: one, isChampionship: true });
+const [red, blue] = [{ id: "r", name: "Red" }, { id: "b", name: "Blue" }];
+const played = ["cup1", "cup2"].map((id) => ({ id, name: id, tier: "B", status: "Completed", teams: [blue, red], champion: red, rounds: [{ name: "Final", matches: [series(red, blue)] }] }));
+const running = { id: "s2", name: "Season 2", status: "Active", tournamentIds: ["cup1", "cup2"] };
+const snapshot = buildSeasonSnapshot(running, played, []);
+assert.equal(snapshot.awards.teamOfSeason.name, "Red"); assert.equal(snapshot.awards.teamOfSeason.titles, 2);
+assert.equal(snapshot.awards.teamOfSeason.points, snapshot.teams[0].points, "the award and the standings agree");
+assert.deepEqual(snapshot.awards.teamRace.map((team) => team.name), snapshot.teams.filter((team) => team.points > 0).map((team) => team.name));
+assert.equal(calculateTeamOfSeason([{ name: "Red", points: 0 }]).teamOfSeason, null, "nobody wins it before there are points");
+const finished = { ...running, status: "Completed", completedAt: "2027-01-02T10:00:00.000Z", finalAwards: createFinalSeasonAwards(snapshot.awards) };
+assert.equal(finished.finalAwards.teamOfSeason.name, "Red", "it is saved when the season is closed"); assert.ok(finished.finalAwards.teamRace.length > 0);
+assert.deepEqual(getTeamSeasonHonors("Red", { seasons: [finished] }).map((honor) => honor.label), ["Team of the Season"]);
+assert.equal(getTeamSeasonHonors("Blue", { seasons: [finished] }).length, 0);
+assert.equal(getTeamSeasonHonors("Red", { seasons: [running] }, played).length, 0, "a season still being played has no winner yet");
+assert.ok(buildCompetitionNewsStories([], { seasons: [finished] }).some((story) => story.target === "team" && story.teamName === "Red" && /Team of the Season/.test(story.headline)));
+assert.equal(getTeamSeasonHonors("Red", { seasons: [{ ...finished, finalAwards: { playerOfSeason: null, teamOfSeason: null } }] }, played).length, 0, "a season closed before the award existed stays as it was");
 const frozen = { playerOfSeason: { name: "kept" }, bestEntry: { name: "kept" } };
 assert.equal(getSeasonAwardsArchive({ id: "s", status: "Completed", finalAwards: frozen }).bestEntry.name, "kept", "a finished season keeps its awards");
 console.log("✓ awards 2027: eligibility, deep runs, roles, MVP and older events verified");

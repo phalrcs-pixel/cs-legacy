@@ -186,6 +186,7 @@ export function buildCompetitionNewsStories(snapshots = [], seasonStore = null, 
   });
   (seasonStore?.seasons || []).filter((season) => season.status === "Completed" && season.finalAwards).forEach((season) => {
     const awards = season.finalAwards;
+    if (awards.teamOfSeason) stories.push({ id: `season-team-${season.id}`, type: "season-award", date: season.completedAt, headline: `${awards.teamOfSeason.name} are ${season.name} Team of the Season`, description: `${awards.teamOfSeason.points} season points`, target: "team", teamName: awards.teamOfSeason.name });
     if (awards.playerOfSeason) stories.push({ id: `season-poty-${season.id}`, type: "season-award", date: season.completedAt, headline: `${playerLabel(awards.playerOfSeason)} is ${season.name} Player of the Season`, description: `${Number(awards.playerOfSeason.rating || 0).toFixed(2)} Rating`, target: "player", playerName: awards.playerOfSeason.name });
   });
   (seasonStore?.futureTournaments || []).forEach((event) => {

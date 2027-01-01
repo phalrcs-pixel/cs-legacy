@@ -780,6 +780,14 @@ export function calculateSeasonAwards(players = [], tournaments = [], matchHisto
   };
 }
 
+// The team with the most season points wins. The order is the one of the standings.
+export function calculateTeamOfSeason(teams = []) {
+  const teamRace = teams.filter((team) => num(team?.points) > 0).slice(0, 10).map((team) => Object.fromEntries(
+    ["id", "name", "points", "titles", "runnerUps", "seriesWins", "seriesLosses", "mapWins", "mapLosses"].map((key) => [key, team[key]])
+  ));
+  return { teamOfSeason: teamRace[0] || null, teamRace };
+}
+
 function compactAwardPlayer(player) {
   if (!player) return null;
   return {
@@ -848,6 +856,7 @@ export function createFinalSeasonAwards(awards) {
     seasonLineup: (awards.seasonLineup || []).map((slot) => ({ label: slot.label, player: compactAwardPlayer(slot.player) })),
     eligibility: (awards.eligibility || []).map((row) => ({ ...row })),
     teamOfSeason: awards.teamOfSeason || null,
+    teamRace: (awards.teamRace || []).map((team) => ({ ...team })),
     mostImprovedEligibleCount: awards.mostImprovedEligibleCount || 0,
     previousSeasonName: awards.previousSeasonName || null,
     top20: (awards.top20 || awards.ranked || []).slice(0, 20).map(compactAwardPlayer),
@@ -907,6 +916,9 @@ export function getTeamSeasonHonors(teamName, seasonStore, tournamentHistory = [
         honors.push({ seasonId: season.id, seasonName: season.name, label, player });
       }
     };
+    if (awards.teamOfSeason && norm(renameCatalogTeamName(awards.teamOfSeason.name)) === target) {
+      honors.push({ seasonId: season.id, seasonName: season.name, label: "Team of the Season", team: awards.teamOfSeason });
+    }
     add("Player of the Season", awards.playerOfSeason);
     add("Best AWPer", awards.bestAWPer);
     add("Best Rifler", awards.bestRifler);
@@ -940,7 +952,7 @@ export function buildSeasonSnapshot(season, tournamentHistory = [], matchHistory
     players: previousPlayers,
     seasonName: previousSeason?.name || null,
   });
-  return { tournaments, matches, players, teams, awards };
+  return { tournaments, matches, players, teams, awards: { ...awards, ...calculateTeamOfSeason(teams) } };
 }
 
 export function calculateTournamentSummary(tournament, matchHistory = []) {

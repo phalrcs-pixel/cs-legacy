@@ -888,7 +888,7 @@ return (
               {seasonHonors.map((honor, index) => (
                 <div className="season-profile-honor-card" key={`${honor.seasonId}-${honor.label}-${honor.player?.name}-${index}`}>
                   <span>{honor.label.includes("Team") ? "⭐" : "🏆"}</span>
-                  <div><strong>{honor.label}</strong><small><PlayerLink name={honor.player?.name}>{getPlayerDisplayName(honor.player)}</PlayerLink> · {getPlayerVersionLabel(honor.player, honor.player?.teamName)} · {honor.seasonName}</small></div>
+                  <div><strong>{honor.label}</strong><small>{honor.team ? <>{honor.team.points} points</> : <><PlayerLink name={honor.player?.name}>{getPlayerDisplayName(honor.player)}</PlayerLink> · {getPlayerVersionLabel(honor.player, honor.player?.teamName)}</>} · {honor.seasonName}</small></div>
                 </div>
               ))}
             </div>

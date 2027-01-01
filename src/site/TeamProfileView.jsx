@@ -85,7 +85,7 @@ export default function TeamProfileView(props) {
 
           {honors.length > 0 && <section>
             <SectionHead title="Season honors" />
-            <ul className="prof-lines">{honors.map((honor, index) => <li key={`${honor.seasonId}-${honor.label}-${honor.player?.name}-${index}`}><PlayerFace player={honor.player} team={honor.player?.teamName || name} /><span><strong><PlayerLink name={honor.player?.name}>{getPlayerDisplayName(honor.player)}</PlayerLink></strong><small>{honor.label}, {honor.seasonName}</small></span></li>)}</ul>
+            <ul className="prof-lines">{honors.map((honor, index) => honor.team ? <li key={`${honor.seasonId}-team`}><TeamTag name={name} /><span><strong>{honor.label}</strong><small>{honor.seasonName}, {honor.team.points} points</small></span></li> : <li key={`${honor.seasonId}-${honor.label}-${honor.player?.name}-${index}`}><PlayerFace player={honor.player} team={honor.player?.teamName || name} /><span><strong><PlayerLink name={honor.player?.name}>{getPlayerDisplayName(honor.player)}</PlayerLink></strong><small>{honor.label}, {honor.seasonName}</small></span></li>)}</ul>
           </section>}
         </>}
 

@@ -195,6 +195,30 @@ function PublicAward({ label, player, calculatedPlayer, race, scoreLabel, awardT
   );
 }
 
+// The team award goes by the season points of the standings.
+function PublicTeamAward({ team, race, expanded, onToggle }) {
+  const titles = Number(team.titles || 0);
+  return (
+    <li className={`ev-award is-team ${expanded ? "is-open" : ""}`}>
+      <div className="ev-picture"><TeamTag name={team.name} size="is-bare" /></div>
+      <div className="ev-award-body">
+        <h3>Team of the season</h3>
+        <p className="ev-award-who"><strong><TeamLink name={team.name} /></strong><b>{team.points} points</b></p>
+        <small>{titles} {titles === 1 ? "title" : "titles"}, {team.seriesWins || 0} series won, {team.seriesLosses || 0} lost</small>
+        {race.length > 0 && <button type="button" className="ev-text" aria-expanded={expanded} aria-label={`${expanded ? "Close" : "See the race"}: Team of the season`} onClick={onToggle}>{expanded ? "Close" : "See the race"}</button>}
+      </div>
+      {expanded && <div className="ev-race">
+        <small>The team with the most season points wins. Points come from where a team finishes in each tournament, and from every series and map it wins.</small>
+        <div className="site-scroll"><table className="site-table">
+          <thead><tr><th scope="col">Team</th><th scope="col" className="num">Points</th><th scope="col" className="num">Titles</th><th scope="col" className="num">Lost finals</th><th scope="col" className="num">Series</th><th scope="col" className="num">Maps</th></tr></thead>
+          <tbody>{race.slice(0, 10).map((row, index) => <tr key={row.id || row.name}><td><span className="ev-who"><em>{index + 1}</em><TeamTag name={row.name} size="is-small" /><span><TeamLink name={row.name} /></span></span></td>
+            <td className="num"><strong>{row.points}</strong></td><td className="num">{row.titles || 0}</td><td className="num">{row.runnerUps || 0}</td><td className="num">{row.seriesWins || 0}-{row.seriesLosses || 0}</td><td className="num">{row.mapWins || 0}-{row.mapLosses || 0}</td></tr>)}</tbody>
+        </table></div>
+      </div>}
+    </li>
+  );
+}
+
 const AWARD_NAMES = { overall: "Player of the season", awper: "Best AWPer", rifler: "Best rifler", entry: "Best entry", clutcher: "Best clutcher", improved: "Most improved", impact: "Impact player", breakthrough: "Breakthrough player" };
 
 export default function SeasonsPage({
@@ -495,7 +519,7 @@ export default function SeasonsPage({
 
         <section className="ev-section">
           <SectionHead title={isCompleted ? "Awards" : "Awards so far"} />
-          <ol className="ev-awards">{awardRows.map(([type, , , player, race, scoreLabel]) => <PublicAward key={type} label={AWARD_NAMES[type]} player={player} race={race} scoreLabel={scoreLabel} awardType={type} {...awardProps(type, player, race)} />)}</ol>
+          <ol className="ev-awards">{displayedAwards?.teamOfSeason && <PublicTeamAward team={displayedAwards.teamOfSeason} race={displayedAwards.teamRace || []} expanded={expandedAward === "team"} onToggle={() => setExpandedAward((current) => current === "team" ? "" : "team")} />}{awardRows.map(([type, , , player, race, scoreLabel]) => <PublicAward key={type} label={AWARD_NAMES[type]} player={player} race={race} scoreLabel={scoreLabel} awardType={type} {...awardProps(type, player, race)} />)}</ol>
           <details className="ev-how"><summary>Who can win, and how</summary>
             <p>{displayedAwards.eligibleCount} players qualify with {displayedAwards.minimumMaps} maps or more. That is half of the most maps anyone played, and never under 5.</p>
             <p>Role awards look at the role first and need enough play in it. Best entry leaves out AWPers, and the lineup has one AWPer. Most improved takes a rating of at least 1.00 this season. Impact player is 80% average round swing rank and 20% rating rank. Breakthrough player must not have qualified in the last finished season. Most improved compares a player with their previous season.</p>
@@ -504,7 +528,7 @@ export default function SeasonsPage({
         </section>
 
         {lineup.length > 0 && <section className="ev-section">
-          <SectionHead title="Team of the season" />
+          <SectionHead title="Lineup of the season" />
           <ol className="ev-stars">{lineup.map((slot, index) => <li key={`${slot.label}-${index}`}><LinkRow className="ev-star" label={`Open ${getPlayerDisplayName(slot.player)}'s profile`} onOpen={() => openPlayer(slot.player)}><div><PlayerFace player={slot.player} team={slot.player.teamName} size="is-bare" /></div><strong>{getPlayerDisplayName(slot.player)}</strong><small>{slot.label}, <VersionTeam player={slot.player} /></small><b>{fmt(slot.player.rating)}</b></LinkRow></li>)}</ol>
           <p className="ev-note">One AWPer, one entry, two riflers and one flex player. This is a lineup, not an award.</p>
         </section>}
@@ -654,7 +678,7 @@ export default function SeasonsPage({
           </section>
 
           <section className="season-panel season-lineup-v25">
-            <div className="season-panel-heading"><div><span>SEASON FEATURE</span><h2>Team of the Season Lineup</h2></div><small>Editorial lineup · not an award</small></div>
+            <div className="season-panel-heading"><div><span>SEASON FEATURE</span><h2>Lineup of the Season</h2></div><small>Editorial lineup · not an award</small></div>
             <p className="season-note">A balanced five-player lineup selected from the season race: one AWPer, one entry, two riflers, and one flex/impact player. A player can occupy only one slot.</p>
             <div className="season-lineup-grid-v25">{(displayedAwards.seasonLineup || []).map((slot, index) => <LinkRow className="season-lineup-card" label={`Open ${getPlayerDisplayName(slot.player)}'s profile`} key={`${slot.label}-${slot.player?.id || slot.player?.name || index}`} onOpen={() => { setSelectedPlayerName(slot.player.name); setPlayerProfileBackPage("seasons"); setPage("player-profile"); }}><span>{slot.label}</span><strong>{getPlayerDisplayName(slot.player)}</strong><small><VersionTeam player={slot.player} /> · {fmt(slot.player.rating)} RTG</small></LinkRow>)}</div>
           </section>
