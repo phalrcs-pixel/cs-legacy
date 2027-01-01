@@ -5,7 +5,7 @@ import { getTournamentStageMetadata } from '../src/utils/statScopes.js';
 import { calculateTournamentSummary } from '../src/utils/seasonEngine.js';
 import { TrackerDatabase } from '../backend/database.js';
 
-const event = { id: 'event', name: 'Event', status: 'Completed', champion: {name:'Winner'},
+const event = { id: 'event', name: 'Event', status: 'Completed', completedAt: '12/1/2026, 2:30:03 PM', champion: {name:'Winner'},
   rounds: [{name:'Final',matches:[{team1:{name:'Winner'},team2:{name:'Finalist'},isChampionship:true,games:[{completedMatchId:'linked'}]}]}] };
 const map = {id:'linked',match:{players:[{name:'test'}]},tournamentMatch:{stageType:'bracket',stageName:'Final'}};
 const player = (id, teamName, maps, rating, playoffMaps, playoffRating=rating) => ({id,name:id,teamName,maps,rating,playoffMaps,playoffRating,kills:100});

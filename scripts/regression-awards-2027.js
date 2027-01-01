@@ -1,0 +1,55 @@
+// Tournament awards from 2027 on: who can be picked, what a deep run is worth, and that older events keep theirs.
+import assert from "node:assert/strict";
+import { lastEight, selectTournamentAwards, tournamentAwardVersion } from "../src/utils/tournamentAwardRules.js";
+import { TrackerDatabase } from "../backend/database.js";
+
+const match = (team1, team2, more = {}) => ({ team1: { name: team1 }, team2: { name: team2 }, ...more });
+const event = { id: "cup", name: "Cup", teamCount: 32, champion: { name: "A" }, completedAt: "1/1/2027, 3:40:00 AM", rounds: [
+  { name: "Round of 16", matches: ["A", "B", "C", "D", "E", "F", "G", "H"].map((name) => match(name, `${name}2`)) },
+  { name: "Quarterfinals", matches: [match("A", "E"), match("B", "F"), match("C", "G"), match("D", "H")] },
+  { name: "Semifinals", matches: [match("A", "C"), match("B", "D")] },
+  { name: "Final", matches: [match("A", "B", { isChampionship: true })] },
+] };
+const maps = [{ tournamentId: "cup", tournamentRound: "Final", tournamentMatch: { stageType: "bracket" } }];
+const player = (id, teamName, count, rating, late = rating, more = {}) => ({ id, name: id, teamName, maps: count, rating, playoffMaps: count, playoffRating: rating, lateMaps: 2, lateRating: late, kills: 100, role: "Rifler", ...more });
+const names = (list) => list.map((item) => item.id);
+
+// --- The last eight ---------------------------------------------------------
+assert.deepEqual([...lastEight(event).teams].sort(), ["a", "b", "c", "d", "e", "f", "g", "h"]);
+assert.deepEqual([...lastEight(event).rounds], ["final", "semifinals", "quarterfinals"]);
+assert.equal(lastEight({ rounds: event.rounds.slice(2) }).teams.size, 4, "a small event has fewer");
+assert.equal(lastEight({}).teams.size, 0);
+
+// --- Who is picked ------------------------------------------------------------
+const field = (finalMaps) => [
+  player("champ", "A", finalMaps, 1.25), player("champ2", "A", finalMaps, 1.2), player("runner", "B", finalMaps, 1.24), player("quarter", "E", 4, 1.6, 1.3), player("awper", "C", 6, 1.1, 1.1, { role: "AWPer" }),
+  player("awper2", "D", 6, 1.05, 1.05, { role: "AWPer" }), player("early", "A2", 2, 2), player("sub", "E", 1, 2.5), player("third", "G", 4, 1.22),
+];
+const awards = selectTournamentAwards(event, field(10), maps);
+assert.equal(awards.awardPolicy.version, 4);
+assert.equal(awards.mvp.id, "champ");
+assert.equal(names(awards.allStarTeam)[0], "quarter", "a great quarterfinalist is no longer shut out");
+assert.ok(names(awards.allStarTeam).includes("champ"), "the MVP is always an All-Star");
+assert.equal(awards.allStarTeam.length, 5);
+assert.equal(awards.allStarTeam.filter((item) => item.role === "AWPer").length, 1);
+assert.ok(!names(awards.allStarTeam).includes("early"), "out before the last eight");
+assert.ok(!names(awards.evps).includes("sub"), "one of four maps is not enough");
+assert.ok(!names(awards.evps).includes("champ")); assert.equal(awards.evps.length, 6);
+for (const length of [9, 12, 13]) assert.deepEqual(names(selectTournamentAwards(event, field(length), maps).allStarTeam), names(awards.allStarTeam), "a longer final does not change who can be picked");
+
+// --- A deep run ----------------------------------------------------------------
+const pair = selectTournamentAwards(event, [player("winner", "A", 10, 1.2), player("loser", "E", 4, 1.23), player("faded", "F", 4, 1.3, 1.0), player("same", "B", 10, 1.2)], maps);
+assert.deepEqual(names(pair.awardCandidates), ["winner", "same", "loser", "faded"], "title, final and later rounds count");
+const sniper = selectTournamentAwards(event, [player("ace", "A", 10, 1.5, 1.5, { role: "AWPer" }), player("second", "B", 10, 1.4, 1.4, { role: "AWPer" }), ...["E", "F", "G", "H"].map((team, index) => player(`r${index}`, team, 4, 1.1))], maps);
+assert.deepEqual(names(sniper.allStarTeam), ["ace", "r0", "r1", "r2", "r3"], "an AWPer MVP takes the AWPer place");
+assert.equal(sniper.evps[0].id, "second", "EVPs go by score alone");
+
+// --- Older events ----------------------------------------------------------------
+assert.equal(tournamentAwardVersion({ completedAt: "12/29/2026, 2:30:03 PM" }), 3);
+assert.equal(tournamentAwardVersion({ completedAt: "1/1/2027, 3:40:00 AM" }), 4); assert.equal(tournamentAwardVersion({}), 4, "an event that is just being finished");
+const db = new TrackerDatabase(":memory:");
+const oldAwards = { mvp: { name: "kept" }, allStarTeam: [{ name: "kept" }], evps: [], recap: {}, awardPolicy: { version: 3 } };
+db.replaceBackup({ version: 1, data: { matchHistory: [], teamDatabase: [], playerDatabase: [], tournament: null, tournamentHistory: [{ id: "old", name: "Old", status: "Completed", completedAt: "12/29/2026, 2:30:03 PM", rounds: [], ...oldAwards }] } });
+assert.equal(db.repairTournamentAwards().tournaments, 0, "a start of the server leaves older awards alone");
+db.close();
+console.log("✓ awards 2027: eligibility, deep runs, roles, MVP and older events verified");

@@ -17,7 +17,7 @@ import { SEASON_TWO_SIDES_MARKER, correctSidesAndTrades } from "./migrations/sea
 import { SEASON_TWO_RATING_MARKER, applySavedRatings } from "./migrations/seasonTwoRating.js";
 import { lockedSeasonTournaments, lockTournamentAwards } from "../src/utils/seasonAwardLocks.js";
 import { calculateTournamentSummary } from "../src/utils/seasonEngine.js";
-import { TOURNAMENT_AWARD_VERSION } from "../src/utils/tournamentAwardRules.js";
+import { tournamentAwardVersion } from "../src/utils/tournamentAwardRules.js";
 import { repairSavedMatchReferences, findSavedLiveResult, reconcileCompletedLiveMatch } from "../src/utils/stateRepairs.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -1635,14 +1635,14 @@ export class TrackerDatabase {
           delete next.awardsLocked;
           delete next.lockedSeasonId;
         }
-        if (next.status === 'Completed' && (force || wasLocked || next.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION)) {
+        if (next.status === 'Completed' && (force || wasLocked || next.awardPolicy?.version !== tournamentAwardVersion(next))) {
           history ||= this.getCollection('matches');
           const summary = calculateTournamentSummary(next, history);
           if (summary.awardPolicy) {
             const now = new Date().toISOString();
             next = { ...next, mvp: summary.mvp, allStarTeam: summary.allStarTeam,
               evps: summary.evps, recap: summary.recap, awardPolicy: summary.awardPolicy,
-              awardHistory: next.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION
+              awardHistory: next.awardPolicy?.version !== tournamentAwardVersion(next)
                 ? [...(next.awardHistory || []), { version: next.awardPolicy?.version || 1, mvp: next.mvp || null, allStarTeam: next.allStarTeam || [], evps: next.evps || [], replacedAt: now }]
                 : next.awardHistory || [],
               previousAwards: next.previousAwards || { mvp: next.mvp || null, allStarTeam: next.allStarTeam || [], evps: next.evps || [], recalculatedAt: now } };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { selectTournamentAwards } from '../src/utils/tournamentAwardRules.js';
 const player=(id,teamName,rating)=>({id,name:id,teamName,rating,playoffRating:rating,maps:8,playoffMaps:4,kills:100});
-const event={teamCount:8,champion:{name:'Champion'},rounds:[{name:'Final',matches:[{isChampionship:true,team1:{name:'Champion'},team2:{name:'Runner'}}]}]};
+const event={completedAt:'12/1/2026, 2:30:03 PM',teamCount:8,champion:{name:'Champion'},rounds:[{name:'Final',matches:[{isChampionship:true,team1:{name:'Champion'},team2:{name:'Runner'}}]}]};
 const maps=[{tournamentId:'event',tournamentMatch:{stageType:'bracket',stageName:'Final'}}];
 const choose=(lead)=>selectTournamentAwards(event,[player('champ','Champion',1.2),player('runner','Runner',1.2+lead)],maps);
 assert.equal(choose(.024).mvp.id,'champ');

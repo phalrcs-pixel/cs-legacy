@@ -88,7 +88,7 @@ function EventMore({ tournament, derived, extras }) {
         {facts.length > 0 && <div><h3>Records</h3><dl className="ev-facts">{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></div>}
       </div>
       {tournament.awardsLocked && <p className="ev-note">These awards are locked with their season.</p>}
-      {awardPolicy && <p className="ev-note">{awardPolicy.description} Minimum for this event: {awardPolicy.minimumMaps} maps.</p>}
+      {awardPolicy && <p className="ev-note">{awardPolicy.description}{awardPolicy.minimumMaps ? ` Minimum for this event: ${awardPolicy.minimumMaps} maps.` : ""}</p>}
     </details>
   );
 }
@@ -281,7 +281,7 @@ return (
               )}
 
               {savedTournament.awardsLocked && <p className="season-note">Awards frozen with the completed season.</p>}
-              {derived.awardPolicy && <p className="season-note">{derived.awardPolicy.description} Minimum for this event: {derived.awardPolicy.minimumMaps} maps.</p>}
+              {derived.awardPolicy && <p className="season-note">{derived.awardPolicy.description}{derived.awardPolicy.minimumMaps ? ` Minimum for this event: ${derived.awardPolicy.minimumMaps} maps.` : ""}</p>}
               {evps?.length > 0 && (
                 <div className="tournament-history-evps">
                   <span className="tournament-history-small-label">EVPs</span>

@@ -1,4 +1,4 @@
-import { TOURNAMENT_AWARD_VERSION } from "../src/utils/tournamentAwardRules.js";
+import { TOURNAMENT_AWARD_VERSION, tournamentAwardVersion } from "../src/utils/tournamentAwardRules.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,7 +66,7 @@ if (startupReferenceRepair.repairedMatches || startupReferenceRepair.clearedCurr
   console.log("Reconciled legacy references and completed current-match state:", startupReferenceRepair);
 }
 // Preserve the original awards before the one-time policy migration.
-if (!database.getMeta("restoredOriginalSeasonOne26125", false) || database.getTournaments().some(t => t.status === "Completed" && t.awardPolicy?.version !== TOURNAMENT_AWARD_VERSION)) {
+if (!database.getMeta("restoredOriginalSeasonOne26125", false) || database.getTournaments().some(t => t.status === "Completed" && t.awardPolicy?.version !== tournamentAwardVersion(t))) {
   const snapshot = backupManager.createBackup(`before-award-policy-v${TOURNAMENT_AWARD_VERSION}`);
   if (!snapshot.ok) throw new Error(`Cannot back up before award migration: ${snapshot.error}`);
 }

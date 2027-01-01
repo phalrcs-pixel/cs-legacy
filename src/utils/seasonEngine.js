@@ -1,6 +1,6 @@
 import { isQuarantinedMatch } from "./matchDataQuality.js";
 import { getTournamentStageMetadata } from "./statScopes.js";
-import { TOURNAMENT_AWARD_VERSION, getTournamentAwardMatches, selectTournamentAwards } from "./tournamentAwardRules.js";
+import { TOURNAMENT_AWARD_VERSION, getTournamentAwardMatches, lastEight, selectTournamentAwards } from "./tournamentAwardRules.js";
 import { calculatePlayerStats, finalizePlayerStats } from "./playerStats.js";
 import { getCanonicalPlayerKey } from "./playerCareerStats.js";
 import { getPlayerIdentityFields } from "./playerIdentity.js";
@@ -948,7 +948,10 @@ export function calculateTournamentSummary(tournament, matchHistory = []) {
   if (!matches.length) return { players: [], mvp: tournament.mvp || null,
     allStarTeam: tournament.allStarTeam || [], evps: tournament.evps || [],
     recap: tournament.recap || {}, awardPolicy: null, awardCandidates: [] };
-  const players = aggregatePlayers(matches, matchHistory);
+  // How each player did once eight teams were left.
+  const { rounds } = lastEight(tournament);
+  const late = new Map(aggregatePlayers(matches.filter((saved) => rounds.has(norm(saved.tournamentRound))), matchHistory).map((player) => [player.id, player]));
+  const players = aggregatePlayers(matches, matchHistory).map((player) => ({ ...player, lateMaps: late.get(player.id)?.maps || 0, lateRating: late.get(player.id)?.rating || 0 }));
   const awards = selectTournamentAwards(tournament, players, matches);
   const biggestBlowout = [...matches].sort((a, b) => Math.abs(num(b.team1Score) - num(b.team2Score)) - Math.abs(num(a.team1Score) - num(a.team2Score)))[0] || null;
   const closestMatch = [...matches].sort((a, b) => Math.abs(num(a.team1Score) - num(a.team2Score)) - Math.abs(num(b.team1Score) - num(b.team2Score)))[0] || null;
