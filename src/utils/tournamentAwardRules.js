@@ -13,12 +13,13 @@ export function tournamentAwardVersion(tournament) {
 }
 
 // The last rounds of the bracket, back to where eight teams were left, and who was in them.
+// With double elimination the winners bracket is listed before the losers bracket, so eight teams are known
+// before its rounds come up. They count too, as long as only those teams played in them.
 export function lastEight(tournament) {
   const teams = new Set(), rounds = new Set();
   for (const round of [...(tournament?.rounds || [])].reverse()) {
-    if (teams.size >= 8) break;
     const names = (round.matches || []).flatMap(series => [series.team1?.name, series.team2?.name]).filter(Boolean).map(norm);
-    if (teams.size && new Set([...teams, ...names]).size > 8) break;
+    if (teams.size && new Set([...teams, ...names]).size > 8) continue;
     names.forEach(name => teams.add(name));
     rounds.add(norm(round.name));
   }

@@ -20,6 +20,23 @@ assert.deepEqual([...lastEight(event).teams].sort(), ["a", "b", "c", "d", "e", "
 assert.deepEqual([...lastEight(event).rounds], ["final", "semifinals", "quarterfinals"]);
 assert.equal(lastEight({ rounds: event.rounds.slice(2) }).teams.size, 4, "a small event has fewer");
 assert.equal(lastEight({}).teams.size, 0);
+// Double elimination: every round of an eight-team bracket counts, the winners bracket as well.
+const double = [
+  { name: "Winners Quarterfinals", matches: [match("A", "H"), match("D", "E"), match("B", "G"), match("C", "F")] },
+  { name: "Winners Semifinals", matches: [match("A", "D"), match("B", "C")] },
+  { name: "Winners Final", matches: [match("A", "B")] },
+  { name: "Losers Round 1", matches: [match("H", "E"), match("G", "F")] },
+  { name: "Losers Round 2", matches: [match("E", "C"), match("F", "D")] },
+  { name: "Losers Round 3", matches: [match("C", "D")] },
+  { name: "Losers Final", matches: [match("C", "B")] },
+  { name: "Grand Final", matches: [match("A", "B", { isChampionship: true })] },
+];
+assert.equal(lastEight({ rounds: double }).teams.size, 8);
+assert.deepEqual([...lastEight({ rounds: double }).rounds].sort(), double.map((round) => round.name.toLowerCase()).sort());
+// A bigger one: the opening round has teams that were out before the last eight.
+const opening = { name: "Winners Round 1", matches: ["A", "B", "C", "D", "E", "F", "G", "H"].map((name) => match(name, `${name}2`)) };
+assert.ok(!lastEight({ rounds: [opening, ...double] }).rounds.has("winners round 1"));
+assert.ok(lastEight({ rounds: [opening, ...double] }).rounds.has("winners quarterfinals"));
 
 // --- Who is picked ------------------------------------------------------------
 const field = (finalMaps) => [
