@@ -1,6 +1,7 @@
 // What a season's awards show tells. Everything comes from the locked season, so the show always matches the Seasons page.
 import { calculateTournamentSummary, getSeasonAwardsArchive, seasonMatches, seasonTournaments } from "../utils/seasonEngine.js";
 import { getPlayerDisplayName } from "../utils/playerIdentity.js";
+import { honorsOf, rankStats } from "./compare.js";
 
 const num = (value) => Number(value) || 0;
 const key = (value) => String(value ?? "").trim().toLowerCase();
@@ -22,7 +23,7 @@ export function findShowSeason(seasonStore, slug = "") {
 // In the order they are handed out. Each has the numbers that decide it, most telling first.
 const AWARDS = [
   { type: "breakthrough", field: "breakthroughPlayer", title: "Breakthrough player", about: "The best player who was new this season",
-    figures: (p) => [["Rating", num(p.rating).toFixed(2)], ["Maps", whole(p.maps)], ["Damage per round", num(p.adr).toFixed(1)]] },
+    figures: (p) => [["Rating", num(p.rating).toFixed(2)], ["Maps", whole(p.maps)], ["Titles", whole(p.titles)]] },
   { type: "improved", field: "mostImproved", title: "Most improved player", about: "The biggest step up by a player with enough maps in both seasons",
     figures: (p) => [["Rating gained", signed(p.ratingGain, 2)], ["Last season", num(p.previousRating).toFixed(2)], ["This season", num(p.comparisonRating ?? p.rating).toFixed(2)]] },
   { type: "entry", field: "bestEntry", title: "Best entry", about: "Who wins the first fight of the round",
@@ -51,7 +52,9 @@ function buildAward(definition, awards) {
   // A winner picked by hand can have a lower score than the runner-up. Then no margin is shown.
   const margin = scoreOf(winner) - scoreOf(second);
   return { type: definition.type, title: definition.title, about: definition.about, winner: withFigures(winner),
-    nominees: [winner, ...others].sort(byName).map(withFigures), second, margin: margin >= 0 ? margin : null };
+    nominees: [winner, ...others].sort(byName).map(withFigures), second, margin: margin >= 0 ? margin : null,
+    // The winner first, then the others in the order they finished.
+    compared: [winner, ...others].map((player) => ({ ...withFigures(player), score: scoreOf(player) })) };
 }
 
 const sides = (saved) => {
@@ -151,7 +154,8 @@ export function buildAwardsShow({ seasonStore, tournamentHistory = [], matchHist
     team: awards.teamOfSeason && teamRace.length > 1
       ? { winner: awards.teamOfSeason, second: teamRace.find((team) => key(team.name) !== key(awards.teamOfSeason.name)), nominees: [...teamRace].sort((a, b) => a.name.localeCompare(b.name)) } : null,
     lineup: awards.seasonLineup || [],
-    top20: top20.map((player, index) => ({ place: index + 1, player, honors: honors(player) })),
-    playerOfSeason: { player: awards.playerOfSeason, honors: honors(awards.playerOfSeason), isFirst: same(awards.playerOfSeason, top20[0]) },
+    top20: top20.map((player, index) => ({ place: index + 1, player, honors: honors(player), record: honorsOf(player), ranks: rankStats(player, top20) })),
+    playerOfSeason: { player: awards.playerOfSeason, honors: honors(awards.playerOfSeason), isFirst: same(awards.playerOfSeason, top20[0]),
+      record: honorsOf(awards.playerOfSeason), ranks: rankStats(awards.playerOfSeason, top20, 4) },
   };
 }

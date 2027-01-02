@@ -1,6 +1,7 @@
 // The season awards show: which season it is about, who is nominated, its moments, and its address.
 import assert from "node:assert/strict";
 import { buildAwardsShow, findShowSeason, seasonSlug } from "../src/awards/showData.js";
+import { honorsOf, ordinal, rankStats } from "../src/awards/compare.js";
 import { isSiteAddress } from "../src/utils/siteAddress.js";
 import { routePath } from "../src/utils/siteRoutes.js";
 
@@ -80,5 +81,16 @@ assert.equal(show.totals.teams, 2);
 assert.equal(show.totals.maps, 4);
 assert.equal(build({ teamOfSeason: null, teamRace: [] }).team, null, "older seasons have no team award");
 assert.equal(build({ top20: [] }), null);
+
+// --- Next to the others ------------------------------------------------------
+assert.deepEqual(entry.compared.map((item) => [item.player.name, item.score]), [["zed", 90], ["Bob", 89.5], ["amy", 80], ["Cat", 70]], "the table is in the order they finished");
+assert.equal(picked.awards[0].compared[0].player.name, "dan", "a winner picked by hand is still on top");
+const line = (name, rating, adr, clutchesWon, maps) => ({ name, rating, adr, clutchesWon, maps, roundsPlayed: 500 });
+const four = [line("a", 1.4, 80, 10, 20), line("b", 1.3, 99.94, 30, 20), line("c", 1.2, 99.91, 20, 40), line("d", 1.1, 70, 0, 10)];
+assert.deepEqual(rankStats(four[2], four), [{ label: "Rating", value: "1.20", place: 3, tied: false }, { label: "Maps played", value: "40", place: 1, tied: false }, { label: "Damage per round", value: "99.9", place: 1, tied: true }],
+  "rating first, then the best places; what looks equal is equal, and stats nobody has are left out");
+assert.ok(!rankStats(four[3], four, 9).some((row) => row.label === "Clutches won"), "no place for a stat of zero");
+assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 20, 21].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "20th", "21st"]);
+assert.deepEqual(honorsOf({ titles: 1, tournamentMvps: 2 }), [["Title", 1], ["Event MVPs", 2], ["EVPs", 0], ["All-Stars", 0]]);
 
 console.log("Season awards show regressions passed.");
