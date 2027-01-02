@@ -1,4 +1,5 @@
 import { EventLink, LinkedText, LinkRow, PlayerLink, TeamLink } from "../components/SiteLinks.jsx";
+import { findShowSeason } from "../awards/showData.js";
 import { playerPortrait } from "../site/art.js";
 import { LeadChart, MapPhoto, PlayerFace, SectionHead, TeamTag } from "../site/parts.jsx";
 import { buildCompetitionNewsStories, buildV25NewsStories, dedupeFeaturedStories, selectTopHeadlines } from "../utils/newsStories.js";
@@ -79,7 +80,7 @@ function LiveHero({ liveMatch }) {
 
 export default function PublicHomePage({
   matchHistory, tournamentHistory, seasonStore, powerRankingSnapshots, liveMatch, setPage,
-  setSelectedPlayerName, setSelectedTeamName, setSelectedHistoryMatch, openSeries, openWrapped, openTop20,
+  setSelectedPlayerName, setSelectedTeamName, setSelectedHistoryMatch, openSeries, openWrapped, openTop20, openAwards,
 }) {
   const { results, players, teams, events, news } = useMemo(() => {
     const played = (tournamentHistory || []).filter((event) => event.champion?.name).sort((a, b) => time(b.completedAt) - time(a.completedAt));
@@ -100,6 +101,7 @@ export default function PublicHomePage({
   const current = reconcileCompletedLiveMatch(liveMatch, matchHistory);
   const live = current?.status === "completed" || current?.match?.logTracking?.gameOver ? null : current;
   const [latest] = results;
+  const awardsSeason = findShowSeason(seasonStore);
   const champion = latest && events.some((event) => event.name === latest.event && event.champion.name === latest.winnerName) && /^(grand )?final$/i.test(latest.stage || "");
   const upcoming = (seasonStore?.futureTournaments || []).filter((event) => !["Cancelled", "Completed"].includes(event.status) && !(tournamentHistory || []).some((played) => played.name === event.name));
   const open = (result) => {
@@ -137,6 +139,7 @@ export default function PublicHomePage({
       </section>}
 
       <section className="home-posters">
+        {awardsSeason && <button type="button" className="home-poster on-photo is-awards" onClick={openAwards}><MapPhoto map="Ancient" /><strong>{awardsSeason.name} awards</strong><span>Every winner, and the Top 20 of the season</span></button>}
         <button type="button" className="home-poster" onClick={openTop20}><span className="home-faces" aria-hidden="true">{POSTER_FACES.map(([name, team]) => <img key={name} src={playerPortrait(name, team)} alt="" loading="lazy" />)}</span><strong>Top 20 players of 2026</strong><span>Counted down to number one</span></button>
         <button type="button" className="home-poster on-photo" onClick={openWrapped}><MapPhoto map="Inferno" /><strong>2026 Wrapped</strong><span>The whole year, then your own team</span></button>
       </section>

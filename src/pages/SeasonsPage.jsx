@@ -230,6 +230,7 @@ export default function SeasonsPage({
   teamDatabase = [],
   playerDatabase = [],
   backendSync = null,
+  openAwards = null,
   setPage,
   setSelectedPlayerName,
   setPlayerProfileBackPage,
@@ -518,7 +519,7 @@ export default function SeasonsPage({
         </section>}
 
         <section className="ev-section">
-          <SectionHead title={isCompleted ? "Awards" : "Awards so far"} />
+          <SectionHead title={isCompleted ? "Awards" : "Awards so far"} action={isCompleted && openAwards ? "Watch the awards show" : null} onAction={() => openAwards(selectedSeason)} />
           <ol className="ev-awards">{displayedAwards?.teamOfSeason && <PublicTeamAward team={displayedAwards.teamOfSeason} race={displayedAwards.teamRace || []} expanded={expandedAward === "team"} onToggle={() => setExpandedAward((current) => current === "team" ? "" : "team")} />}{awardRows.map(([type, , , player, race, scoreLabel]) => <PublicAward key={type} label={AWARD_NAMES[type]} player={player} race={race} scoreLabel={scoreLabel} awardType={type} {...awardProps(type, player, race)} />)}</ol>
           <details className="ev-how"><summary>Who can win, and how</summary>
             <p>{displayedAwards.eligibleCount} players qualify with {displayedAwards.minimumMaps} maps or more. That is half of the most maps anyone played, and never under 5.</p>

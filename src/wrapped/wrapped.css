@@ -50,3 +50,8 @@
 .w-stage .site-link { text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); } .w-stage .site-link:hover { color: inherit; text-decoration-color: currentColor; }
 .w-stage .site-link:focus-visible { outline-color: var(--w-accent); }
 .w-bars:has(> :nth-child(30)) { gap: 2px; }
+/* A story without a timer: its own Back and Next, and a list of its parts. */
+.w-steps { position: relative; z-index: 2; display: flex; justify-content: space-between; gap: 12px; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); }
+.w-steps button { min-height: 50px; padding: 0 20px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; font-size: 16px; font-weight: 750; cursor: pointer; } .w-steps button:disabled { opacity: .35; cursor: default; } .w-steps .is-next { flex: 0 1 320px; background: var(--w-fg); color: var(--w-bg); }
+.w-slide:has(+ .w-steps) { padding-bottom: 14px; }
+.w-chapters { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 20px 24px; list-style: none; } .w-chapters button { width: 100%; min-height: 58px; padding: 0; border: 0; border-bottom: 1px solid var(--w-line); background: none; color: inherit; font: inherit; font-size: 22px; font-weight: 750; text-align: left; cursor: pointer; } .w-chapters [aria-current] { color: var(--w-accent); }

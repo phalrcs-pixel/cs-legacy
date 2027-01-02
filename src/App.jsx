@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SiteLinksContext } from "./components/SiteLinks.jsx";
 import { buildSiteDirectory } from "./utils/siteLinks.js";
 import { routePath } from "./utils/siteRoutes.js";
+import { seasonSlug } from "./awards/showData.js";
 import { useTheme } from "./site/theme.js";
 import "./site/site.css";
 import "./App.css";
@@ -3625,6 +3626,7 @@ setSummaryBackPage={
 
 {page === "seasons" && (
   <SeasonsPage
+    openAwards={(season) => window.open(routePath("season-awards", { awardSeason: seasonSlug(season) }), "_blank", "noopener")}
     seasonStore={seasonStore}
     setSeasonStore={setSeasonStore}
     tournamentHistory={tournamentHistory}

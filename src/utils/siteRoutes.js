@@ -24,6 +24,7 @@ export function routePath(page, refs) {
   if (page === "power-rankings") return "/power-rankings";
   if (page === "compare") return "/compare";
   if (page === "news-feed") return "/news";
+  if (page === "season-awards") return refs.awardSeason ? `/awards/${encodeURIComponent(refs.awardSeason)}` : "/awards";
   if (page === "top-20") return refs.place ? `/top-20/${refs.place}` : "/top-20";
   if (page === "wrapped") {
     const { type = "league", key } = refs.story || {};

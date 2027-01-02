@@ -9,6 +9,7 @@ export function isSiteAddress([section, item, part, ...rest]) {
   if (!section) return true;
   if (rest.length) return false;
   if (section === "wrapped") return !item || WRAPPED_TYPES.includes(item);
+  if (section === "awards") return !part && (!item || /^[a-z0-9-]+$/i.test(item));
   if (section === "tournaments") return !part || part === "stats";
   if (part) return false;
   if (LISTS.includes(section)) return true;

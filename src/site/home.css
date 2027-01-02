@@ -32,6 +32,7 @@
 .home-posters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .home .home-poster { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; min-height: 280px; overflow: hidden; padding: 28px; border: 0; border-radius: 28px; background: var(--sand); color: #17120a; text-align: left; cursor: pointer; }
 .home .home-poster.on-photo { background: #17181b; color: #fff; } .home-faces { position: absolute !important; inset: 0 0 auto; display: flex; height: 168px; margin: 0 !important; } .home-faces img { flex: 1; min-width: 0; height: 100%; object-fit: cover; }
+.home .home-poster.is-awards { grid-column: 1 / -1; min-height: 200px; background: #17181b; color: #ffd257; } .home-poster.is-awards span { color: #f6f4ec; } .home-poster.is-awards strong { font-size: clamp(38px, 6vw, 76px); }
 .home-poster strong { position: relative; font: 750 clamp(26px, 3vw, 34px)/1.1 var(--display); letter-spacing: -.03em; } .home-poster span { position: relative; margin-top: 6px; font-size: 16px; font-weight: 500; line-height: 1.35; } .home .home-poster:hover { filter: brightness(1.06); }
 
 .home-tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; } .home-tables li { border-top: 1px solid var(--line); }

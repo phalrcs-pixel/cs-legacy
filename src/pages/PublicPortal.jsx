@@ -25,6 +25,7 @@ import { SiteLinksContext } from "../components/SiteLinks.jsx";
 import { matchId, routePath } from "../utils/siteRoutes.js";
 import { buildSiteDirectory } from "../utils/siteLinks.js";
 import { isSiteAddress, playerAtAddress, teamAtAddress, WRAPPED_TYPES } from "../utils/siteAddress.js";
+import { seasonSlug } from "../awards/showData.js";
 import SiteSearch from "../site/SiteSearch.jsx";
 import { useTheme } from "../site/theme.js";
 import "../site/site.css";
@@ -34,6 +35,7 @@ const WrappedPage = lazy(() => import("./WrappedPage.jsx"));
 const PREVIOUS = "previous-page";
 const Top20Page = lazy(() => import("./Top20Page.jsx"));
 const Top20Story = lazy(() => import("./Top20Story.jsx"));
+const AwardsShowPage = lazy(() => import("./AwardsShowPage.jsx"));
 
 function safeDecode(value) {
   try {
@@ -63,6 +65,7 @@ function routeFromLocation() {
   if (segments[0] === "compare") return { page: "compare" };
   if (segments[0] === "news") return { page: "news-feed" };
   if (segments[0] === "top-20") return { page: "top-20", place: Number(segments[1]) || null };
+  if (segments[0] === "awards") return { page: "season-awards", awardSeason: segments[1] || "" };
   if (segments[0] === "wrapped") {
     const type = WRAPPED_TYPES.includes(segments[1]) ? segments[1] : "league";
     return { page: "wrapped", story: { type, key: segments[2] || "" } };
@@ -98,6 +101,7 @@ const MORE_ITEMS = [
   ["records", "Records"],
   ["compare", "Compare"],
   ["news-feed", "News"],
+  ["season-awards", "Season awards"],
   ["wrapped", "2026 Wrapped"],
 ];
 
@@ -108,6 +112,7 @@ export default function PublicPortal() {
   const [state, setState] = useState("loading");
   const [story, setStoryState] = useState(initialRoute.story || { type: "league" });
   const [place, setPlaceState] = useState(initialRoute.place || null);
+  const [awardSeason, setAwardSeason] = useState(initialRoute.awardSeason || "");
   const [data, setData] = useState({
     matchHistory: [],
     teamDatabase: [],
@@ -171,6 +176,7 @@ export default function PublicPortal() {
   function applyRoute(route, nextData = data) {
     const series = openedSeries.current.get(window.history.state?.series);
     if (series) { setSelectedSeries(series); setPageState("series-details"); return; }
+    if (route.page === "season-awards") { refs.current.awardSeason = route.awardSeason; setAwardSeason(route.awardSeason); }
     if (route.page === "top-20") { refs.current.place = route.place; setPlaceState(route.place); }
     if (route.story) { refs.current.story = route.story; setStoryState(route.story); }
     if (route.playerName) setSelectedPlayerName(route.playerName);
@@ -348,6 +354,7 @@ export default function PublicPortal() {
       event.currentTarget.closest("details")?.removeAttribute("open");
       if (item[0] === "top-20") openTop20();
       else if (item[0] === "wrapped") openStory({ type: "league" });
+      else if (item[0] === "season-awards") openAwards();
       else setPage(item[0]);
     }}>{item[1]}</button>
   );
@@ -393,6 +400,12 @@ export default function PublicPortal() {
     setPage("top-20");
   }
 
+  function openAwards(season = null) {
+    refs.current.awardSeason = season ? seasonSlug(season) : "";
+    setAwardSeason(refs.current.awardSeason);
+    setPage("season-awards");
+  }
+
   if (page === "wrapped") return (
     <SiteLinksContext.Provider value={siteLinks}>
     <Suspense fallback={null}>
@@ -419,6 +432,12 @@ export default function PublicPortal() {
   if (state === "loading") return commonShell(<div className="public-portal-state">Loading CS Legacy statistics…</div>);
   if (state === "offline") return commonShell(<div className="public-portal-state warning">Public statistics are temporarily unavailable.</div>);
 
+  if (page === "season-awards") return (
+    <SiteLinksContext.Provider value={siteLinks}>
+      <Suspense fallback={null}><AwardsShowPage data={data} season={awardSeason} onExit={() => setPage("seasons")} /></Suspense>
+    </SiteLinksContext.Provider>
+  );
+
   const { matchHistory, teamDatabase, playerDatabase, tournament, tournamentHistory, seasonStore, powerRankingSnapshots, teamStrengths } = data;
 
   if (page === "home") return commonShell(
@@ -435,6 +454,7 @@ export default function PublicPortal() {
       openSeries={(series) => { viewHistorySeries(series); setSeriesDetailsBackPage(PREVIOUS); }}
       openTop20={() => openTop20()}
       openWrapped={() => openStory({ type: "league" })}
+      openAwards={() => openAwards()}
     />,
     { wide: true }
   );
@@ -534,7 +554,7 @@ export default function PublicPortal() {
   );
 
   if (page === "seasons") return commonShell(
-    <SeasonsPage seasonStore={seasonStore} setSeasonStore={() => {}} tournament={tournament} tournamentHistory={tournamentHistory} matchHistory={matchHistory} setPage={setPage} setSelectedPlayerName={setSelectedPlayerName} setPlayerProfileBackPage={setPlayerProfileBackPage} setSelectedTeamName={setSelectedTeamName} setTeamProfileBackPage={setTeamProfileBackPage} viewTournamentReplay={viewTournamentReplay} readOnly />
+    <SeasonsPage seasonStore={seasonStore} setSeasonStore={() => {}} tournament={tournament} tournamentHistory={tournamentHistory} matchHistory={matchHistory} setPage={setPage} setSelectedPlayerName={setSelectedPlayerName} setPlayerProfileBackPage={setPlayerProfileBackPage} setSelectedTeamName={setSelectedTeamName} setTeamProfileBackPage={setTeamProfileBackPage} viewTournamentReplay={viewTournamentReplay} openAwards={openAwards} readOnly />
   );
 
   if (page === "records") return commonShell(
